@@ -682,6 +682,10 @@ test('voucher history cards show item lines and retain payments from other dates
   });
   ctx.renderVoucherHistory();
   assert.match(els.voucherHistoryList.innerHTML,/<li class="voucher-history-card">/);
+  const summary = els.voucherHistoryList.innerHTML.match(/<summary>([\s\S]*?)<\/summary>/)?.[1] || "";
+  assert.match(summary,/2688/);
+  assert.match(summary,/KBZPay <strong>345000 MMK/);
+  assert.doesNotMatch(summary,/Rose bouquet|Received Payments/);
   assert.match(els.voucherHistoryList.innerHTML,/Rose bouquet[\s\S]*M1296 · 75000 MMK × 2[\s\S]*150000 MMK/);
   assert.match(els.voucherHistoryList.innerHTML,/<details class="voucher-history-payment-records">/);
   assert.match(els.voucherHistoryList.innerHTML,/2026-09-04 · KBZPay/);

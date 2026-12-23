@@ -13671,14 +13671,38 @@ html.glass-ui:not([data-theme="dark"]) #home #adminDirectActions .quick-action-c
 }
 
 #voucherPaymentPanel > summary,
+.voucher-history-search > summary,
 .voucher-history-payment-records > summary {
   cursor: pointer;
   font-weight: 650;
 }
 
 #voucherPaymentPanel[open] > summary,
+.voucher-history-search[open] > summary,
 .voucher-history-payment-records[open] > summary {
   margin-bottom: 12px;
+}
+
+.voucher-history-search {
+  min-width: 0;
+  padding: 9px 12px;
+  border: 1px solid var(--content-border);
+  border-radius: 12px;
+}
+
+.voucher-history-search-fields {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.voucher-history-search-fields > :first-child {
+  grid-column: 1 / -1;
+}
+
+.voucher-history-search-fields > * {
+  width: 100%;
+  min-width: 0;
 }
 
 .voucher-payment-fields:not([hidden]) {
@@ -13701,11 +13725,63 @@ html.glass-ui:not([data-theme="dark"]) #home #adminDirectActions .quick-action-c
 
 .voucher-history-card {
   min-width: 0;
-  padding: clamp(12px, 2vw, 18px);
   background: var(--content-surface-soft);
   border: 1px solid var(--content-border);
   border-radius: 16px;
   overflow-wrap: anywhere;
+}
+
+.voucher-history-details > summary {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  min-height: 48px;
+  gap: 10px;
+  padding: 9px 12px;
+  cursor: pointer;
+  list-style: none;
+}
+
+.voucher-history-details > summary::-webkit-details-marker {
+  display: none;
+}
+
+.voucher-history-details > summary::after {
+  content: "›";
+  color: var(--muted);
+  font-size: 1.25rem;
+  line-height: 1;
+}
+
+.voucher-history-details[open] > summary::after {
+  transform: rotate(90deg);
+}
+
+.voucher-history-number {
+  color: var(--brand-pink);
+}
+
+.voucher-history-payment-summary {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 3px 10px;
+  color: var(--muted);
+  font-size: .82rem;
+}
+
+.voucher-history-payment-summary strong {
+  color: var(--ink);
+}
+
+.voucher-history-payment-summary .voucher-history-balance,
+.voucher-history-payment-summary .voucher-history-balance strong {
+  color: var(--danger, #a03b35);
+}
+
+.voucher-history-expanded {
+  padding: 12px;
+  border-top: 1px solid var(--content-border);
 }
 
 .voucher-history-card-header,

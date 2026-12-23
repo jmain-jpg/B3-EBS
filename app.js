@@ -6161,7 +6161,16 @@ function renderVoucherHistory() {
           const descriptions = renderVoucherItemSummary(sale.items || []);
           const paidTotal = salePaid(sale);
           const balance = saleBalance(sale);
-          const paymentLines = (sale.payments || [])
+          const payments = sale.payments || [];
+          const paymentTotals = new Map();
+          for (const payment of payments) {
+            const method = payment.paymentType || "Cash";
+            paymentTotals.set(method, (paymentTotals.get(method) || 0) + Number(payment.amount || 0));
+          }
+          const paymentSummary = [...paymentTotals]
+            .map(([method, amount]) => `<span>${escapeHtml(method)} <strong>${money(amount)}</strong></span>`)
+            .join("");
+          const paymentLines = payments
             .map((payment) => `
               <div class="voucher-payment-line ${selectedDate && payment.paymentDate === selectedDate ? "is-selected-date" : ""}">
                 <div class="voucher-payment-meta">
@@ -6173,18 +6182,26 @@ function renderVoucherHistory() {
             .join("");
           return `
             <li class="voucher-history-card">
-              <header class="voucher-history-card-header">
-                <div>
-                  ${voucherPopupButton(sale)}
-                  <span class="voucher-history-meta">${escapeHtml([sale.salePerson, sale.customerName].filter(Boolean).join(" · "))}</span>
-                </div>
-                <div class="voucher-history-date">
-                  <time>${escapeHtml(sale.saleDate)}</time>
-                  ${sale.fulfillmentDate && sale.fulfillmentDate !== sale.saleDate ? `<small>Due ${escapeHtml(sale.fulfillmentDate)}</small>` : ""}
-                </div>
-              </header>
-              ${descriptions}
-              <footer class="voucher-history-card-footer">
+              <details class="voucher-history-details">
+                <summary>
+                  <strong class="voucher-history-number">${escapeHtml(sale.voucherNumber)}</strong>
+                  <span class="voucher-history-payment-summary">
+                    ${paymentSummary || `<span>ပေးငွေ ${money(paidTotal)}</span>`}
+                    ${balance > 0 ? `<span class="voucher-history-balance">ကျန် <strong>${money(balance)}</strong></span>` : ""}
+                  </span>
+                </summary>
+                <div class="voucher-history-expanded">
+                  <header class="voucher-history-card-header">
+                    <div>
+                      ${voucherPopupButton(sale)}
+                      <span class="voucher-history-meta">${escapeHtml([sale.salePerson, sale.customerName].filter(Boolean).join(" · "))}</span>
+                    </div>
+                    <div class="voucher-history-date">
+                      <time>${escapeHtml(sale.saleDate)}</time>
+                      ${sale.fulfillmentDate && sale.fulfillmentDate !== sale.saleDate ? `<small>Due ${escapeHtml(sale.fulfillmentDate)}</small>` : ""}
+                    </div>
+                  </header>
+                  ${descriptions}
                 <div class="voucher-money-summary">
                   ${Number(sale.discountAmount || 0) > 0 ? `<div><span>Subtotal</span><strong>${money(sale.subtotal)}</strong></div><div class="discount"><span>Discount</span><strong>− ${money(sale.discountAmount)}</strong></div>` : ""}
                   <div><span>Total</span><strong>${money(sale.totalPrice)}</strong></div>
@@ -6201,7 +6218,8 @@ function renderVoucherHistory() {
                   <div class="voucher-payment-list">${paymentLines || `<span class="voucher-no-payment">Payment မရှိသေးပါ</span>`}</div>
                   <button class="button ghost danger" type="button" data-delete-voucher="${escapeHtml(sale.id)}">Voucher ဖျက်ရန်</button>
                 </details>
-              </footer>
+                </div>
+              </details>
             </li>
           `;
         })
