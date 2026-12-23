@@ -1,0 +1,43 @@
+/* Workspace design language. Color tokens remain owned by styles.css. */
+@media screen {
+html.glass-ui .workspace { max-width: none; min-width: 0; padding: 28px 28px 60px !important; }
+html.glass-ui :is(.panel,.sale-account-home,.history-panel,.queue-panel,.finance-card,.metric,.finance-metric) { border-radius: 12px !important; box-shadow: none !important; backdrop-filter: none !important; }
+html.glass-ui :is(.panel-heading,.topbar,.home-heading) { padding-bottom: 20px; margin-bottom: 22px; border-bottom: 1px solid var(--line); }
+html.glass-ui :is(.panel-heading h2,.topbar h1,.home-heading h1) { font-size: clamp(21px,2vw,29px); line-height: 1.55; letter-spacing: -.4px; }
+html.glass-ui .eyebrow { font-size: 10px; letter-spacing: 1.5px; margin-bottom: 6px; }
+html.glass-ui .panel { padding: 24px; }
+html.glass-ui :is(input,select,textarea),html.glass-ui #sale :is(input,select,textarea) { border-radius: 7px !important; box-shadow: none; min-height: 42px; }
+html.glass-ui input:is([type=checkbox],[type=radio]) { min-height: 0; }
+html.glass-ui .button { border-radius: 7px !important; box-shadow: none !important; min-height: 40px; font-weight: 650; }
+html.glass-ui .form-grid { gap: 16px 20px; }
+html.glass-ui .form-grid label { line-height: 1.65; font-size: 12px; }
+html.glass-ui :is(.metric-grid,.finance-metric-grid) { gap: 14px; }
+html.glass-ui .metric { padding: 22px; border: 1px solid var(--line); }
+html.glass-ui .metric strong { font-size: clamp(24px,2.4vw,34px); font-variant-numeric: tabular-nums; letter-spacing: -1px; }
+html.glass-ui :is(.home-group-grid,.quick-action-grid) { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: 12px; }
+html.glass-ui :is(.home-group-card,.quick-action-card) { min-height: 100px; padding: 18px !important; border-radius: 10px !important; box-shadow: none !important; transform: none !important; }
+html.glass-ui :is(.home-group-icon,.quick-action-icon) { width: 40px; height: 40px; border-radius: 9px; }
+html.glass-ui :is(.home-group-card,.quick-action-card) strong { font-size: 15px; }
+html.glass-ui .sale-stepper { border-radius: 8px; padding: 5px; gap: 5px; margin-bottom: 22px; }
+html.glass-ui .sale-step { border-radius: 6px; min-height: 46px; box-shadow: none; }
+html.glass-ui #sale .sale-bottom-actions { position: sticky; bottom: 0; z-index: 12; padding: 14px 0; margin-top: 20px; background: var(--panel); border-top: 1px solid var(--line); }
+html.glass-ui .table-wrap { border-radius: 8px; }
+html.glass-ui .table-wrap :is(td,th) { padding: 12px 14px; }
+html.glass-ui .table-tools { gap: 8px; flex-wrap: wrap; }
+
+/* Keep the familiar Home / Back navigation on desktop and mobile. */
+@media(max-width:1160px) {
+ html.glass-ui .workspace { padding: 20px 16px 40px !important; }
+}
+@media(max-width:600px) {
+ html.glass-ui .panel { padding: 16px; }
+ html.glass-ui :is(.home-group-grid,.quick-action-grid) { grid-template-columns: 1fr; }
+ html.glass-ui .workspace { padding: 18px 12px 35px !important; }
+ html.glass-ui :is(.panel-heading,.home-heading,.topbar) { margin-bottom: 16px; padding-bottom: 14px; }
+}
+html.glass-ui [hidden] { display: none !important; }
+html.glass-ui #sale :is(.cashier-field-group,.sale-top-form,.item-builder,.payment-step-panel) { border-radius: 8px !important; box-shadow: none !important; }
+html.glass-ui #sale .cashier-field-group { border-left-width: 1px; padding: 16px; }
+html.glass-ui #sale .sale-top-form { padding: 12px; }
+html.glass-ui[data-theme="dark"] :is(#sale.panel,#sale .sale-bottom-actions) { background: var(--ui-surface,var(--panel)) !important; color: var(--ui-text,var(--ink)) !important; border-color: var(--ui-border,var(--line)) !important; }
+}

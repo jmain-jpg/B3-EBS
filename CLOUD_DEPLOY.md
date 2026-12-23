@@ -39,3 +39,9 @@ Stock bouquet photos are compressed in the browser and stored separately in the 
 ## Inventory data maintenance
 
 Use the version-checked CSV workflow in `CLOUD_INVENTORY_EDITOR.md` when separating existing cloud records into Stock Inventory and Shop Inventory. Do not use `cloud:seed:upload` for routine inventory corrections after the entity-sync migration.
+
+## Separate Cloud deployment for Local records
+
+The [Local Data Cloud](https://b3-floral-ebs-local.laomainelove.workers.dev/index.html) uses `wrangler.local-cloud.jsonc`, D1 database `b3-floral-ebs-local`, and R2 bucket `b3-floral-local-stock-photos`. Its initial data came from the Local Windows server. After that import, the Local Data Cloud, the Windows server, and the original Cloud site each have independent records.
+
+Use `pnpm run cloud:build` and then `pnpm exec wrangler deploy --config wrangler.local-cloud.jsonc` to update this deployment. For a backup or smoke test, set `B3_CLOUD_URL` to `https://b3-floral-ebs-local.laomainelove.workers.dev` and use this deployment's `APP_PASSWORD` for `B3_APP_PASSWORD`. Keep the corresponding D1 and R2 backups together.

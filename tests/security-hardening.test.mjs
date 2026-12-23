@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
+import { pbkdf2Sync } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import test from "node:test";
+import vm from "node:vm";
 
 const read = (name) => readFile(new URL(`../${name}`, import.meta.url), "utf8");
 
@@ -28,6 +30,18 @@ test("cloud mutations reject oversized or non-JSON requests", async () => {
   assert.match(worker, /Request body is too large/);
 });
 
+test("cloud worker redirects plaintext traffic before auth and secures every response", async () => {
+  const worker = await read("cloudflare/worker.js");
+  assert.match(worker, /function redirectToHttps\(request\)/);
+  assert.match(worker, /status: 308/);
+  assert.match(worker, /const httpsRedirect = redirectToHttps\(request\);[\s\S]*?if \(httpsRedirect\) return httpsRedirect;[\s\S]*?if \(!isAuthorized/);
+  assert.match(worker, /function unauthorized\(\)[\s\S]*?headers: securityHeaders/);
+  assert.match(worker, /function json\(payload, status = 200\)[\s\S]*?headers: securityHeaders/);
+  assert.match(worker, /Cross-Origin-Opener-Policy/);
+  assert.match(worker, /Cross-Origin-Resource-Policy/);
+  assert.match(worker, /upgrade-insecure-requests/);
+});
+
 test("staff passwords use salted PBKDF2 hashes with legacy migration", async () => {
   const app = await read("app.js");
   assert.match(app, /STAFF_PASSWORD_ITERATIONS = 210000/);
@@ -38,10 +52,82 @@ test("staff passwords use salted PBKDF2 hashes with legacy migration", async () 
   assert.doesNotMatch(app, /staff\.password !== els\.loginPassword\.value/);
 });
 
+test("LAN browsers without SubtleCrypto verify existing staff hashes and reject the wrong password", async () => {
+  const app = await read("app.js");
+  const vendorUrl = new URL("../assets/vendor/noble-pbkdf2.mjs?v=2.5.0", import.meta.url);
+  const helpers = app.slice(app.indexOf("function bytesToBase64("), app.indexOf("async function setStaffPassword("))
+    .replace("./assets/vendor/noble-pbkdf2.mjs?v=2.5.0", vendorUrl.href);
+  const verifier = app.match(/^async function verifyStaffPassword\([\s\S]*?^}/m)[0];
+  const verify = new Function("globalThis", `const STAFF_PASSWORD_ITERATIONS = 210000;\n${helpers}\n${verifier}\nreturn verifyStaffPassword;`)({
+    crypto: {},
+  });
+  const salt = Buffer.from("00112233445566778899aabbccddeeff", "hex");
+  const password = "စမ်း-test-LAN";
+  const staff = {
+    passwordSalt: salt.toString("base64"),
+    passwordIterations: 210000,
+    passwordHash: pbkdf2Sync(password, salt, 210000, 32, "sha256").toString("base64"),
+  };
+  assert.equal(await verify(staff, password), true);
+  assert.equal(await verify(staff, "incorrect"), false);
+});
+
 test("login cannot race the initial cloud sync or change staff during async verification", async () => {
   const app = await read("app.js");
   assert.match(app, /sharedSyncInitialSettled = !location\.protocol\.startsWith\("http"\)/);
   assert.match(app, /if \(location\.protocol\.startsWith\("http"\) && !sharedSyncInitialSettled\)/);
   assert.match(app, /const selectedStaffId = els\.loginStaff\.value/);
   assert.match(app, /state\.currentStaffId = selectedStaffId/);
+});
+
+test("staff sync keeps the selected account and entered password while refreshing the account list", async () => {
+  const app = await read("app.js");
+  const source = app.match(/^function renderLogin\([\s\S]*?^}/m)[0];
+  const admin = { id: "admin", name: "Admin", role: "admin" };
+  const production = { id: "production", name: "Production", role: "production" };
+  let staff = [admin, production];
+  let repopulated = 0;
+  const select = {
+    value: "production",
+    options: [{ value: "admin", text: "Admin (Admin)" }, { value: "production", text: "Production (Production)" }],
+  };
+  const els = { loginStaff: select, loginPassword: { value: "entered" }, loginStatus: {}, loginScreen: {} };
+  const context = vm.createContext({
+    els,
+    activeStaff: () => staff,
+    currentStaff: () => null,
+    roleLabels: { admin: "Admin", production: "Production" },
+    document: { body: { classList: { toggle() {} } } },
+    populateSelect: (field, options) => {
+      repopulated += 1;
+      field.options = Array.from(options, ({ value, label }) => ({ value, text: label }));
+      field.value = field.options[0]?.value || "";
+    },
+  });
+  vm.runInContext(source, context);
+  context.renderLogin();
+  assert.equal(repopulated, 0);
+  staff = [{ ...admin, name: "Admin Team" }, production];
+  context.renderLogin();
+  assert.equal(select.value, "production");
+  assert.equal(els.loginPassword.value, "entered");
+  staff = [admin];
+  context.renderLogin();
+  assert.equal(select.value, "");
+  assert.equal(els.loginPassword.value, "");
+});
+
+test("a password verifier failure is distinguishable from a wrong password", async () => {
+  const app = await read("app.js");
+  const source = app.match(/^async function verifyStaffPassword\([\s\S]*?^}/m)[0];
+  const context = vm.createContext({
+    base64ToBytes: () => new Uint8Array(16),
+    deriveStaffPassword: async () => { throw new Error("Verifier unavailable"); },
+  });
+  vm.runInContext(source, context);
+  await assert.rejects(
+    context.verifyStaffPassword({ passwordHash: "test-hash", passwordIterations: 210000 }, "entered"),
+    /Verifier unavailable/,
+  );
+  assert.equal(await context.verifyStaffPassword(null, "entered"), false);
 });

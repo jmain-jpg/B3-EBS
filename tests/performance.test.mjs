@@ -4,6 +4,7 @@ import vm from 'node:vm';
 import test from 'node:test';
 
 const app = await readFile(new URL('../app.js', import.meta.url), 'utf8');
+const index = await readFile(new URL('../index.html', import.meta.url), 'utf8');
 function source(name) {
   const match = new RegExp(`(?:async )?function ${name}\\(`).exec(app);
   assert.ok(match, name);
@@ -14,6 +15,24 @@ function context(names, extra = {}) {
   vm.runInContext(names.map(source).join('\n'), sandbox);
   return sandbox;
 }
+
+test('finance inventory separates unsold bouquet cash from the cost of remaining retail SKUs', () => {
+  const ctx = context(['normalizeCode','isCashInventoryItem','isMoneyBouquetCategory','stockUnitCost','currentInventoryValue']);
+  const { bouquetCash, skuCost } = ctx.currentInventoryValue([
+    { productCode: 'M001', status: 'available', cashValue: 50000 },
+    { productCode: 'M002', status: 'reserved', category: 'ငွေသားပန်းစည်း', productionCost: 20000 },
+    { productCode: 'M003', status: 'sold', cashValue: 500000 },
+    { productCode: 'F001', status: 'available', productionCost: 20000 },
+    { productCode: 'CT001', itemType: 'sku', quantityAvailable: 4, unitCost: 2500 },
+    { productCode: 'CT002', itemType: 'sku', quantityAvailable: 0, unitCost: 7000 },
+    { productCode: 'MM001', itemType: 'sku', quantityAvailable: 5, unitCost: 10000 },
+    { productCode: 'CASH001', category: 'ငွေသား', cashValue: 30000 },
+  ]);
+  assert.equal(bouquetCash, 70000);
+  assert.equal(skuCost, 10000);
+  assert.match(index, /id="financeInventoryBouquetCash"/);
+  assert.match(index, /id="financeInventorySkuCost"/);
+});
 
 test('indexed item costs preserve live, manual, cash, zero and legacy duplicate semantics', () => {
   const ctx = context(['normalizeCode','isMoneyBouquetCategory','isCashInventoryItem','stockUnitCost','saleStockUnitCost','savedSaleItemUnitCost','resolvedSaleItemCostState','buildStockCostLookup','saleItemCost','repairSaleItemCostsFromStock']);
@@ -84,6 +103,78 @@ test('voucher MM cash is deducted on fulfillment date even when its order date p
   assert.equal(ctx.productionCashUsageRows().length,0);
 });
 
+test('wholesale restocks debit the float by each purchase date even after the SKU is removed', () => {
+  const state = {
+    stock: [],
+    sales: [],
+    cashFloatAllocations: [{ allocationDate: '2026-12-01', amount: 600000 }],
+    wholesaleCashPurchases: [
+      { productCode: 'WHO-001', date: '2026-12-01', amount: 200000, quantity: 10 },
+      { productCode: 'WHO-001', date: '2026-12-03', amount: 100000, quantity: 5 },
+      { productCode: 'WHO-001', date: '2026-12-15', amount: 99000, quantity: 5 },
+    ],
+  };
+  const ctx = context([
+    'normalizeDateValue', 'dateInCashMonth', 'cashFloatTotals', 'productionCashUsageRows',
+    'productionCashUsageDailyTotals',
+  ], { state, CASH_FLOAT_START_DATE: '2026-09-16', today: '2026-12-14' });
+
+  assert.equal(ctx.cashFloatTotals().available, 300000);
+  assert.equal(ctx.cashFloatTotals().unsold, 0);
+  const rows = ctx.productionCashUsageRows('2026-12');
+  assert.equal(rows.length, 2);
+  assert.equal(rows[0].source, 'Wholesale SKU');
+  assert.equal(ctx.productionCashUsageDailyTotals(rows)[0].wholesaleAmount, 100000);
+  assert.equal(ctx.productionCashUsageRows('2026-11').length, 0);
+});
+
+test('sold cost detail separates bouquet cash from retail SKUs and other bouquets',()=>{
+  const state={stock:[
+    {id:'bouquet-1',productCode:'M2258',category:'ငွေသားပန်းစည်း',description:'5000/100 ပန်းစည်း'},
+    {id:'cash-1',productCode:'MM0002',category:'ငွေသား',itemType:'sku'},
+    {id:'chocolate-1',productCode:'CK0001',category:'ချောကလက်',description:'Kit Kat 4F',itemType:'sku'},
+    {id:'gift-1',productCode:'G0001',category:'Gift',itemType:'sku'},
+    {id:'floral-chocolate-1',productCode:'F1826',category:'ပန်းပန်းစည်း',description:'ချော25 လုံးပန်းစည်း'},
+  ]};
+  const ctx=context(['normalizeCode','isCashInventoryItem','isMoneyBouquetCategory','buildStockCostLookup',
+    'isChocolateCategory','isChocolateSaleItem','soldCostItemGroup'],{state});
+  assert.equal(ctx.soldCostItemGroup({stockId:'bouquet-1',productCode:'M2258'}),'bouquet-cash');
+  assert.equal(ctx.soldCostItemGroup({productCode:' mm0002 ',type:'sku_stock'}),'bouquet-cash');
+  assert.equal(ctx.soldCostItemGroup({pendingBouquetCash:100000}),'bouquet-cash');
+  assert.equal(ctx.soldCostItemGroup({stockId:'chocolate-1',productCode:'CK0001'}),'sku');
+  assert.equal(ctx.soldCostItemGroup({productCode:'G0001'}),'sku');
+  assert.equal(ctx.soldCostItemGroup({productCode:'G9999',type:'sku_stock',pendingBouquetCash:5000}),'sku');
+  assert.equal(ctx.soldCostItemGroup({stockId:'floral-chocolate-1',productCode:'F1826',description:'ချောကလပ်25လုံး'}),'bouquet');
+  assert.equal(ctx.soldCostItemGroup({productCode:'CK9999',description:'KitKat gift set'}),'sku');
+});
+
+test('chocolate summary reports discount-adjusted sales, cost and profit',()=>{
+  const stock=[
+    {id:'chocolate-1',productCode:'CK0001',category:'ချောကလက်',unitCost:2300,itemType:'sku'},
+    {id:'bouquet-1',productCode:'M2258',category:'ငွေသားပန်းစည်း',cashValue:5000},
+  ];
+  const state={stock};
+  const ctx=context(['normalizeCode','isChocolateCategory','isChocolateSaleItem','chocolateSalesSummary'],{
+    state,
+    buildStockCostLookup:()=>({}),
+    saleItemCost:(item)=>item.productCode==='CK0001'?4600:5000,
+  });
+  const result=ctx.chocolateSalesSummary([{
+    subtotal:20000,totalPrice:18000,
+    items:[
+      {stockId:'chocolate-1',productCode:'CK0001',quantity:2,price:10000},
+      {stockId:'bouquet-1',productCode:'M2258',quantity:1,price:10000},
+    ],
+  }],stock);
+  assert.deepEqual(JSON.parse(JSON.stringify(result)),{sales:9000,cost:4600,profit:4400,quantity:2});
+});
+
+test('report chocolate summary uses the first payment date as its sale period',()=>{
+  const body=source('renderSummary');
+  assert.match(body,/state\.sales\.filter\(\(sale\) => isInPeriod\(saleCostDate\(sale\)\)\)/);
+  assert.doesNotMatch(body,/isInPeriod\(sale\.saleDate\)/);
+});
+
 test('production cash usage is grouped into one reconciliation total per day',()=>{
   const ctx=context(['productionCashUsageDailyTotals']);
   const totals=ctx.productionCashUsageDailyTotals([
@@ -151,16 +242,17 @@ test('October admin cash reset excludes September business movements while produ
   assert.equal(totals.productionAvailable,77);
 });
 
-test('admin cash periods isolate opening balances and movements by month',()=>{
+test('admin cash periods keep old carry history, reset in December, then carry the new baseline forward',()=>{
   const BUSINESS_CASH_CHANNELS=[
     {id:'cash',label:'Cash'},{id:'kpay',label:'KPay'},{id:'aya_pay',label:'AYA Pay'},
     {id:'aya_banking',label:'AYA Banking'},{id:'wave',label:'Wave'},{id:'banking',label:'Banking'},
   ];
   const state={
     adminCashPeriods:[
-      {month:'2026-09',businessOpeningByChannel:{cash:0},personalOpening:0,productionOpening:200},
+      {month:'2026-09',businessOpeningByChannel:{cash:1000},personalOpening:500,productionOpening:200},
       {month:'2026-10',businessOpeningByChannel:{cash:1000},personalOpening:500,productionOpening:300},
       {month:'2026-11',businessOpeningByChannel:{cash:2000},personalOpening:900,productionOpening:700},
+      {month:'2026-12',businessOpeningByChannel:{cash:3000,kpay:400},personalOpening:600,productionOpening:800},
     ],
     cashFloatAllocations:[],
     adminDailyCashSales:[
@@ -177,7 +269,7 @@ test('admin cash periods isolate opening balances and movements by month',()=>{
     'normalizeDateValue','normalizeBusinessCashChannel','normalizeBusinessCashBalances','cashMonthStart','previousCashMonth',
     'businessCashBalancesTotal','adminCashTotals',
   ],{
-    state,ADMIN_CASH_START_DATE:'2026-10-01',ADMIN_CASH_FIRST_MONTH:'2026-09',BUSINESS_CASH_CHANNELS,today:'2026-11-02',
+    state,ADMIN_CASH_START_DATE:'2026-10-01',ADMIN_CASH_FIRST_MONTH:'2026-09',ADMIN_CASH_RESET_MONTH:'2026-12',BUSINESS_CASH_CHANNELS,today:'2026-11-02',
     adminCashPeriod:month=>state.adminCashPeriods.find(item=>item.month===month),
     productionCashUsageRows:month=>month==='2026-10'?[{amount:25}]:[{amount:40}],
   });
@@ -188,10 +280,73 @@ test('admin cash periods isolate opening balances and movements by month',()=>{
   assert.equal(october.businessByChannel.aya_pay,200);
   assert.equal(october.productionOpening,160);
   assert.equal(october.productionAvailable,185);
-  assert.equal(november.businessAvailable,2170);
-  assert.equal(november.personalAvailable,900);
+  assert.equal(november.businessAvailable,1220);
+  assert.equal(november.personalAvailable,500);
   assert.equal(november.productionOpening,185);
   assert.equal(november.productionAvailable,225);
+  const december=ctx.adminCashTotals('2026-12');
+  const january=ctx.adminCashTotals('2027-01');
+  assert.equal(december.businessOpening,3400);
+  assert.equal(december.personalOpening,600);
+  assert.equal(december.productionOpening,800);
+  assert.equal(january.businessOpening,3400);
+  assert.equal(january.personalOpening,600);
+  assert.equal(january.businessByChannel.kpay,400);
+  assert.equal(state.adminCashPeriods[2].businessOpeningByChannel.cash,2000);
+  state.adminDailyCashSales.push({saleDate:'2026-10-30',settlementType:'expense_shortfall',businessChannel:'cash',amount:2000});
+  const corrected=ctx.adminCashTotals('2027-01');
+  assert.equal(corrected.businessOpening,3400);
+  assert.equal(corrected.businessByChannel.cash,3000);
+  assert.equal(corrected.businessByChannel.kpay,400);
+});
+
+test('cash management navigates into future months and accepts dates through the selected month end', () => {
+  const businessChannel = { id: 'cash', label: 'Cash', openingInput: 'businessOpeningCash' };
+  const fields = () => new Proxy({}, {
+    get(target, key) { return target[key] ??= {}; },
+  });
+  const els = fields();
+  Object.assign(els, {
+    adminCashMonth: { value: '2026-11' },
+    adminCashStatus: { dataset: {} },
+    adminCashAccountsForm: { ...Object.fromEntries(['effectiveDate', 'personalOpening', 'productionOpening', 'note'].map(name => [name, {}])), elements: fields() },
+    adminCashAccountsSection: { dataset: {} },
+    adminCashTransferForm: { transferDate: {} },
+    adminDailyCashSaleForm: { saleDate: {} },
+  });
+  const ctx = context([
+    'cashMonthStart', 'cashMonthEnd', 'adminCashPeriodStart', 'previousCashMonth',
+    'dateInCashMonth', 'selectedAdminCashMonth', 'setAdminCashMonth', 'moveAdminCashMonth',
+    'renderAdminCashManager',
+  ], {
+    els, state: {}, currentMonth: '2026-11', today: '2026-11-29',
+    ADMIN_CASH_FIRST_MONTH: '2026-09', ADMIN_CASH_START_DATE: '2026-10-01',
+    ADMIN_CASH_RESET_MONTH: '2026-12', CASH_FLOAT_START_DATE: '2026-09-16',
+    BUSINESS_CASH_CHANNELS: [businessChannel],
+    currentStaff: () => ({ role: 'admin' }),
+    adminCashPeriod: () => ({}),
+    adminCashTotals: () => ({ businessByChannel: { cash: 0 }, businessOpeningByChannel: { cash: 0 } }),
+    syncAdminCashTransferChannel() {}, productionCashUsageRows: () => [],
+    productionCashUsageDailyTotals: () => [],
+    normalizeDateValue: value => value, escapeHtml: String, money: String,
+  });
+
+  ctx.renderAdminCashManager();
+  assert.equal(els.adminCashTransferForm.transferDate.max, '2026-11-30');
+  assert.equal(els.adminDailyCashSaleForm.saleDate.max, '2026-11-30');
+  assert.equal(els.adminCashMonth.max, undefined);
+  assert.ok(!els.adminCashNextMonth.disabled);
+
+  ctx.moveAdminCashMonth(1);
+  assert.equal(els.adminCashMonth.value, '2026-12');
+  assert.equal(els.adminCashTransferForm.transferDate.value, '2026-12-01');
+  assert.equal(els.adminDailyCashSaleForm.saleDate.max, '2026-12-31');
+  assert.equal(els.adminCashAccountsForm.productionOpening.readOnly, false);
+
+  ctx.moveAdminCashMonth(1);
+  assert.equal(els.adminCashMonth.value, '2027-01');
+  ctx.setAdminCashMonth('2028-02');
+  assert.equal(els.adminCashTransferForm.transferDate.max, '2028-02-29');
 });
 
 test('business to production transfer is always recorded against Cash',()=>{
@@ -311,6 +466,7 @@ function syncContext({dirty=false,deletes=false,entities=[],initial=false,noBase
     applySharedState:()=>calls.push('apply'),setSyncBase:()=>calls.push('base'),
     setSyncDirty:()=>{},renderAll:()=>calls.push('render'),
     pushSharedState:async()=>calls.push('push'),
+    pendingStockAudit:{},recoverPendingStockAudit(){},
     setCloudSyncGuard:()=>{},setCloudSyncStatus:()=>{},syncedTimeLabel:()=>'',
     localStorage:{setItem:()=>{}},
   });
@@ -335,6 +491,35 @@ test('complete bootstrap without a merge baseline applies the fetched cloud stat
   assert.ok(c.calls.includes('normalize'));
   assert.ok(c.calls.includes('apply'));
   assert.ok(c.calls.includes('render'));
+});
+test('baseline-free merge rejects stale cached history but keeps newer offline records',()=>{
+  const cursor=Date.parse('2026-10-16T12:00:00.000Z');
+  const ctx=context(['syncRecordTimestamp','mergeSharedWithoutBase'],{
+    sharedSyncDeleteIntents:{},sharedSyncUpdatedAt:cursor,cloneSharedState:structuredClone,
+    syncEntityKey:(_section,item)=>item.id,deleteIntentSet:()=>new Set(),
+  });
+  const remote={
+    sales:[
+      {id:'remote',updatedAt:'2026-10-16T11:30:00.000Z',value:'cloud'},
+      {id:'same',updatedAt:'2026-10-16T11:45:00.000Z',value:'cloud-newer'},
+    ],
+    settings:{source:'cloud'},
+  };
+  const local={
+    sales:[
+      {id:'stale-only',createdAt:'2026-09-01T00:00:00.000Z',value:'old-cache'},
+      {id:'same',updatedAt:'2026-09-02T00:00:00.000Z',value:'old-cache'},
+      {id:'offline-new',createdAt:'2026-10-16T12:05:00.000Z',value:'keep'},
+    ],
+    settings:{source:'old-cache'},
+  };
+  const merged=ctx.mergeSharedWithoutBase(local,remote,{},cursor);
+  assert.deepEqual(JSON.parse(JSON.stringify(merged.sales)),[
+    {id:'offline-new',createdAt:'2026-10-16T12:05:00.000Z',value:'keep'},
+    {id:'remote',updatedAt:'2026-10-16T11:30:00.000Z',value:'cloud'},
+    {id:'same',updatedAt:'2026-10-16T11:45:00.000Z',value:'cloud-newer'},
+  ]);
+  assert.deepEqual(JSON.parse(JSON.stringify(merged.settings)),{source:'cloud'});
 });
 test('pending delete intents cannot take the empty-clean fast path',async()=>{
   const c=syncContext({deletes:true});await c.ctx.pullSharedState();assert.ok(c.calls.includes('normalize'));
@@ -362,7 +547,7 @@ test('D1 quota fallback keeps a device cache instead of applying an older recove
   assert.equal(recoveryReads,0);assert.ok(!c.calls.includes('apply'));assert.equal(c.ctx.window.b3SharedSync.offline,true);
 });
 
-const renderers=['renderHome','renderMetrics','renderHistory','renderStockCashValueField','renderSticker','updateSaleStepNav','renderSaleItems','renderVoucherPaymentDetails','renderSaleDrafts','renderInventory','renderSummary','renderFinance','renderCashFloat','renderSettings','renderExpenseTable','renderVoucherHistory','renderReceivables','renderGirlfriendDayOrders','renderFulfillmentTable','renderCodeCheckTable','renderProductionOrders'];
+const renderers=['renderHome','renderMetrics','renderHistory','renderStockCashValueField','renderSticker','updateSaleStepNav','renderSaleItems','renderVoucherPaymentDetails','renderSaleDrafts','renderInventory','renderSummary','renderFinance','renderCashFloat','renderSettings','renderExpenseTable','renderVoucherHistory','renderReceivables','renderThadingyutOrders','renderFulfillmentTable','renderCodeCheckTable','renderProductionOrders'];
 test('render routing runs only the active view and clears read-only hidden rows',()=>{
   const called=[],cleared=[];
   const ctx=context(['renderActiveView'],{
@@ -374,7 +559,7 @@ test('render routing runs only the active view and clears read-only hidden rows'
   assert.ok(cleared.includes('inventoryTable'));assert.ok(!cleared.includes('saleItemList'));
   called.length=0;cleared.length=0;ctx.activeRenderView='shop-inventory';ctx.renderActiveView();
   assert.deepEqual(called,['renderInventory']);assert.ok(!cleared.includes('inventoryTable'));
-  for(const view of ['home','dashboard','sticker','sale','reports','finance','cashfloat','settings','expense','vouchers','receivables','fulfillment','codecheck','production','stock-inventory']){
+  for(const view of ['home','dashboard','sticker','sale','reports','finance','cashfloat','settings','expense','vouchers','receivables','thadingyut','fulfillment','codecheck','production','stock-inventory']){
     called.length=0;ctx.activeRenderView=view;ctx.renderActiveView();assert.ok(called.length>0,view);
   }
   ctx.currentStaff=()=>null;called.length=0;ctx.renderActiveView();assert.deepEqual(called,[]);
@@ -382,9 +567,9 @@ test('render routing runs only the active view and clears read-only hidden rows'
 
 test('inventory pagination searches the full list and keeps page bounds valid',()=>{
   const nodes=new Map();const node=id=>{if(!nodes.has(id))nodes.set(id,{});return nodes.get(id)};
-  const els={inventoryCategoryFilter:{options:[{}],value:''},inventorySearch:{value:''},inventoryFilter:{value:'all'},inventoryTypeFilter:{value:'all'},inventoryLocationFilter:{value:'shop'},inventorySubCategoryFilter:{value:''},inventoryTable:{innerHTML:''}};
+  const els={inventoryCategoryFilter:{options:[{}],value:''},inventorySearch:{value:''},inventoryFilter:{value:'all'},inventoryTypeFilter:{value:'all'},inventoryLocationFilter:{value:'shop'},inventorySubCategoryFilter:{value:''},inventoryNoteCountFilter:{value:''},inventoryTable:{innerHTML:''}};
   const stock=Array.from({length:235},(_,i)=>({id:`s${i}`,productCode:`F${String(i).padStart(4,'0')}`,createdAt:'2026-08-31',status:'available',inventoryLocation:'shop',itemType:'floral',description:'test'}));
-  const ctx=context(['renderInventory'],{els,state:{stock,sales:[]},inventoryPage:1,inventoryQueryKey:'',INVENTORY_PAGE_SIZE:100,document:{querySelector:node},isCashInventoryItem:()=>false,stockUnitCost:()=>0,money:()=>'',escapeHtml:x=>String(x??''),hasPermission:()=>false,inventoryLocationLabel:x=>x});
+  const ctx=context(['renderInventory','stockSubcategoryLabel','inventoryMoneyBouquetQuery','normalizedSalesProductText','isMoneyBouquetCategory'],{els,state:{stock,sales:[]},inventoryPage:1,inventoryQueryKey:'',INVENTORY_PAGE_SIZE:100,document:{querySelector:node},isCashInventoryItem:()=>false,stockUnitCost:()=>0,money:()=>'',escapeHtml:x=>String(x??''),hasPermission:()=>false,inventoryLocationLabel:x=>x});
   ctx.renderInventory();assert.equal((els.inventoryTable.innerHTML.match(/<tr>/g)||[]).length,100);
   assert.match(node('#inventoryPageInfo').textContent,/1–100 \/ 235/);
   ctx.inventoryPage=3;ctx.renderInventory();assert.equal((els.inventoryTable.innerHTML.match(/<tr>/g)||[]).length,35);assert.equal(node('#inventoryNextPage').disabled,true);
@@ -394,6 +579,87 @@ test('inventory pagination searches the full list and keeps page bounds valid',(
   ctx.inventoryPage=99;ctx.renderInventory();assert.equal(ctx.inventoryPage,3);
 });
 
+test('mobile inventory renders compact cards and searches the full filtered list',()=>{
+  const nodes = new Map();
+  const node = (id) => {
+    if (!nodes.has(id)) nodes.set(id, {});
+    return nodes.get(id);
+  };
+  const els = {
+    inventoryCategoryFilter: { options: [{}], value: '' }, inventorySearch: { value: '' },
+    inventoryFilter: { value: 'all' }, inventoryTypeFilter: { value: 'all' },
+    inventoryLocationFilter: { value: 'shop' }, inventorySubCategoryFilter: { value: '' }, inventoryNoteCountFilter: { value: '' }, inventoryTable: {},
+  };
+  const stock = Array.from({ length: 25 }, (_, index) => ({
+    id: `s${index}`, productCode: `F${index}`, status: 'available', inventoryLocation: 'shop',
+    description: `Red rose ${index}`, salePrice: 20000, createdAt: '2026-12-12',
+  }));
+  const ctx = context(['renderInventory', 'stockSubcategoryLabel', 'inventoryMoneyBouquetQuery', 'normalizedSalesProductText', 'isMoneyBouquetCategory'], {
+    els, state: { stock, sales: [] }, inventoryPage: 1, inventoryQueryKey: '', INVENTORY_PAGE_SIZE: 100,
+    document: { querySelector: node }, matchMedia: () => ({ matches: true }), isCashInventoryItem: () => false,
+    stockUnitCost: () => 0, money: (value) => `${value} MMK`, escapeHtml: (value) => String(value ?? ''),
+    hasPermission: () => false, inventoryLocationLabel: (value) => value,
+  });
+  ctx.renderInventory();
+  assert.equal(els.inventoryTable.innerHTML, '');
+  assert.equal((node('#inventoryCards').innerHTML.match(/class="inventory-card"/g) || []).length, 20);
+  assert.match(node('#inventoryPageInfo').textContent, /1–20 \/ 25/);
+  els.inventorySearch.value = 'rose F1 red';
+  ctx.renderInventory();
+  assert.match(node('#inventoryCards').innerHTML, /<strong>F1<\/strong>/);
+  els.inventorySearch.value = 'F1';
+  ctx.renderInventory();
+  assert.equal(node('#inventoryCards').innerHTML.match(/<strong>(F\d+)<\/strong>/)[1], 'F1');
+  els.inventoryFilter.value = 'sold';
+  ctx.renderInventory();
+  assert.equal(node('#inventoryFilterCount').textContent, '1');
+  assert.match(node('#inventoryCards').innerHTML, /ရှာထားတဲ့ Stock မတွေ့ပါ/);
+});
+
+test('money bouquet inventory matches stored denomination and note count exactly and totals all available matches',()=>{
+  const nodes=new Map();
+  const node=id=>{if(!nodes.has(id))nodes.set(id,{});return nodes.get(id);};
+  const els={
+    inventoryCategoryFilter:{options:[{}],value:'ငွေသားပန်းစည်း'},inventorySearch:{value:'5000 20'},
+    inventoryFilter:{value:'available'},inventoryTypeFilter:{value:'all'},inventoryLocationFilter:{value:'shop'},
+    inventorySubCategoryFilter:{value:'5000'},inventoryNoteCountFilter:{value:''},inventoryTable:{},
+  };
+  const stock=Array.from({length:105},(_,i)=>({
+    id:`id-${i}`,productCode:`MATCH-${i}`,description:'5000 × 20 အထောင်',category:'ငွေသားပန်းစည်း',
+    status:'available',inventoryLocation:'shop',moneyBouquet:{denomination:5000,noteCount:20},
+  }));
+  const template=stock[0];
+  stock.push(
+    {...template,id:'wrong-count',productCode:'WRONG-COUNT',description:'5000 × 100 အထောင် 20',moneyBouquet:{denomination:5000,noteCount:100}},
+    {...template,id:'other-value',productCode:'OTHER-DENOMINATION',moneyBouquet:{denomination:10000,noteCount:20}},
+    {...template,id:'sold',productCode:'SOLD-ONE',status:'sold'},
+    {...template,id:'pending',productCode:'OTHER-LOCATION',inventoryLocation:'pending'},
+    {...template,id:'legacy',productCode:'LEGACY',moneyBouquet:undefined},
+  );
+  const ctx=context(['renderInventory','stockSubcategoryLabel','inventoryMoneyBouquetQuery','inventoryMoneyBouquetGroups','renderInventoryMoneyGroups','normalizedSalesProductText','isMoneyBouquetCategory'],{
+    els,state:{stock,sales:[]},inventoryPage:1,inventoryQueryKey:'',INVENTORY_PAGE_SIZE:100,MONEY_BOUQUET_DENOMINATIONS:[5000,10000],
+    document:{querySelector:node},isCashInventoryItem:()=>false,stockUnitCost:()=>0,money:()=>'',escapeHtml:x=>String(x??''),
+    hasPermission:()=>false,inventoryLocationLabel:x=>x,
+  });
+  ctx.renderInventory();
+  assert.equal(node('#inventoryAvailableTotal').textContent,'လက်ကျန် စုစုပေါင်း 105 ခု');
+  assert.equal(node('#inventoryNextPage').disabled,false);
+  assert.doesNotMatch(els.inventoryTable.innerHTML,/WRONG-COUNT|OTHER-DENOMINATION|SOLD-ONE|OTHER-LOCATION|LEGACY/);
+  els.inventorySearch.value='';
+  els.inventoryNoteCountFilter.value='100';
+  ctx.renderInventory();
+  assert.equal(node('#inventoryAvailableTotal').textContent,'လက်ကျန် စုစုပေါင်း 1 ခု');
+  assert.match(els.inventoryTable.innerHTML,/WRONG-COUNT/);
+  assert.equal(node('#inventoryPages').hidden,true);
+  assert.equal(ctx.inventoryMoneyBouquetQuery('၅,၀၀၀×၂၀').noteCount,20);
+  ctx.renderInventoryMoneyGroups('shop');
+  assert.match(node('#inventoryMoneyGroupList').innerHTML, /data-inventory-money-group="5000 20">\s*<span>20 ရွက်<\/span><strong>105 စည်း/);
+  assert.match(node('#inventoryMoneyGroupList').innerHTML, /data-inventory-money-group="5000 100">\s*<span>100 ရွက်<\/span><strong>1 စည်း/);
+  ctx.renderInventoryMoneyGroups('pending');
+  assert.match(node('#inventoryMoneyGroupList').innerHTML, /data-inventory-money-group="5000 20">\s*<span>20 ရွက်<\/span><strong>1 စည်း/);
+  assert.doesNotMatch(node('#inventoryMoneyGroupList').innerHTML, /data-inventory-money-group="5000 100"/);
+});
+
 test('voucher history keeps the complete payment record when filtering by voucher date',()=>{
   const sale={
     id:'sale-2688',voucherNumber:'2688',saleDate:'2026-09-03',salePerson:'Ei San',
@@ -401,12 +667,13 @@ test('voucher history keeps the complete payment record when filtering by vouche
     payments:[{id:'payment-2688',paymentDate:'2026-09-04',paymentType:'KBZPay',amount:345000,kind:'initial'}],
   };
   const els={
-    voucherHistorySearch:{value:''},voucherHistoryDate:{value:'2026-09-03'},
+    voucherHistorySearch:{value:''},voucherHistoryDate:{value:'2026-09-03',dataset:{scope:'all'}},
     voucherHistoryPaymentType:{value:'all'},voucherHistorySort:{value:'date-desc'},
-    voucherHistoryTable:{innerHTML:''},
+    voucherHistoryTable:{innerHTML:''},voucherHistoryTitle:{},personalVoucherList:{},voucherHistoryWorkspace:{},
   };
   const ctx=context(['renderVoucherHistory','voucherMatchesPaymentType'],{
-    els,state:{sales:[sale]},renderVoucherItemSummary:()=>'',salePaid:s=>s.payments.reduce((sum,p)=>sum+p.amount,0),
+    els,state:{sales:[sale]},currentStaff:()=>({role:'admin'}),isPersonalSaleAccount:()=>false,
+    renderVoucherItemSummary:()=>'',salePaid:s=>s.payments.reduce((sum,p)=>sum+p.amount,0),
     saleBalance:s=>s.totalPrice-s.payments.reduce((sum,p)=>sum+p.amount,0),byDateDesc:()=>0,
     voucherPopupButton:s=>s.voucherNumber,money:value=>`${value} MMK`,paymentKindBadge:()=>'',
     escapeHtml:value=>String(value??''),fulfillmentMethodLabel:()=>'',fulfillmentStatusLabel:()=>'',lucideMarkup:()=>'',
@@ -414,6 +681,40 @@ test('voucher history keeps the complete payment record when filtering by vouche
   ctx.renderVoucherHistory();
   assert.match(els.voucherHistoryTable.innerHTML,/2026-09-04 · KBZPay/);
   assert.doesNotMatch(els.voucherHistoryTable.innerHTML,/Payment မရှိသေးပါ/);
+});
+
+test('personal voucher history filters by creator, includes older vouchers, and supports searching',()=>{
+  const staff={id:'staff-online-1',name:'Online One',role:'cashier'};
+  const els={
+    voucherHistorySearch:{value:''},voucherHistoryDate:{value:'2026-12-12',dataset:{}},
+    voucherHistoryPaymentType:{value:'all'},voucherHistorySort:{value:'date-desc'},
+    voucherHistoryTitle:{},personalVoucherList:{},voucherHistoryWorkspace:{},
+  };
+  const ctx=context([
+    'renderVoucherHistory','renderPersonalVoucherCards','voucherBelongsToStaff',
+    'voucherMatchesPaymentType','staffSalePersonMode','isPersonalSaleAccount',
+  ],{
+    els,today:'2026-12-12',currentStaff:()=>staff,
+    state:{sales:[
+      {id:'1',voucherNumber:'OWN-1',saleDate:'2026-12-01',createdByStaffId:staff.id,salePerson:'Old Login Name',customerName:'Rose'},
+      {id:'2',voucherNumber:'LEGACY-2',saleDate:'2026-12-02',salePerson:' online one '},
+      {id:'3',voucherNumber:'OTHER-3',saleDate:'2026-12-03',createdByStaffId:'staff-online-2',salePerson:staff.name},
+    ]},
+    saleBalance:()=>0,byDateDesc:()=>0,voucherPopupButton:s=>s.voucherNumber,
+    money:value=>`${value || 0} MMK`,escapeHtml:value=>String(value??''),
+    fulfillmentMethodLabel:()=>'',fulfillmentStatusLabel:()=>'',lucideMarkup:()=>'',
+  });
+  ctx.renderVoucherHistory();
+  assert.equal(els.voucherHistoryDate.value,'');
+  assert.equal(els.voucherHistoryWorkspace.hidden,true);
+  assert.equal(els.personalVoucherList.hidden,false);
+  assert.match(els.personalVoucherList.innerHTML,/OWN-1/);
+  assert.match(els.personalVoucherList.innerHTML,/LEGACY-2/);
+  assert.doesNotMatch(els.personalVoucherList.innerHTML,/OTHER-3/);
+  els.voucherHistorySearch.value='rose';
+  ctx.renderVoucherHistory();
+  assert.match(els.personalVoucherList.innerHTML,/OWN-1/);
+  assert.doesNotMatch(els.personalVoucherList.innerHTML,/LEGACY-2/);
 });
 
 test('available inventory export includes complete item details and paper color',()=>{
@@ -448,12 +749,13 @@ test('saving must not skip an unread admin unlock on another device', async () =
   const cursors=[]; const polls=[];
   const snapshot={stockAudits:[{id:'audit',completedAt:'old'}],stockAuditScans:[{id:'scan'}]};
   const ctx=context(['pushSharedState'],{
-    sharedSyncReady:true,sharedSyncSaving:false,sharedSyncDirty:true,sharedSyncUpdatedAt:10,
-    sharedSyncDeleteIntents:{},sharedSyncBase:null,state:{currentStaffId:'sale'},SHARED_SYNC_ENDPOINT:'/api/sync',
+    sharedSyncReady:true,sharedSyncSaving:false,sharedSyncSavePromise:null,sharedSyncDirty:true,sharedSyncUpdatedAt:10,
+    sharedSyncDeleteIntents:{},sharedSyncBase:null,sharedSyncLocalSnapshot:snapshot,state:{currentStaffId:'sale'},SHARED_SYNC_ENDPOINT:'/api/sync',
     cloneSharedState:structuredClone,sharedStatePayload:()=>snapshot,buildSharedPatch:()=>({arrays:{stockAuditScans:{upserts:[{id:'scan'}]}}}),
     currentStaff:()=>({name:'Sale'}),fetch:async()=>({ok:true,json:async()=>({cursor:12})}),
     sameSharedState:(a,b)=>JSON.stringify(a)===JSON.stringify(b),
     setSyncBase:(_,cursor)=>cursors.push(cursor),clearAppliedDeleteIntents(){},hasDeleteIntents:()=>false,
+    pendingStockAudit:{},persistPendingStockAudit(){},
     setSyncDirty:value=>{ctx.sharedSyncDirty=value;},window:{},setCloudSyncStatus(){},syncedTimeLabel:()=>'',
     queueSharedStateSave(){},scheduleSharedSyncPoll:delay=>polls.push(delay)
   });
@@ -462,4 +764,20 @@ test('saving must not skip an unread admin unlock on another device', async () =
   assert.deepEqual(cursors,[10]);
   assert.deepEqual(polls,[undefined]);
   assert.equal(ctx.sharedSyncSaving,false);
+});
+
+test('rebasing a voucher preserves a remote code link and payment when marking pickup done', () => {
+  const ctx = context(['entityKey', 'syncEntityKey', 'sameSharedState', 'deleteIntentSet', 'mergeEntityArray']);
+  const base = { id: 'sale-a', fulfillmentStatus: 'pending', items: [{ id: 'item-a' }], payments: [] };
+  const local = { ...base, fulfillmentStatus: 'delivered', payments: [{ id: 'payment-local', amount: 100 }] };
+  const remote = {
+    ...base,
+    items: [{ id: 'item-a', productCode: 'A' }],
+    payments: [{ id: 'payment-remote', amount: 200 }],
+  };
+  const [merged] = ctx.mergeEntityArray('sales', [base], [local], [remote], {});
+  assert.equal(merged.fulfillmentStatus, 'delivered');
+  assert.equal(merged.items[0].productCode, 'A');
+  assert.deepEqual(Array.from(merged.payments, (payment) => payment.id), ['payment-local', 'payment-remote']);
+  assert.equal(ctx.mergeEntityArray('sales', [base], [local], [], {}).length, 0);
 });

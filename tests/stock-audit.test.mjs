@@ -11,6 +11,47 @@ function source(name) {
 }
 const ctx = vm.createContext({isCashInventoryItem: item => item.cash === true});
 vm.runInContext(['normalizeCode', 'stockAuditExpected', 'addLiveStockToAudit', 'addScannedLiveStockToAudit', 'stockAuditScanResult', 'reconcileStockAudit'].map(source).join('\n'), ctx);
+
+test('an unfinished audit and its scan survive reload when the full device snapshot cannot be saved', () => {
+  const storage = new Map();
+  const contexts = {
+    STOCK_AUDIT_PENDING_KEY: 'pending-audit',
+    STOCK_AUDIT_SECTIONS: ['stockAudits', 'stockAuditScans'],
+    localStorage: {
+      getItem: (key) => storage.get(key),
+      setItem: (key, value) => storage.set(key, value),
+      removeItem: (key) => storage.delete(key),
+    },
+    pendingStockAudit: {},
+    sharedSyncLocalSnapshot: { stockAudits: [], stockAuditScans: [] },
+    sharedStatePayload: () => ({
+      stockAudits: [{ id: 'audit', startedAt: '2026-12-21T06:00:00Z' }],
+      stockAuditScans: [{ id: 'scan', auditId: 'audit', scannedAt: '2026-12-21T06:01:00Z' }],
+    }),
+    captureExplicitDeleteIntents() {},
+    saveLocalState: () => false,
+    setSyncDirty() {},
+    setCloudSyncStatus() {},
+    queueSharedStateSave() {},
+  };
+  const code = ['loadPendingStockAudit', 'recoverPendingStockAudit', 'persistPendingStockAudit',
+    'saveState', 'syncRecordTimestamp'].map(source).join('\n');
+  const device = vm.createContext({ ...contexts });
+  vm.runInContext(code, device);
+  assert.equal(vm.runInContext('saveState({ stockAudit: true })', device), true);
+
+  const reloaded = vm.createContext({ ...contexts });
+  vm.runInContext(code, reloaded);
+  const pending = reloaded.loadPendingStockAudit();
+  const remote = { stockAudits: [], stockAuditScans: [] };
+  const recovered = reloaded.recoverPendingStockAudit(remote, pending);
+  assert.equal(recovered.stockAudits[0].id, 'audit');
+  assert.equal(recovered.stockAuditScans[0].auditId, 'audit');
+  reloaded.recoverPendingStockAudit(recovered, pending);
+  assert.equal(recovered.stockAuditScans.length, 1);
+  const deleted = reloaded.recoverPendingStockAudit({}, pending, { stockAuditScans: ['scan'] });
+  assert.equal(deleted.stockAuditScans.length, 0);
+});
 const stock = [
   {id:'a', productCode:'F001', status:'available', description:'Flower'},
   {id:'b', productCode:'F002', status:'sold'},
@@ -35,6 +76,14 @@ test('batch reconciliation preserves all captured codes and reports duplicates a
   assert.equal(JSON.stringify(scans),before);
   assert.equal(audit.expected.length-result.matched.length,1);
   assert.equal(ctx.reconcileStockAudit(audit,[{auditId:'batch',stockId:'a'}]).matched.length,1);
+});
+test('audit records the actual completion date instead of a five-day schedule date', () => {
+  const context = vm.createContext({});
+  vm.runInContext(source('stockAuditRecordedAt'), context);
+  assert.equal(context.stockAuditRecordedAt({startedAt:'2026-10-15T01:00:00Z',completedAt:'2026-10-31T08:00:00Z'}), '2026-10-31T08:00:00Z');
+  assert.equal(context.stockAuditRecordedAt({startedAt:'2026-10-31T01:00:00Z'}), '2026-10-31T01:00:00Z');
+  assert.doesNotMatch(app, /next\.setDate\(next\.getDate\(\) \+ 5\)/);
+  assert.ok(app.includes('ယနေ့ စာရင်းစစ်ရက်:'));
 });
 test('audit snapshots only available stock at selected location and preserves quantity without mutation', () => {
   const before = JSON.stringify(stock);

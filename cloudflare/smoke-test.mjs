@@ -1,3 +1,5 @@
+import { readFile } from "node:fs/promises";
+
 const baseUrl = (process.env.B3_CLOUD_URL || "https://b3-floral-ebs.laomainelove.workers.dev").replace(/\/$/, "");
 const password = process.env.B3_APP_PASSWORD;
 if (!password) throw new Error("Set B3_APP_PASSWORD before running the cloud smoke test.");
@@ -14,7 +16,11 @@ if (!health.ok || health.service !== "b3-floral-ebs") throw new Error("Health re
 
 const html = await (await read("/")).text();
 if (html.includes('data-nav="girlfriend-day"')) throw new Error("Retired Girlfriend Day menu is still deployed.");
-if (!html.includes("app.js?v=20261006-business-transfer")) throw new Error("Expected app asset version is not deployed.");
+const sourceHtml = await readFile(new URL("../index.html", import.meta.url), "utf8");
+const expectedAppScript = sourceHtml.match(/<script src="(app\.js\?v=[^"]+)"/)?.[1];
+if (!expectedAppScript || !html.includes(`src="${expectedAppScript}"`)) {
+  throw new Error("Expected app asset version is not deployed.");
+}
 if (!html.includes('id="stockPhotoInput"')) throw new Error("Stock photo entry UI is not deployed.");
 
 const page = await (await read(`/api/sync?since=0&pageSize=1&activeOnly=1&t=${Date.now()}`)).json();

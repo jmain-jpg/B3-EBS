@@ -116,10 +116,25 @@ class B3Handler(SimpleHTTPRequestHandler):
             raise ValueError("Invalid JSON") from error
 
     def do_GET(self):
-        if not self.require_authorization():
-            return
         query = parse_qs(urlsplit(self.path).query)
         self.path = clean_request_path(self.path)
+        if self.path in {"/catalog", "/catalog/", "/catalog.html"}:
+            self.send_public_file("catalog.html", "text/html; charset=utf-8")
+            return
+        if self.path == "/catalog.css":
+            self.send_public_file("catalog.css", "text/css; charset=utf-8")
+            return
+        if self.path == "/catalog.js":
+            self.send_public_file("catalog.js", "text/javascript; charset=utf-8")
+            return
+        if self.path == "/api/catalog":
+            self.send_json(public_catalog())
+            return
+        if self.path == "/api/catalog-photo":
+            self.send_stock_photo(query)
+            return
+        if not self.require_authorization():
+            return
         if self.path == "/api/health":
             record = read_state()
             self.send_json({
@@ -142,6 +157,18 @@ class B3Handler(SimpleHTTPRequestHandler):
             self.send_json(read_state())
             return
         super().do_GET()
+
+    def send_public_file(self, filename, content_type):
+        target = ROOT / filename
+        if not target.exists():
+            self.send_error(404, "File not found")
+            return
+        body = target.read_bytes()
+        self.send_response(200)
+        self.send_header("Content-Type", content_type)
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
 
     def do_POST(self):
         if not self.require_authorization():
@@ -281,6 +308,13 @@ def safe_positive_int(value):
         return 0
 
 
+def safe_nonnegative_number(value):
+    try:
+        return max(0, float(value or 0))
+    except (TypeError, ValueError):
+        return 0
+
+
 def stock_photo_path(key):
     if not str(key).startswith("stock/") or ".." in str(key):
         raise ValueError("Invalid stock photo key")
@@ -301,6 +335,45 @@ def read_state():
             return {"updatedAt": 0, "state": {}}
 
 
+def public_catalog():
+    """Return only customer-safe fields for bouquets that can still be ordered."""
+    record = read_state()
+    state = record.get("state", {}) if isinstance(record, dict) else {}
+    stock = state.get("stock", []) if isinstance(state, dict) else []
+    items = []
+    for item in stock if isinstance(stock, list) else []:
+        if not isinstance(item, dict):
+            continue
+        if item.get("itemType", "floral") == "sku":
+            continue
+        if item.get("status", "available") != "available":
+            continue
+        if item.get("inventoryLocation", "shop") == "pending":
+            continue
+        photo = item.get("photo") if isinstance(item.get("photo"), dict) else {}
+        photo_key = str(photo.get("key", ""))
+        sale_price = safe_nonnegative_number(item.get("salePrice", 0))
+        items.append({
+            "id": str(item.get("id", "")),
+            "productCode": str(item.get("productCode", "")),
+            "description": str(item.get("description", "")),
+            "category": str(item.get("category", "")),
+            "subCategory": str(item.get("subCategory", "")),
+            "paperColor": str(item.get("paperColor", "")),
+            "cashValue": safe_nonnegative_number(item.get("cashValue", 0)),
+            "salePrice": sale_price,
+            "photoUrl": f"/api/catalog-photo?key={quote(photo_key, safe='')}" if photo_key else "",
+            "productionDate": str(item.get("productionDate", "")),
+            "createdAt": str(item.get("createdAt", "")),
+        })
+    items.sort(
+        key=lambda item: (item["productionDate"], item["createdAt"], item["productCode"]),
+        reverse=True,
+    )
+    return {
+        "updatedAt": int(record.get("updatedAt", 0) or 0) if isinstance(record, dict) else 0,
+        "items": items,
+    }
 def write_state(record):
     with STATE_LOCK:
         DATA_DIR.mkdir(exist_ok=True)

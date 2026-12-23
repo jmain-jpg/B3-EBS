@@ -10,6 +10,9 @@ const SYNC_BASE_STORAGE_KEY = "b3-floral-sync-base-v1";
 const SYNC_DIRTY_STORAGE_KEY = "b3-floral-sync-dirty-v1";
 const SYNC_VERSION_STORAGE_KEY = "b3-floral-sync-version-v1";
 const SYNC_DELETE_INTENTS_STORAGE_KEY = "b3-floral-sync-delete-intents-v1";
+const STOCK_AUDIT_PENDING_KEY = "b3-floral-stock-audit-pending-v1";
+const STOCK_AUDIT_SELECTION_KEY = "b3-floral-stock-audit-selection-v1";
+const STOCK_AUDIT_SECTIONS = ["stockAudits", "stockAuditScans"];
 const SHARED_SYNC_ENDPOINT = "/api/sync";
 const SHARED_SYNC_PAGE_SIZE = 2000;
 const SHARED_SYNC_ACTIVE_POLL_MS = 120000;
@@ -24,10 +27,31 @@ const MAX_STOCK_PHOTO_EDGE = 1400;
 const STOCK_PHOTO_QUALITY = 0.76;
 const MAX_STOCK_PHOTO_BYTES = 700 * 1024;
 const STOCK_PHOTO_ENDPOINT = "/api/stock-photo";
-const NATIONAL_GIRLFRIEND_DAY_DATE = "2026-08-01";
+const THADINGYUT_ORDER_DATE = "2026-10-26";
 const CASH_FLOAT_START_DATE = "2026-09-16";
+const MONEY_BOUQUET_DENOMINATIONS = [5000, 10000, 1000, 500, 200, 100, 50];
+const BOUQUET_SHAPES = { upright: "အထောင်", round: "အဝိုင်း", heart: "အသည်း" };
+const FLOWER_BOUQUET_CATEGORY = "ပန်းပန်းစည်း";
+const CHOCOLATE_BOUQUET_CATEGORY = "ချောကလက်ပန်းစည်း";
+const DOLL_BOUQUET_CATEGORY = "အရုပ်ပန်းစည်း";
+const GIFT_SET_CATEGORY = "Gift Set";
+const OTHER_GIFT_PRODUCT = "အခြား";
+const DOLL_BOUQUET_TYPES = ["ဖော့ရုပ်", "ဘွဲ့ရုပ်", "ကောက်စက်ရုပ်", "ကီးချိန်းရုပ်", "ကားကပ်ရုပ်", "Blind Box", "အရုပ် (အမျိုးအစားမသတ်မှတ်)", OTHER_GIFT_PRODUCT];
+const GIFT_SET_TYPES = ["မုန့်ဘူး", "Christmas Set", "Bubu Dudu Set", "မုန့်ခြင်း / ကန်တော့ခြင်း", "မုန့်အိတ်", "ရေခဲမုန့်ရုပ် Set / Box", "Mini Set", OTHER_GIFT_PRODUCT];
+const GIFT_SET_TOY_TYPES = ["မုန့်ဘူး", "မုန့်အိတ်"];
+const FLOWER_BOUQUET_TYPES = {
+  "ရေမွှေးနှင်းဆီ": "ပွင့်",
+  "နယ်သာလန်": "ပွင့်",
+  "နှင်းဆီအစစ်": "ပွင့်",
+  "နေကြာ": "ပွင့်",
+  "ဂျူးလစ်": "ပွင့်",
+  "ချောကလက်": "လုံး",
+  "ပန်းတုစုံ": "",
+  "ပန်းစစ်စုံ": "",
+};
 const ADMIN_CASH_START_DATE = "2026-10-01";
 const ADMIN_CASH_FIRST_MONTH = CASH_FLOAT_START_DATE.slice(0, 7);
+const ADMIN_CASH_RESET_MONTH = "2026-12";
 const BUSINESS_CASH_CHANNELS = [
   { id: "cash", label: "Cash", openingInput: "businessOpeningCash" },
   { id: "kpay", label: "KPay", openingInput: "businessOpeningKpay" },
@@ -53,13 +77,13 @@ const roleLabels = {
 };
 
 const rolePermissions = {
-  admin: ["dashboard", "stock", "sticker", "sale", "vouchers", "receivables", "codecheck", "production", "cashfloat", "expense", "finance", "finance-full", "profit", "girlfriend-day", "fulfillment", "inventory", "reports", "settings", "home"],
-  production: ["stock", "sticker", "production", "cashfloat", "girlfriend-day", "inventory", "home", "dashboard"],
-  cashier: ["sale", "stock", "sticker", "vouchers", "receivables", "codecheck", "production", "girlfriend-day", "fulfillment", "inventory", "reports", "home", "dashboard"],
-  cashier_expense: ["sale", "stock", "sticker", "vouchers", "receivables", "codecheck", "production", "expense", "girlfriend-day", "fulfillment", "inventory", "reports", "home", "dashboard"],
+  admin: ["dashboard", "stock", "sticker", "sale", "vouchers", "receivables", "codecheck", "production", "cashfloat", "expense", "finance", "finance-full", "profit", "thadingyut", "fulfillment", "inventory", "reports", "settings", "home"],
+  production: ["stock", "sticker", "production", "cashfloat", "thadingyut", "inventory", "home"],
+  cashier: ["sale", "stock", "sticker", "vouchers", "receivables", "codecheck", "production", "thadingyut", "fulfillment", "inventory", "reports", "home"],
+  cashier_expense: ["sale", "stock", "sticker", "vouchers", "receivables", "codecheck", "production", "expense", "thadingyut", "fulfillment", "inventory", "reports", "home"],
   expense: ["expense", "home"],
-  accountant: ["sale", "stock", "sticker", "vouchers", "receivables", "codecheck", "production", "expense", "girlfriend-day", "fulfillment", "inventory", "reports", "finance", "finance-details", "home", "dashboard"],
-  manager: ["inventory", "codecheck", "finance", "finance-full", "profit", "receivables", "girlfriend-day", "reports", "home", "dashboard"],
+  accountant: ["sale", "stock", "sticker", "vouchers", "receivables", "codecheck", "production", "expense", "thadingyut", "fulfillment", "inventory", "reports", "finance", "finance-details", "home", "dashboard"],
+  manager: ["inventory", "codecheck", "finance", "finance-full", "profit", "receivables", "thadingyut", "reports", "home", "dashboard"],
 };
 
 const defaultFulfillmentMethod = "walkin";
@@ -135,9 +159,11 @@ const retiredStaffNames = new Set(["Ah Tun", "Lone Lone", "Production Team"]);
 const stockFloristNames = ["Ah Tun", "Lone Lone", "Wati"];
 
 const initialDeviceSession = loadDeviceSession();
-const state = loadState();
+let pendingStockAudit = loadPendingStockAudit();
+const state = recoverPendingStockAudit(loadState(), pendingStockAudit);
 state.currentStaffId = initialDeviceSession.staffId;
 let selectedStockId = "";
+let latestStockEntryId = "";
 let editingStockId = "";
 let editingExpenseId = "";
 let editingSaleId = "";
@@ -154,13 +180,17 @@ let activeHomeGroup = "";
 let activeAdminCashStep = "accounts";
 const saleStepOrder = ["info", "items", "payment"];
 let productionPhotoDraft = [];
+const loadingSaleProductionPhotos = new Set();
 let stockPhotoDraft = null;
 let editStockPhotoDraft = null;
 let salePaymentDraft = [];
+let currentSaleNote = "";
 let editingProductionOrderId = "";
+let linkingProductionOrderId = "";
 let activeReceivableSaleId = "";
 let sharedSyncReady = false;
 let sharedSyncSaving = false;
+let sharedSyncSavePromise = null;
 let sharedSyncPulling = false;
 let sharedSyncTimer = null;
 let sharedSyncPollTimer = null;
@@ -170,7 +200,8 @@ let sharedSyncInitialSettled = !location.protocol.startsWith("http");
 let sharedSyncUpdatedAt = Number(localStorage.getItem(SYNC_VERSION_STORAGE_KEY) || 0);
 let sharedSyncBase = loadSyncBase();
 let sharedSyncDeleteIntents = loadSyncDeleteIntents();
-let sharedSyncDirty = localStorage.getItem(SYNC_DIRTY_STORAGE_KEY) === "true" ||
+let sharedSyncDirty = STOCK_AUDIT_SECTIONS.some((section) => pendingStockAudit[section]?.length) ||
+  localStorage.getItem(SYNC_DIRTY_STORAGE_KEY) === "true" ||
   Boolean(sharedSyncBase && !sameSharedState(sharedStatePayload(), sharedSyncBase)) ||
   hasDeleteIntents(sharedSyncDeleteIntents);
 let sharedSyncLocalSnapshot = cloneSharedState(sharedStatePayload());
@@ -185,6 +216,7 @@ const els = {
   loginForm: document.querySelector("#loginForm"),
   loginStaff: document.querySelector("#loginStaff"),
   loginPassword: document.querySelector("#loginPassword"),
+  loginSubmit: document.querySelector("#loginSubmit"),
   loginStatus: document.querySelector("#loginStatus"),
   appShell: document.querySelector("#appShell"),
   sidebar: document.querySelector("#sidebar"),
@@ -206,15 +238,23 @@ const els = {
   homeWorkQueues: document.querySelector("#homeWorkQueues"),
   saleAccountHome: document.querySelector("#saleAccountHome"),
   saleAccountActions: document.querySelector("#saleAccountActions"),
+  personalSaleActions: document.querySelector("#personalSaleActions"),
   adminDirectHome: document.querySelector("#adminDirectHome"),
   adminDirectActions: document.querySelector("#adminDirectActions"),
   cloudSyncStatus: document.querySelector("#cloudSyncStatus"),
+  expenseSyncStatus: document.querySelector("#expenseSyncStatus"),
   cloudSyncButton: document.querySelector("#cloudSyncButton"),
   cloudForcePullButton: document.querySelector("#cloudForcePullButton"),
   cloudSyncGuard: document.querySelector("#cloudSyncGuard"),
   cloudSyncGuardMessage: document.querySelector("#cloudSyncGuardMessage"),
   cloudSyncRetryButton: document.querySelector("#cloudSyncRetryButton"),
   stockForm: document.querySelector("#stockForm"),
+  productionCodeEntryBanner: document.querySelector("#productionCodeEntryBanner"),
+  productionCodeEntryTitle: document.querySelector("#productionCodeEntryTitle"),
+  productionCodeEntryDescription: document.querySelector("#productionCodeEntryDescription"),
+  productionCodeEntryRequirement: document.querySelector("#productionCodeEntryRequirement"),
+  productionCodeEntryMessage: document.querySelector("#productionCodeEntryMessage"),
+  productionCodeEntryCancelButton: document.querySelector("#productionCodeEntryCancelButton"),
   saleForm: document.querySelector("#saleForm"),
   expenseForm: document.querySelector("#expenseForm"),
   expenseDate: document.querySelector("#expense input[name=\"expenseDate\"]"),
@@ -264,6 +304,8 @@ const els = {
   saleProductCode: document.querySelector("#saleProductCode"),
   saleProductCodeOptions: document.querySelector("#saleProductCodeOptions"),
   stockLookupDetails: document.querySelector("#stockLookupDetails"),
+  saleMovePendingToShopOption: document.querySelector("#saleMovePendingToShopOption"),
+  saleMovePendingToShop: document.querySelector("#saleMovePendingToShop"),
   manualDescription: document.querySelector("#manualDescription"),
   saleItemQty: document.querySelector("#saleItemQty"),
   saleItemPrice: document.querySelector("#saleItemPrice"),
@@ -279,6 +321,7 @@ const els = {
   productionOrderVoucher: document.querySelector("#productionOrderVoucher"),
   productionOrderDate: document.querySelector("#productionOrderDate"),
   productionOrderPhotos: document.querySelector("#productionOrderPhotos"),
+  saleProductionPhotos: document.querySelector("#saleProductionPhotos"),
   productionOrderRequirement: document.querySelector("#productionOrderRequirement"),
   productionOrderPhotoPreview: document.querySelector("#productionOrderPhotoPreview"),
   productionPhotoModal: document.querySelector("#productionPhotoModal"),
@@ -297,7 +340,11 @@ const els = {
   saleTotalPreview: document.querySelector("#saleTotalPreview"),
   saleTableTotal: document.querySelector("#saleTableTotal"),
   saleCostTotal: document.querySelector("#saleCostTotal"),
-  saleBalancePreview: document.querySelector("#saleBalancePreview"),
+  saleDiscountAmount: document.querySelector("#saleDiscountAmount"),
+  saleDiscountDetails: document.querySelector("#saleDiscountDetails"),
+  saleDiscountReason: document.querySelector("#saleDiscountReason"),
+  cashierSubtotal: document.querySelector("#cashierSubtotal"),
+  cashierDiscount: document.querySelector("#cashierDiscount"),
   cashierTotalDue: document.querySelector("#cashierTotalDue"),
   cashierAlreadyPaid: document.querySelector("#cashierAlreadyPaid"),
   cashierThisPayment: document.querySelector("#cashierThisPayment"),
@@ -316,6 +363,9 @@ const els = {
   extraFulfillmentStatus: document.querySelector("#extraFulfillmentStatus"),
   addVoucherPaymentButton: document.querySelector("#addVoucherPaymentButton"),
   voucherHistorySearch: document.querySelector("#voucherHistorySearch"),
+  voucherHistoryTitle: document.querySelector("#voucherHistoryTitle"),
+  voucherHistoryWorkspace: document.querySelector("#voucherHistoryWorkspace"),
+  personalVoucherList: document.querySelector("#personalVoucherList"),
   voucherHistoryDate: document.querySelector("#voucherHistoryDate"),
   voucherHistoryPaymentType: document.querySelector("#voucherHistoryPaymentType"),
   voucherHistorySort: document.querySelector("#voucherHistorySort"),
@@ -339,25 +389,26 @@ const els = {
   fulfillmentFilterStatus: document.querySelector("#fulfillmentFilterStatus"),
   fulfillmentFilterMethod: document.querySelector("#fulfillmentFilterMethod"),
   fulfillmentTable: document.querySelector("#fulfillmentTable"),
-  girlfriendDaySearch: document.querySelector("#girlfriendDaySearch"),
-  girlfriendDayTotalCount: document.querySelector("#girlfriendDayTotalCount"),
-  girlfriendDayPendingCount: document.querySelector("#girlfriendDayPendingCount"),
-  girlfriendDayCompletedCount: document.querySelector("#girlfriendDayCompletedCount"),
-  girlfriendDayPendingPill: document.querySelector("#girlfriendDayPendingPill"),
-  girlfriendDayCompletedPill: document.querySelector("#girlfriendDayCompletedPill"),
-  girlfriendDayPendingTable: document.querySelector("#girlfriendDayPendingTable"),
-  girlfriendDayCompletedTable: document.querySelector("#girlfriendDayCompletedTable"),
+  thadingyutSearch: document.querySelector("#thadingyutSearch"),
+  thadingyutTotalCount: document.querySelector("#thadingyutTotalCount"),
+  thadingyutPendingCount: document.querySelector("#thadingyutPendingCount"),
+  thadingyutCompletedCount: document.querySelector("#thadingyutCompletedCount"),
+  thadingyutPendingPill: document.querySelector("#thadingyutPendingPill"),
+  thadingyutCompletedPill: document.querySelector("#thadingyutCompletedPill"),
+  thadingyutPendingTable: document.querySelector("#thadingyutPendingTable"),
+  thadingyutCompletedTable: document.querySelector("#thadingyutCompletedTable"),
   codeCheckSearch: document.querySelector("#codeCheckSearch"),
   codeCheckTable: document.querySelector("#codeCheckTable"),
   productionOrderSearch: document.querySelector("#productionOrderSearch"),
   productionOrderDateFilter: document.querySelector("#productionOrderDateFilter"),
+  productionDateOptions: document.querySelector("#productionDateOptions"),
   productionOrderList: document.querySelector("#productionOrderList"),
-  productionOrderTable: document.querySelector("#productionOrderTable"),
-  productionNewOrderCount: document.querySelector("#productionNewOrderCount"),
+  productionOrderFilters: document.querySelector("#productionOrderFilters"),
   inventoryTable: document.querySelector("#inventoryTable"),
   inventorySearch: document.querySelector("#inventorySearch"),
   inventoryCategoryFilter: document.querySelector("#inventoryCategoryFilter"),
   inventorySubCategoryFilter: document.querySelector("#inventorySubCategoryFilter"),
+  inventoryNoteCountFilter: document.querySelector("#inventoryNoteCountFilter"),
   inventoryTypeFilter: document.querySelector("#inventoryTypeFilter"),
   inventoryLocationFilter: document.querySelector("#inventoryLocationFilter"),
   inventoryFilter: document.querySelector("#inventoryFilter"),
@@ -410,12 +461,18 @@ const els = {
   importPreviewBody: document.querySelector("#importPreviewBody"),
   resetButton: document.querySelector("#resetButton"),
   summaryDate: document.querySelector("#summaryDate"),
+  summaryDateNav: document.querySelector("#summaryDateNav"),
+  summaryPrevDate: document.querySelector("#summaryPrevDate"),
+  summaryNextDate: document.querySelector("#summaryNextDate"),
   summaryMonth: document.querySelector("#summaryMonth"),
   summarySale: document.querySelector("#summarySale"),
   summaryCost: document.querySelector("#summaryCost"),
   summaryCostCard: document.querySelector("#summaryCostCard"),
   summaryExpense: document.querySelector("#summaryExpense"),
   summaryProfit: document.querySelector("#summaryProfit"),
+  summaryChocolateSales: document.querySelector("#summaryChocolateSales"),
+  summaryChocolateCost: document.querySelector("#summaryChocolateCost"),
+  summaryChocolateProfit: document.querySelector("#summaryChocolateProfit"),
   dailyTransferPanel: document.querySelector("#dailyTransferPanel"),
   dailyTransferStatus: document.querySelector("#dailyTransferStatus"),
   dailyTransferPreview: document.querySelector("#dailyTransferPreview"),
@@ -426,6 +483,9 @@ const els = {
   paymentHistoryModal: document.querySelector("#paymentHistoryModal"),
   paymentHistoryTitle: document.querySelector("#paymentHistoryTitle"),
   paymentHistoryBody: document.querySelector("#paymentHistoryBody"),
+  inventorySkuSalesModal: document.querySelector("#inventorySkuSalesModal"),
+  inventorySkuSalesTitle: document.querySelector("#inventorySkuSalesTitle"),
+  inventorySkuSalesBody: document.querySelector("#inventorySkuSalesBody"),
   soldCostModal: document.querySelector("#soldCostModal"),
   soldCostBody: document.querySelector("#soldCostBody"),
   actionNoticeModal: document.querySelector("#actionNoticeModal"),
@@ -434,6 +494,8 @@ const els = {
   actionNoticeTitle: document.querySelector("#actionNoticeTitle"),
   actionNoticeMessage: document.querySelector("#actionNoticeMessage"),
   actionNoticeDetails: document.querySelector("#actionNoticeDetails"),
+  actionNoticeStickerButton: document.querySelector("#actionNoticeStickerButton"),
+  actionNoticeStickerStatus: document.querySelector("#actionNoticeStickerStatus"),
   performanceSummary: document.querySelector("#performanceSummary"),
   staffForm: document.querySelector("#staffForm"),
   staffList: document.querySelector("#staffList"),
@@ -460,6 +522,8 @@ const els = {
   financePayable: document.querySelector("#financePayable"),
   financeNetPosition: document.querySelector("#financeNetPosition"),
   financeInventoryValue: document.querySelector("#financeInventoryValue"),
+  financeInventoryBouquetCash: document.querySelector("#financeInventoryBouquetCash"),
+  financeInventorySkuCost: document.querySelector("#financeInventorySkuCost"),
   financePayableStatus: document.querySelector("#financePayableStatus"),
   financePayableForm: document.querySelector("#financePayableForm"),
   financePayablePaymentForm: document.querySelector("#financePayablePaymentForm"),
@@ -488,6 +552,9 @@ const els = {
   editStockSubCategory: document.querySelector("#editStockSubCategory"),
   editStockCashValueField: document.querySelector("#editStockCashValueField"),
   editStockCashFloatHint: document.querySelector("#editStockCashFloatHint"),
+  editStockUnitCostField: document.querySelector("#editStockUnitCostField"),
+  editStockQuantityField: document.querySelector("#editStockQuantityField"),
+  editStockQuantityHint: document.querySelector("#editStockQuantityHint"),
   cashFloatForm: document.querySelector("#cashFloatForm"),
   cashFloatOpeningForm: document.querySelector("#cashFloatOpeningForm"),
   cashFloatAdminPanel: document.querySelector("#cashFloatAdminPanel"),
@@ -516,7 +583,12 @@ const els = {
   adminProductionOpeningLabel: document.querySelector("#adminProductionOpeningLabel"),
   adminProductionOpeningHint: document.querySelector("#adminProductionOpeningHint"),
   adminCashUsed: document.querySelector("#adminCashUsed"),
+  adminExpenseShortfall: document.querySelector("#adminExpenseShortfall"),
   adminCashStatus: document.querySelector("#adminCashStatus"),
+  adminBusinessTransferLedger: document.querySelector("#adminBusinessTransferLedger"),
+  adminCashSummaryImports: document.querySelector("#adminCashSummaryImports"),
+  adminCashBusinessAdded: document.querySelector("#adminCashBusinessAdded"),
+  adminCashShortfall: document.querySelector("#adminCashShortfall"),
   adminCashLedger: document.querySelector("#adminCashLedger"),
   adminProductionCashUsage: document.querySelector("#adminProductionCashUsage"),
   adminProductionDailyTotals: document.querySelector("#adminProductionDailyTotals"),
@@ -540,7 +612,6 @@ els.productionOrderDate.value = today;
 els.expenseDate.value = today;
 els.voucherHistoryDate.value = today;
 els.fulfillmentFilterDate.value = today;
-els.productionOrderDateFilter.value = today;
 els.summaryDate.value = today;
 els.summaryMonth.value = currentMonth;
 els.financeMonth.value = currentMonth;
@@ -705,7 +776,8 @@ function suggestedCodeFromDescription(description) {
 function normalizeStaffList(rawStaff) {
   const source = Array.isArray(rawStaff) && rawStaff.length ? rawStaff : defaultStaff;
   const staff = source
-    .filter((item) => !retiredStaffIds.has(item.id) && !retiredStaffNames.has(item.name))
+    .filter((item) => !retiredStaffIds.has(item.id) &&
+      (!retiredStaffNames.has(item.name) || ["login", "choose"].includes(item.salePersonMode)))
     .map((item) => ({
       ...item,
       role:
@@ -739,9 +811,13 @@ function base64ToBytes(value) {
 }
 
 async function deriveStaffPassword(password, salt, iterations = STAFF_PASSWORD_ITERATIONS) {
-  if (!globalThis.crypto?.subtle) throw new Error("Secure password storage is unavailable in this browser");
-  const encoder = new TextEncoder();
-  const key = await crypto.subtle.importKey("raw", encoder.encode(password), "PBKDF2", false, ["deriveBits"]);
+  const passwordBytes = new TextEncoder().encode(password);
+  if (!globalThis.crypto?.subtle) {
+    // Local HTTP on a LAN address does not expose SubtleCrypto.
+    const { derivePasswordBytes } = await import("./assets/vendor/noble-pbkdf2.mjs?v=2.5.0");
+    return bytesToBase64(await derivePasswordBytes(passwordBytes, salt, iterations));
+  }
+  const key = await crypto.subtle.importKey("raw", passwordBytes, "PBKDF2", false, ["deriveBits"]);
   const bits = await crypto.subtle.deriveBits(
     { name: "PBKDF2", hash: "SHA-256", salt, iterations },
     key,
@@ -767,22 +843,19 @@ async function setStaffPassword(staff, password) {
 }
 
 async function verifyStaffPassword(staff, password) {
-  if (!staff?.passwordHash) return !staff?.password || staff.password === password;
-  try {
-    const actual = await deriveStaffPassword(
-      password,
-      base64ToBytes(staff.passwordSalt),
-      Number(staff.passwordIterations || STAFF_PASSWORD_ITERATIONS)
-    );
-    if (actual.length !== staff.passwordHash.length) return false;
-    let difference = 0;
-    for (let index = 0; index < actual.length; index += 1) {
-      difference |= actual.charCodeAt(index) ^ staff.passwordHash.charCodeAt(index);
-    }
-    return difference === 0;
-  } catch {
-    return false;
+  if (!staff || staff.removed) return false;
+  if (!staff.passwordHash) return !staff.password || staff.password === password;
+  const actual = await deriveStaffPassword(
+    password,
+    base64ToBytes(staff.passwordSalt),
+    Number(staff.passwordIterations || STAFF_PASSWORD_ITERATIONS)
+  );
+  if (actual.length !== staff.passwordHash.length) return false;
+  let difference = 0;
+  for (let index = 0; index < actual.length; index += 1) {
+    difference |= actual.charCodeAt(index) ^ staff.passwordHash.charCodeAt(index);
   }
+  return difference === 0;
 }
 
 function normalizeFinancePayable(payable) {
@@ -814,6 +887,7 @@ function reconcileSaleLinkedStock(data) {
       .map((item) => [normalizeCode(item.productCode), item])
   );
   let repaired = 0;
+  const linkedStockIds = new Set();
 
   (data.sales || []).forEach((sale) => {
     (sale.items || []).forEach((saleItem) => {
@@ -830,6 +904,7 @@ function reconcileSaleLinkedStock(data) {
         }
       }
       if (!stockItem || stockItem.itemType === "sku") return;
+      linkedStockIds.add(stockItem.id);
 
       const saleDate = sale.saleDate || stockItem.soldAt || today;
       if (
@@ -847,7 +922,36 @@ function reconcileSaleLinkedStock(data) {
     });
   });
 
+  // A non-SKU item must never remain sold when its voucher no longer exists.
+  // This can happen when an offline voucher deletion is merged after a reload:
+  // the sale tombstone is timestamped, while older clients did not timestamp
+  // the accompanying stock release. Keeping the orphan sold makes the code
+  // impossible to sell again and leaves Voucher / Sold By blank in Inventory.
+  (data.stock || []).forEach((stockItem) => {
+    if (stockItem.itemType === "sku" || stockItem.status !== "sold" || linkedStockIds.has(stockItem.id)) return;
+    stockItem.status = "available";
+    stockItem.quantityAvailable = 1;
+    delete stockItem.saleId;
+    delete stockItem.soldAt;
+    repaired += 1;
+  });
+
   return repaired;
+}
+
+function normalizeStockCategories(savedCategories) {
+  const categories = (Array.isArray(savedCategories) && savedCategories.length ? savedCategories : defaultCategories).map((category) => ({
+    ...category,
+    prefix: String(category.prefix || category.name?.[0] || "X").toUpperCase(),
+    subcategories: Array.isArray(category.subcategories) ? category.subcategories : [],
+  }));
+  const giftSet = categories.find((category) => category.name === GIFT_SET_CATEGORY);
+  if (giftSet) return categories;
+  const usedPrefixes = new Set(categories.map((category) => category.prefix));
+  let prefix = "GS";
+  while (usedPrefixes.has(prefix)) prefix += "S";
+  categories.push({ id: "cat-gift-set", name: GIFT_SET_CATEGORY, prefix, subcategories: [...GIFT_SET_TYPES] });
+  return categories;
 }
 
 function normalizeState(raw) {
@@ -877,6 +981,7 @@ function normalizeState(raw) {
   const normalized = {
     stockAudits: Array.isArray(raw.stockAudits) ? raw.stockAudits : [],
     stockAuditScans: Array.isArray(raw.stockAuditScans) ? raw.stockAuditScans : [],
+    customBouquetShapes: Array.isArray(raw.customBouquetShapes) ? raw.customBouquetShapes : [],
     stock: stock.map((item) => ({
       ...item,
       itemType: item.itemType || "floral",
@@ -902,6 +1007,8 @@ function normalizeState(raw) {
             ? "available"
             : "sold"
           : item.status || "available",
+      reservedAt: item.reservedAt || "",
+      reservedBy: item.reservedBy || "",
       photo: item.photo && typeof item.photo === "object" && item.photo.key
         ? {
             key: String(item.photo.key),
@@ -914,6 +1021,7 @@ function normalizeState(raw) {
         : null,
     })),
     sales: sales.map(normalizeSale),
+    archivedSales: Array.isArray(raw.archivedSales) ? raw.archivedSales.map(normalizeSale) : [],
     expenses: expenses.map((expense) => ({
       ...expense,
       category: expense.category || "Uncategorized",
@@ -924,6 +1032,7 @@ function normalizeState(raw) {
     expenseCategories: [...new Set(expenseCategoryNames.map((name) => String(name || "").trim()).filter(Boolean))],
     productionOrders: productionOrders.map((order) => ({
       ...order,
+      jobNumber: productionJobNumber(order),
       status: order.status || "new",
       urgency: order.urgency || "",
       photos: Array.isArray(order.photos) ? order.photos : [],
@@ -944,6 +1053,8 @@ function normalizeState(raw) {
             ? draft.paymentLines.map((payment) => ({ ...payment, amount: Number(payment.amount || 0) }))
             : [],
           receivedAmount: draft.receivedAmount || "",
+          discountAmount: Math.max(0, Number(draft.discountAmount || 0)),
+          discountReason: draft.discountReason || "",
           customerName: draft.customerName || "",
           customerPhone: draft.customerPhone || "",
           customerAddress: draft.customerAddress || "",
@@ -954,11 +1065,7 @@ function normalizeState(raw) {
           updatedAt: draft.updatedAt || draft.createdAt || new Date().toISOString(),
         }))
       : [],
-    categories: (Array.isArray(raw.categories) && raw.categories.length ? raw.categories : defaultCategories).map((category) => ({
-      ...category,
-      prefix: String(category.prefix || category.name?.[0] || "X").toUpperCase(),
-      subcategories: Array.isArray(category.subcategories) ? category.subcategories : [],
-    })),
+    categories: normalizeStockCategories(raw.categories),
     financeAccounts: defaultFinanceAccounts.map((defaultAccount) => {
       const saved = Array.isArray(raw.financeAccounts)
         ? raw.financeAccounts.find((account) => account.name === defaultAccount.name)
@@ -981,6 +1088,7 @@ function normalizeState(raw) {
           note: allocation.note || "",
         })).filter((allocation) => allocation.allocationDate >= CASH_FLOAT_START_DATE)
       : [],
+    wholesaleCashPurchases: Array.isArray(raw.wholesaleCashPurchases) ? raw.wholesaleCashPurchases : [],
     cashFloatOpeningUnsold: {
       effectiveDate: CASH_FLOAT_START_DATE,
       amount: raw.cashFloatOpeningUnsold?.effectiveDate === CASH_FLOAT_START_DATE
@@ -1119,6 +1227,11 @@ function normalizeSale(sale) {
       costSource: item.costSource || (item.stockId ? "stock" : Number(item.cost || 0) ? "estimated" : "missing"),
       requiresCode: inferSaleItemRequiresCode(item),
     }));
+    const subtotal = Number(sale.subtotal ?? items.reduce((sum, item) => sum + Number(item.price || 0), 0));
+    const discountAmount = Math.min(subtotal, Math.max(0, Number(sale.discountAmount || 0)));
+    const totalPrice = sale.totalPrice != null
+      ? Math.max(0, Number(sale.totalPrice))
+      : Math.max(0, subtotal - discountAmount);
     return {
       ...sale,
       items,
@@ -1128,7 +1241,10 @@ function normalizeSale(sale) {
       fulfillmentDate: sale.fulfillmentDate || sale.deliveryDate || sale.saleDate || today,
       fulfillmentMethod: sale.fulfillmentMethod || sale.deliveryMethod || "pickup",
       fulfillmentStatus: sale.fulfillmentStatus || (sale.delivered ? "delivered" : "pending"),
-      totalPrice: Number(sale.totalPrice || items.reduce((sum, item) => sum + Number(item.price || 0), 0)),
+      subtotal,
+      discountAmount,
+      discountReason: sale.discountReason || "",
+      totalPrice,
       productionCost: Number(sale.productionCost || items.reduce((sum, item) => sum + Number(item.cost || 0), 0)),
       payments: normalizePayments(sale),
     };
@@ -1158,7 +1274,10 @@ function normalizeSale(sale) {
     fulfillmentDate: sale.fulfillmentDate || sale.deliveryDate || sale.saleDate || today,
     fulfillmentMethod: sale.fulfillmentMethod || sale.deliveryMethod || "pickup",
     fulfillmentStatus: sale.fulfillmentStatus || (sale.delivered ? "delivered" : "pending"),
-    totalPrice: Number(sale.totalPrice || 0),
+    subtotal: Number(sale.subtotal ?? sale.totalPrice ?? 0),
+    discountAmount: Math.max(0, Number(sale.discountAmount || 0)),
+    discountReason: sale.discountReason || "",
+    totalPrice: Math.max(0, Number(sale.totalPrice ?? 0)),
     productionCost: Number(sale.productionCost || 0),
     payments: normalizePayments(sale),
   };
@@ -1207,9 +1326,12 @@ function normalizePayments(sale) {
     : [];
 }
 
-function saveLocalState() {
-  const { currentStaffId, ...businessState } = state;
-  const serialized = JSON.stringify(businessState);
+function saveLocalState(serializedState = null) {
+  let serialized = serializedState;
+  if (typeof serialized !== "string") {
+    const { currentStaffId, ...businessState } = state;
+    serialized = JSON.stringify(businessState);
+  }
   try {
     localStorage.setItem(STORAGE_KEY, serialized);
     return true;
@@ -1313,7 +1435,7 @@ function sameSharedState(left, right) {
 }
 
 function setSyncBase(nextState, updatedAt) {
-  sharedSyncBase = cloneSharedState(nextState);
+  sharedSyncBase = nextState;
   sharedSyncUpdatedAt = Number(updatedAt || 0);
   try {
     localStorage.setItem(SYNC_VERSION_STORAGE_KEY, String(sharedSyncUpdatedAt));
@@ -1332,9 +1454,20 @@ function setSyncDirty(isDirty) {
 }
 
 function setCloudSyncStatus(status, message) {
-  if (!els.cloudSyncStatus) return;
-  els.cloudSyncStatus.dataset.state = status;
-  els.cloudSyncStatus.textContent = message;
+  if (els.cloudSyncStatus) {
+    els.cloudSyncStatus.dataset.state = status;
+    els.cloudSyncStatus.textContent = message;
+  }
+  const expenseStatus = els.expenseSyncStatus;
+  if (!expenseStatus || expenseStatus.hidden) return;
+  expenseStatus.dataset.state = status;
+  if (status === "synced" && !sharedSyncDirty) {
+    expenseStatus.textContent = "Cloud မှာ သိမ်းပြီးပါပြီ။";
+  } else if (sharedSyncDirty) {
+    expenseStatus.textContent = `${message}။ Cloud မှာ သိမ်းပြီးကြောင်း ပြသည်အထိ ဒီစာမျက်နှာကို ဖွင့်ထားပါ။`;
+  } else {
+    expenseStatus.textContent = message;
+  }
 }
 
 function setCloudSyncGuard(blocked, message = "Cloud မှ နောက်ဆုံးစာရင်းယူနေသည်…", isError = false) {
@@ -1378,7 +1511,27 @@ function mergeEntityArray(section, baseItems, localItems, remoteItems, deleteInt
       if (explicitDeletes.has(key)) mergedMap.delete(key);
       return;
     }
-    if (!sameSharedState(localMap.get(key), baseItem)) mergedMap.set(key, localMap.get(key));
+    const localItem = localMap.get(key);
+    if (!sameSharedState(localItem, baseItem)) {
+      const remoteItem = mergedMap.get(key);
+      if (!remoteItem) return;
+      const mergedItem = { ...remoteItem };
+      for (const field of new Set([...Object.keys(baseItem), ...Object.keys(localItem)])) {
+        if (JSON.stringify(localItem[field]) === JSON.stringify(baseItem[field])) continue;
+        const versions = [baseItem[field], localItem[field], remoteItem[field]];
+        if (section === "sales" && ["items", "payments"].includes(field) &&
+            versions.every((rows) => Array.isArray(rows) && rows.every((row) => row?.id))) {
+          const retained = new Set(localItem[field].map((row) => row.id));
+          mergedItem[field] = mergeEntityArray(field, ...versions, {
+            [field]: baseItem[field].filter((row) => !retained.has(row.id)).map((row) => row.id),
+          });
+          continue;
+        }
+        if (field in localItem) mergedItem[field] = localItem[field];
+        else delete mergedItem[field];
+      }
+      mergedMap.set(key, mergedItem);
+    }
   });
   localMap.forEach((localItem, key) => {
     if (!baseMap.has(key)) mergedMap.set(key, localItem);
@@ -1444,14 +1597,68 @@ function sharedStatePayload() {
   return sharedState;
 }
 
-function saveState() {
-  const snapshot = cloneSharedState(sharedStatePayload());
+function loadPendingStockAudit() {
+  try {
+    const stored = JSON.parse(localStorage.getItem(STOCK_AUDIT_PENDING_KEY) || "{}");
+    return Object.fromEntries(STOCK_AUDIT_SECTIONS.map((section) => [
+      section, Array.isArray(stored?.[section]) ? stored[section].filter((row) => row?.id) : [],
+    ]));
+  } catch {
+    return {};
+  }
+}
+
+function recoverPendingStockAudit(target, pending, deleteIntents = {}) {
+  for (const section of STOCK_AUDIT_SECTIONS) {
+    if (!pending[section]?.length) continue;
+    const rows = new Map((target[section] || []).map((row) => [row.id, row]));
+    const deleted = new Set(deleteIntents[section] || []);
+    for (const row of pending[section]) {
+      if (deleted.has(row.id)) continue;
+      if (!rows.has(row.id) || syncRecordTimestamp(row) > syncRecordTimestamp(rows.get(row.id))) {
+        rows.set(row.id, row);
+      }
+    }
+    target[section] = [...rows.values()];
+  }
+  return target;
+}
+
+function persistPendingStockAudit() {
+  try {
+    if (STOCK_AUDIT_SECTIONS.some((section) => pendingStockAudit[section]?.length)) {
+      localStorage.setItem(STOCK_AUDIT_PENDING_KEY, JSON.stringify(pendingStockAudit));
+    } else {
+      localStorage.removeItem(STOCK_AUDIT_PENDING_KEY);
+    }
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function saveState({ stockAudit = false } = {}) {
+  // Serialize once and use the same immutable save snapshot for local storage
+  // and the cloud diff. This avoids cloning and serializing the whole business
+  // data set separately for each destination on every save.
+  const serializedSnapshot = JSON.stringify(sharedStatePayload());
+  const snapshot = JSON.parse(serializedSnapshot || "{}");
   captureExplicitDeleteIntents(sharedSyncLocalSnapshot, snapshot);
+  let savedAuditLocally = false;
+  if (stockAudit) {
+    pendingStockAudit = Object.fromEntries(STOCK_AUDIT_SECTIONS.map((section) => {
+      const known = new Set((sharedSyncLocalSnapshot[section] || []).map((row) => row.id));
+      const pending = new Set((pendingStockAudit[section] || []).map((row) => row.id));
+      return [section, snapshot[section].filter((row) => !known.has(row.id) || pending.has(row.id))];
+    }));
+    savedAuditLocally = persistPendingStockAudit();
+  }
   sharedSyncLocalSnapshot = snapshot;
-  const savedLocally = saveLocalState();
+  const savedLocally = saveLocalState(serializedSnapshot);
   setSyncDirty(true);
   setCloudSyncStatus("saving", savedLocally ? "Cloud သို့ သိမ်းနေသည်…" : "Device storage ပြည့်နေသည် — Cloud သို့ သိမ်းနေသည်…");
   queueSharedStateSave();
+  return savedLocally || savedAuditLocally;
 }
 
 function stateBusinessScore(data) {
@@ -1470,7 +1677,7 @@ function stateBusinessScore(data) {
     (data.adminDailyTransfers || []).length * 2 +
     Math.max(0, (data.salePersons || []).length - defaultSalePersons.length) +
     Math.max(0, (data.staff || []).length - defaultStaff.length) +
-    Math.max(0, (data.categories || []).length - defaultCategories.length)
+    Math.max(0, (data.categories || []).filter((category) => category.id !== "cat-gift-set").length - defaultCategories.length)
   );
 }
 
@@ -1524,7 +1731,29 @@ function applySharedState(nextState) {
   restoreActiveSaleWorkspace(activeSaleWorkspace);
 }
 
-function mergeSharedWithoutBase(localState, remoteState, deleteIntents = sharedSyncDeleteIntents) {
+function syncRecordTimestamp(item) {
+  if (!item || typeof item !== "object") return 0;
+  const candidates = [
+    item.updatedAt,
+    item.createdAt,
+    item.completedAt,
+    item.productionStartedAt,
+    item.scannedAt,
+    item.startedAt,
+  ];
+  for (const value of candidates) {
+    const timestamp = typeof value === "number" ? value : Date.parse(value || "");
+    if (Number.isFinite(timestamp) && timestamp > 0) return timestamp;
+  }
+  return 0;
+}
+
+function mergeSharedWithoutBase(
+  localState,
+  remoteState,
+  deleteIntents = sharedSyncDeleteIntents,
+  lastKnownCursor = sharedSyncUpdatedAt
+) {
   const local = localState || {};
   const remote = remoteState || {};
   const merged = cloneSharedState(remote);
@@ -1537,15 +1766,26 @@ function mergeSharedWithoutBase(localState, remoteState, deleteIntents = sharedS
       deleteIntentSet(key, deleteIntents).forEach((itemKey) => mergedMap.delete(itemKey));
       localItems.forEach((item) => {
         const itemKey = syncEntityKey(key, item);
-        if (itemKey) mergedMap.set(itemKey, item);
+        if (!itemKey) return;
+        const localTimestamp = syncRecordTimestamp(item);
+        const remoteItem = mergedMap.get(itemKey);
+        const remoteTimestamp = syncRecordTimestamp(remoteItem);
+        // Without a three-way merge baseline, an old browser cache must never
+        // republish its full history. Only records that were demonstrably
+        // created or edited after this device's last cloud cursor are local
+        // changes; everything else remains cloud-authoritative.
+        if (localTimestamp > Number(lastKnownCursor || 0) && localTimestamp > remoteTimestamp) {
+          mergedMap.set(itemKey, item);
+        }
       });
-      const localOrder = [...new Set(localItems.map((item) => syncEntityKey(key, item)).filter(Boolean))];
+      const localOrder = [...new Set(localItems
+        .filter((item) => mergedMap.get(syncEntityKey(key, item)) === item)
+        .map((item) => syncEntityKey(key, item))
+        .filter(Boolean))];
       merged[key] = [
         ...localOrder.map((itemKey) => mergedMap.get(itemKey)).filter(Boolean),
         ...[...mergedMap].filter(([itemKey]) => !localOrder.includes(itemKey)).map(([, item]) => item),
       ];
-    } else if (Object.prototype.hasOwnProperty.call(local, key)) {
-      merged[key] = local[key];
     }
   });
   return merged;
@@ -1676,57 +1916,77 @@ async function fetchRecoverySharedState() {
 }
 
 async function pushSharedState() {
-  if (!sharedSyncReady || sharedSyncSaving || !sharedSyncDirty) return;
+  if (!sharedSyncReady || !sharedSyncDirty) return sharedSyncReady && !sharedSyncDirty;
+  if (sharedSyncSavePromise) return sharedSyncSavePromise;
   sharedSyncSaving = true;
   // A write cursor also includes other devices' writes. Our local snapshot
   // has not read those changes yet, so keep the last read cursor for the pull.
   const lastReadCursor = sharedSyncUpdatedAt;
   const pendingDeleteIntents = cloneSharedState(sharedSyncDeleteIntents);
-  let snapshot = cloneSharedState(sharedStatePayload());
-  if (sharedSyncBase) {
-    const protectedSnapshot = mergeSharedChanges(sharedSyncBase, snapshot, sharedSyncBase, pendingDeleteIntents);
-    if (!sameSharedState(snapshot, protectedSnapshot)) {
-      applySharedState(protectedSnapshot);
-      renderAll();
-      snapshot = cloneSharedState(sharedStatePayload());
-    }
-  }
-  try {
-    const patch = buildSharedPatch(sharedSyncBase || {}, snapshot, pendingDeleteIntents);
-    const response = await fetch(SHARED_SYNC_ENDPOINT, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      credentials: "include",
-      body: JSON.stringify({
-        patch,
-        actor: {
-          actorId: state.currentStaffId || "",
-          actorName: currentStaff()?.name || "Unknown",
-        },
-      }),
-    });
-    if (!response.ok) {
-      const detail = await response.text().catch(() => "");
-      throw new Error(`Cloud save failed (${response.status})${detail ? `: ${detail.slice(0, 120)}` : ""}`);
-    }
+  // saveState() already made a stable snapshot before queueing this request.
+  // Reuse it rather than cloning the entire shared state again. The patch
+  // builder only emits deletes backed by explicit delete intents, preserving
+  // the server-side no-accidental-delete safeguard.
+  const snapshot = sharedSyncLocalSnapshot || cloneSharedState(sharedStatePayload());
+  const auditPendingAtWrite = pendingStockAudit;
+  sharedSyncSavePromise = (async () => {
+    try {
+      const patch = buildSharedPatch(sharedSyncBase || {}, snapshot, pendingDeleteIntents);
+      const response = await fetch(SHARED_SYNC_ENDPOINT, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        credentials: "include",
+        body: JSON.stringify({
+          patch,
+          baseCursor: lastReadCursor,
+          actor: {
+            actorId: state.currentStaffId || "",
+            actorName: currentStaff()?.name || "Unknown",
+          },
+        }),
+      });
+      if (!response.ok) {
+        const detail = await response.text().catch(() => "");
+        throw new Error(`Cloud save failed (${response.status})${detail ? `: ${detail.slice(0, 120)}` : ""}`);
+      }
 
-    const record = await response.json();
-    const currentState = cloneSharedState(sharedStatePayload());
-    const changedWhileSaving = !sameSharedState(currentState, snapshot);
-    setSyncBase(snapshot, lastReadCursor);
-    clearAppliedDeleteIntents(pendingDeleteIntents);
-    setSyncDirty(changedWhileSaving || hasDeleteIntents());
-    window.b3SharedSync = { ready: true, updatedAt: sharedSyncUpdatedAt, dirty: sharedSyncDirty };
-    setCloudSyncStatus(sharedSyncDirty ? "saving" : "synced", sharedSyncDirty ? "Cloud သို့ သိမ်းနေသည်…" : syncedTimeLabel(Date.now()));
-  } catch (error) {
-    sharedSyncReady = false;
-    window.b3SharedSync = { ready: false, error: true, dirty: sharedSyncDirty, message: error?.message || "Cloud save failed" };
-    setCloudSyncStatus("error", `Cloud Save မရပါ${error?.message ? ` (${error.message})` : ""}`);
-  } finally {
-    sharedSyncSaving = false;
-    if (sharedSyncDirty) queueSharedStateSave();
-    else if (sharedSyncReady) scheduleSharedSyncPoll();
-  }
+      const result = await response.json();
+      if (result.skipped) throw new Error("Cloud rejected an outdated record");
+      const changedWhileSaving = sharedSyncLocalSnapshot !== snapshot;
+      setSyncBase(snapshot, lastReadCursor);
+      clearAppliedDeleteIntents(pendingDeleteIntents);
+      if (auditPendingAtWrite === pendingStockAudit) {
+        pendingStockAudit = {};
+        persistPendingStockAudit();
+      }
+      setSyncDirty(changedWhileSaving || hasDeleteIntents());
+      window.b3SharedSync = { ready: true, updatedAt: sharedSyncUpdatedAt, dirty: sharedSyncDirty };
+      setCloudSyncStatus(sharedSyncDirty ? "saving" : "synced", sharedSyncDirty ? "Cloud သို့ သိမ်းနေသည်…" : syncedTimeLabel(Date.now()));
+      return !sharedSyncDirty;
+    } catch (error) {
+      sharedSyncReady = false;
+      window.b3SharedSync = { ready: false, error: true, dirty: sharedSyncDirty, message: error?.message || "Cloud save failed" };
+      setCloudSyncStatus("error", `Cloud Save မရပါ${error?.message ? ` (${error.message})` : ""}`);
+      return false;
+    } finally {
+      sharedSyncSaving = false;
+      sharedSyncSavePromise = null;
+      if (sharedSyncDirty) queueSharedStateSave();
+      else if (sharedSyncReady) scheduleSharedSyncPoll();
+    }
+  })();
+  return sharedSyncSavePromise;
+}
+
+async function flushSharedStateSave() {
+  clearTimeout(sharedSyncTimer);
+  sharedSyncTimer = null;
+  if (sharedSyncSavePromise) await sharedSyncSavePromise;
+  if (!sharedSyncDirty) return sharedSyncReady;
+  if (sharedSyncReady) await pushSharedState();
+  else await pullSharedState();
+  if (sharedSyncSavePromise) await sharedSyncSavePromise;
+  return sharedSyncReady && !sharedSyncDirty;
 }
 
 function queueSharedStateSave() {
@@ -1741,13 +2001,18 @@ async function pullSharedState({ initial = false } = {}) {
   if (sharedSyncSaving || sharedSyncPulling) return;
   sharedSyncPulling = true;
   sharedSyncLastPullAt = Date.now();
-  if (!sharedSyncReady) setCloudSyncGuard(true);
+  // Keep the cached workspace usable while a retry or background refresh runs.
+  // The full-screen spinner is only needed when there is no business data to work from.
+  const hasUsableCachedData = stateBusinessScore(state) > 0;
+  if (!sharedSyncReady && !hasUsableCachedData) setCloudSyncGuard(true);
   setCloudSyncStatus("connecting", "Cloud မှ စာရင်းယူနေသည်…");
   try {
+    const baseAtRead = sharedSyncBase;
     const completeRead = initial || !sharedSyncBase;
     const record = completeRead
       ? await fetchCompleteSharedState()
       : await fetchSyncEnvelope(sharedSyncUpdatedAt);
+    if (sharedSyncSaving || sharedSyncBase !== baseAtRead) return;
     // An empty delta is the common polling case. Do not clone/normalize the
     // entire history (or replace the merge baseline) when nothing changed.
     if (!initial && sharedSyncBase && !sharedSyncDirty && !hasDeleteIntents() &&
@@ -1776,6 +2041,7 @@ async function pullSharedState({ initial = false } = {}) {
       const mergedState = sharedSyncBase
         ? mergeSharedChanges(sharedSyncBase, sharedStatePayload(), remoteState, sharedSyncDeleteIntents)
         : mergeSharedWithoutBase(sharedStatePayload(), remoteState, sharedSyncDeleteIntents);
+      recoverPendingStockAudit(mergedState, pendingStockAudit, sharedSyncDeleteIntents);
       const changed = !sameSharedState(sharedStatePayload(), mergedState);
       applySharedState(mergedState);
       setSyncBase(remoteState, remoteUpdatedAt);
@@ -1903,7 +2169,7 @@ async function pullSharedStateAndReschedule(options = {}) {
 
 function startSharedSync() {
   if (!location.protocol.startsWith("http")) return;
-  setCloudSyncGuard(true);
+  if (stateBusinessScore(state) === 0) setCloudSyncGuard(true);
   pullSharedStateAndReschedule();
   window.addEventListener("online", () => pullSharedStateAndReschedule());
   window.addEventListener("focus", refreshSharedSyncIfStale);
@@ -1971,6 +2237,9 @@ function toggleThemeMode() {
 }
 
 window.toggleThemeMode = toggleThemeMode;
+[els.themeToggle, els.loginThemeToggle, els.cloudThemeToggle].filter(Boolean).forEach((button) => {
+  button.addEventListener("click", toggleThemeMode);
+});
 
 function initializeNavigationGroups() {
   const nav = document.querySelector("#sideNav");
@@ -2046,6 +2315,25 @@ function isQuantityTrackedSku(item) {
   return item?.itemType === "sku" && !isCashInventoryItem(item);
 }
 
+function skuQuantityCorrection(item, requestedTotal) {
+  const currentTotal = Math.max(0, Math.trunc(Number(item?.quantityTotal || 0)));
+  const currentAvailable = Math.min(
+    currentTotal,
+    Math.max(0, Math.trunc(Number(item?.quantityAvailable || 0)))
+  );
+  const soldQuantity = Math.max(0, currentTotal - currentAvailable);
+  const quantityTotal = Number(requestedTotal);
+  if (!Number.isInteger(quantityTotal) || quantityTotal < soldQuantity) {
+    return { valid: false, soldQuantity, currentTotal, currentAvailable };
+  }
+  return {
+    valid: true,
+    soldQuantity,
+    quantityTotal,
+    quantityAvailable: quantityTotal - soldQuantity,
+  };
+}
+
 function isCashFloatVoucherItem(item, stockItems = state.stock) {
   const code = normalizeCode(item?.productCode);
   const stockItem =
@@ -2102,7 +2390,7 @@ function cashFloatTotals(excludeStockId = "", excludeSaleId = "") {
     .filter((sale) => sale.id !== excludeSaleId && inActivePeriod(cashFloatVoucherUsageDate(sale)))
     .reduce((sum, sale) => sum + cashFloatVoucherValue(sale), 0);
   const productionTransfers = (state.adminCashTransfers || []).filter(
-    (item) => inActivePeriod(item.transferDate)
+    (item) => inActivePeriod(item.transferDate) && normalizeDateValue(item.transferDate) <= today
   );
   const transfersIn = productionTransfers
     .filter((item) => item.toAccount === "production")
@@ -2116,7 +2404,10 @@ function cashFloatTotals(excludeStockId = "", excludeSaleId = "") {
   const allocated = productionOpening + allocations.reduce((sum, item) => sum + Number(item.amount || 0), 0) + transfersIn;
   const bouquetUsed = cashBouquets.reduce((sum, item) => sum + Number(item.cashValue || 0), 0);
   const bouquetCashUsed = bouquetUsed + voucherMmUsed;
-  const used = bouquetCashUsed + transfersOut;
+  const wholesaleUsed = (state.wholesaleCashPurchases || [])
+    .filter((purchase) => purchase.date >= CASH_FLOAT_START_DATE && inActivePeriod(purchase.date) && purchase.date <= today)
+    .reduce((sum, purchase) => sum + Number(purchase.amount), 0);
+  const used = bouquetCashUsed + wholesaleUsed + transfersOut;
   const unsold = cashBouquets
     .filter((item) => item.status !== "sold")
     .reduce((sum, item) => sum + Number(item.cashValue || 0), 0);
@@ -2130,28 +2421,452 @@ function cashFloatAvailableBalance(excludeStockId = "", excludeSaleId = "") {
   return cashFloatTotals(excludeStockId, excludeSaleId).available;
 }
 
+function moneyBouquetCashValue(denomination, noteCount) {
+  const cashValue = denomination * noteCount;
+  return MONEY_BOUQUET_DENOMINATIONS.includes(denomination) && Number.isSafeInteger(noteCount) && noteCount > 0 &&
+    Number.isSafeInteger(cashValue) ? cashValue : 0;
+}
+
+function moneyBouquetDetails(denomination, noteCount, shape, paperColor = "") {
+  denomination = Number(denomination);
+  noteCount = Number(noteCount);
+  const cashValue = moneyBouquetCashValue(denomination, noteCount);
+  const shapeLabel = bouquetShapeLabel(shape);
+  if (!cashValue || !shapeLabel) return null;
+  const description = `${denomination} × ${noteCount} ${shapeLabel}`;
+  const color = paperColor.trim();
+  return { denomination, noteCount, shape, cashValue, description: color ? `${description} (${color})` : description };
+}
+
+function normalizeBouquetShapeName(value) {
+  const name = String(value ?? "").normalize("NFC").trim().replace(/\s+/g, " ");
+  return name.length <= 60 ? name : "";
+}
+
+function bouquetShapeLabel(shape) {
+  if (Object.hasOwn(BOUQUET_SHAPES, shape)) return BOUQUET_SHAPES[shape];
+  return typeof shape === "string" && shape.startsWith("custom:") ? normalizeBouquetShapeName(shape.slice(7)) : "";
+}
+
+function readBouquetShape(form) {
+  const selection = form.bouquetShape.value;
+  if (selection !== "other") return selection;
+  const name = normalizeBouquetShapeName(form.customBouquetShape.value);
+  if (!name) return "";
+  const key = name.toLowerCase();
+  const builtIn = Object.keys(BOUQUET_SHAPES).find((shape) => BOUQUET_SHAPES[shape].toLowerCase() === key);
+  if (builtIn) return builtIn;
+  const existing = state.customBouquetShapes.find((shape) => shape?.id === `custom:${key}`);
+  return `custom:${existing?.name || name}`;
+}
+
+function rememberBouquetShape(shape) {
+  if (typeof shape !== "string" || !shape.startsWith("custom:")) return;
+  const name = bouquetShapeLabel(shape);
+  const id = `custom:${name.toLowerCase()}`;
+  if (name && !state.customBouquetShapes.some((entry) => entry?.id === id)) {
+    state.customBouquetShapes.push({ id, name, createdAt: new Date().toISOString() });
+  }
+}
+
+function readMoneyBouquetFields(form) {
+  return moneyBouquetDetails(form.subCategory.value, form.bouquetNoteCount.value, readBouquetShape(form), form.paperColor.value);
+}
+
+function editableMoneyBouquet(item) {
+  const bouquet = item?.moneyBouquet;
+  return bouquet && moneyBouquetDetails(bouquet.denomination, bouquet.noteCount, bouquet.shape) ? bouquet : null;
+}
+
+function flowerBouquetDetails(flowerType, count, shape, paperColor) {
+  const shapeLabel = bouquetShapeLabel(shape);
+  if (!Object.hasOwn(FLOWER_BOUQUET_TYPES, flowerType) || !shapeLabel) return null;
+  const unit = FLOWER_BOUQUET_TYPES[flowerType];
+  const bloomCount = unit ? Number(count) : null;
+  if (bloomCount !== null && (!Number.isSafeInteger(bloomCount) || bloomCount < 1)) return null;
+  const color = paperColor.trim();
+  const flowerBouquet = { flowerType, shape };
+  if (bloomCount !== null) flowerBouquet.bloomCount = bloomCount;
+  const quantityText = bloomCount === null ? "" : ` ${bloomCount} ${unit}`;
+  return { flowerBouquet, description: `${flowerType}${quantityText} ${shapeLabel}${color ? ` (${color})` : ""}` };
+}
+
+function readFlowerBouquetFields(form) {
+  return flowerBouquetDetails(form.subCategory.value, form.bloomCount.value, readBouquetShape(form), form.paperColor.value);
+}
+
+function flowerBouquetLayout(category) {
+  if (category === CHOCOLATE_BOUQUET_CATEGORY) return "chocolate";
+  return category === FLOWER_BOUQUET_CATEGORY ? "flowers" : "";
+}
+
+function giftProductKind(category) {
+  if (category === DOLL_BOUQUET_CATEGORY) return "doll";
+  if (category === GIFT_SET_CATEGORY) return "gift";
+  return "";
+}
+
+function stockSubcategoryLabel(value) {
+  return value === "မုန့်ဘူး" ? "မု့န် box" : value;
+}
+
+function giftProductDetails(kind, type, count, toyPresence, otherName, paperColor) {
+  const types = kind === "doll" ? DOLL_BOUQUET_TYPES : kind === "gift" ? GIFT_SET_TYPES : [];
+  if (!types.includes(type)) return null;
+  const product = { kind, type };
+  let description = stockSubcategoryLabel(type);
+  if (type === OTHER_GIFT_PRODUCT) {
+    const name = String(otherName || "").trim().replace(/\s+/g, " ");
+    if (!name || name.length > 80) return null;
+    product.otherName = name;
+    description = name;
+  }
+  if (kind === "doll") {
+    const quantity = Number(count);
+    if (!Number.isSafeInteger(quantity) || quantity < 1) return null;
+    product.quantity = quantity;
+    description += ` ${quantity} ရုပ်`;
+  } else if (GIFT_SET_TOY_TYPES.includes(type)) {
+    if (!["included", "not-included"].includes(toyPresence)) return null;
+    product.toyPresence = toyPresence;
+    description += toyPresence === "included" ? " အရုပ်ပါ" : " အရုပ်မပါ";
+  }
+  const color = paperColor.trim();
+  return { giftProduct: product, description: color ? `${description} (${color})` : description };
+}
+
+function readGiftProductFields(form, kind) {
+  return giftProductDetails(kind, form.subCategory.value, form.bloomCount.value, form.giftToyPresence.value, form.giftOtherName.value, form.paperColor.value);
+}
+
+function renderGiftProductFields(form, kind) {
+  const fields = form.querySelector("[data-gift-product-fields]");
+  const type = form.subCategory.value;
+  const showToy = kind === "gift" && GIFT_SET_TOY_TYPES.includes(type);
+  const showOther = Boolean(kind) && type === OTHER_GIFT_PRODUCT;
+  fields.hidden = !showToy && !showOther;
+  for (const [input, visible] of [[form.giftToyPresence, showToy], [form.giftOtherName, showOther]]) {
+    input.closest("label").hidden = !visible;
+    input.disabled = !visible;
+    input.required = visible;
+    if (!visible) input.value = "";
+  }
+  form.giftOtherName.setCustomValidity(showOther && !form.giftOtherName.value.trim() ? "အမျိုးအစားနာမည် ထည့်ပါ" : "");
+}
+
+function bouquetAddOnUnit(type) {
+  if (Object.hasOwn(FLOWER_BOUQUET_TYPES, type)) return FLOWER_BOUQUET_TYPES[type];
+  return type !== OTHER_GIFT_PRODUCT && DOLL_BOUQUET_TYPES.includes(type) ? "ရုပ်" : "";
+}
+
+function bouquetAddOnDetails(type, count) {
+  const quantity = Number(count);
+  if (!bouquetAddOnUnit(type) || !Number.isSafeInteger(quantity) || quantity < 1) return null;
+  return { type, quantity };
+}
+
+function bouquetAddOnText(addOns) {
+  return (Array.isArray(addOns) ? addOns : [])
+    .map((entry) => bouquetAddOnDetails(entry?.type, entry?.quantity))
+    .filter(Boolean)
+    .map(({ type, quantity }) => `${type} ${quantity} ${bouquetAddOnUnit(type)}`)
+    .join(" + ");
+}
+
+function describeBouquetWithAddOns(description, addOns, paperColor = "") {
+  const extra = bouquetAddOnText(addOns);
+  if (!extra) return description;
+  const colorSuffix = paperColor && description.endsWith(` (${paperColor})`) ? ` (${paperColor})` : "";
+  const base = colorSuffix ? description.slice(0, -colorSuffix.length) : description;
+  return `${base} + ${extra}${colorSuffix}`;
+}
+
+function stockDescriptionWithoutAddOns(item) {
+  const description = String(item.description || "");
+  const extra = bouquetAddOnText(item.bouquetAddOns);
+  if (!extra) return description;
+  const color = (item.moneyBouquet || item.flowerBouquet || item.giftProduct) && item.paperColor;
+  const colorSuffix = color && description.endsWith(` (${color})`) ? ` (${color})` : "";
+  const suffix = ` + ${extra}${colorSuffix}`;
+  return description.endsWith(suffix) ? `${description.slice(0, -suffix.length)}${colorSuffix}` : description;
+}
+
+function readBouquetAddOnRow(row) {
+  return bouquetAddOnDetails(row.querySelector("[data-bouquet-add-on-type]").value, row.querySelector("[data-bouquet-add-on-count]").value);
+}
+
+function readBouquetAddOns(form) {
+  const entries = Array.from(form.querySelectorAll("[data-bouquet-add-on-row]"), readBouquetAddOnRow);
+  return entries.every(Boolean) ? entries : null;
+}
+
+function renderBouquetAddOnUnit(row) {
+  const type = row.querySelector("[data-bouquet-add-on-type]").value;
+  const labels = { "လုံး": "လုံးရေ", "ပွင့်": "အပွင့်ရေ", "ရုပ်": "အရုပ်ရေ" };
+  row.querySelector("[data-bouquet-add-on-unit]").textContent = labels[bouquetAddOnUnit(type)] || "အရေအတွက်";
+}
+
+function closeBouquetAddOnEditor(row) {
+  const entry = readBouquetAddOnRow(row);
+  if (!entry) {
+    const type = row.querySelector("[data-bouquet-add-on-type]");
+    (type.value ? row.querySelector("[data-bouquet-add-on-count]") : type).reportValidity();
+    return false;
+  }
+  const summary = row.querySelector("[data-edit-bouquet-add-on]");
+  summary.textContent = bouquetAddOnText([entry]);
+  summary.setAttribute("aria-label", `${summary.textContent} ပြင်မယ်`);
+  summary.hidden = false;
+  row.querySelector("[data-bouquet-add-on-editor]").hidden = true;
+  return true;
+}
+
+function appendBouquetAddOnRow(panel, entry) {
+  const row = document.querySelector("#bouquetAddOnRowTemplate").content.firstElementChild.cloneNode(true);
+  const select = row.querySelector("[data-bouquet-add-on-type]");
+  const options = [...Object.keys(FLOWER_BOUQUET_TYPES), ...DOLL_BOUQUET_TYPES].filter(bouquetAddOnUnit);
+  populateSelect(select, options.map((value) => ({ value, label: value })), "Add-on ရွေးပါ");
+  if (entry) {
+    select.value = entry.type;
+    row.querySelector("[data-bouquet-add-on-count]").value = entry.quantity;
+  }
+  panel.querySelector("[data-bouquet-add-on-list]").append(row);
+  renderBouquetAddOnUnit(row);
+  if (entry) closeBouquetAddOnEditor(row);
+  return select;
+}
+
+function initializeBouquetAddOns(form) {
+  const panel = form.querySelector("[data-bouquet-add-ons]");
+  panel.append(document.querySelector("#bouquetAddOnsTemplate").content.cloneNode(true));
+  const addButton = panel.querySelector("[data-add-bouquet-add-on]");
+  const finishOpenRow = () => {
+    const editor = panel.querySelector("[data-bouquet-add-on-editor]:not([hidden])");
+    return !editor || closeBouquetAddOnEditor(editor.closest("[data-bouquet-add-on-row]"));
+  };
+  addButton.addEventListener("click", () => {
+    if (finishOpenRow()) appendBouquetAddOnRow(panel).focus();
+  });
+  panel.addEventListener("click", (event) => {
+    const row = event.target.closest("[data-bouquet-add-on-row]");
+    if (!row) return;
+    if (event.target.closest("[data-remove-bouquet-add-on]")) {
+      row.remove();
+      addButton.focus();
+    } else if (event.target.closest("[data-confirm-bouquet-add-on]")) {
+      if (closeBouquetAddOnEditor(row)) row.querySelector("[data-edit-bouquet-add-on]").focus();
+    } else if (event.target.closest("[data-edit-bouquet-add-on]") && finishOpenRow()) {
+      row.querySelector("[data-edit-bouquet-add-on]").hidden = true;
+      row.querySelector("[data-bouquet-add-on-editor]").hidden = false;
+      row.querySelector("[data-bouquet-add-on-type]").focus();
+    }
+  });
+  panel.addEventListener("change", (event) => {
+    if (event.target.matches("[data-bouquet-add-on-type]")) renderBouquetAddOnUnit(event.target.closest("[data-bouquet-add-on-row]"));
+  });
+  panel.addEventListener("keydown", (event) => {
+    if (event.key !== "Enter" || !event.target.matches("[data-bouquet-add-on-count]")) return;
+    event.preventDefault();
+    const row = event.target.closest("[data-bouquet-add-on-row]");
+    if (closeBouquetAddOnEditor(row)) row.querySelector("[data-edit-bouquet-add-on]").focus();
+  });
+  form.addEventListener("reset", () => loadBouquetAddOns(form, []));
+}
+
+function loadBouquetAddOns(form, savedEntries) {
+  const panel = form.querySelector("[data-bouquet-add-ons]");
+  panel.querySelector("[data-bouquet-add-on-list]").replaceChildren();
+  for (const entry of Array.isArray(savedEntries) ? savedEntries : []) {
+    const normalized = bouquetAddOnDetails(entry?.type, entry?.quantity);
+    if (normalized) appendBouquetAddOnRow(panel, normalized);
+  }
+}
+
+function renderBouquetShapeOptions(form, selection = form.bouquetShape.value) {
+  const select = form.bouquetShape;
+  const isStockEntry = form === els.stockForm;
+  select.replaceChildren(new Option("ပုံစံရွေးပါ", "", !isStockEntry, !isStockEntry));
+  for (const [value, label] of Object.entries(BOUQUET_SHAPES)) {
+    const isDefault = isStockEntry && value === "upright";
+    select.add(new Option(label, value, isDefault, isDefault));
+  }
+  const customOptions = new Map();
+  for (const entry of state.customBouquetShapes) {
+    const name = normalizeBouquetShapeName(entry?.name);
+    if (name) customOptions.set(name.toLowerCase(), name);
+  }
+  // Keep a saved selection editable even if its name is not yet in the shared list.
+  if (selection.startsWith("custom:")) {
+    const name = bouquetShapeLabel(selection);
+    if (name) customOptions.set(name.toLowerCase(), name);
+  }
+  for (const name of customOptions.values()) select.add(new Option(name, `custom:${name}`));
+  select.add(new Option("အခြား", "other"));
+  if (selection || !isStockEntry) select.value = selection;
+}
+
+function initializeMoneyBouquetFields(form, render) {
+  const fields = form.querySelector("[data-money-bouquet-fields]");
+  fields.append(document.querySelector("#moneyBouquetFieldsTemplate").content.cloneNode(true));
+  if (form === els.stockForm) form.bouquetNoteCount.id = "stockBouquetNoteCount";
+  renderBouquetShapeOptions(form);
+  form.bouquetNoteCount.addEventListener("input", render);
+  form.subCategory.addEventListener("change", render);
+  form.paperColor.addEventListener("input", render);
+  form.bloomCount.addEventListener("input", render);
+  form.bouquetShape.addEventListener("change", render);
+  form.customBouquetShape.addEventListener("input", render);
+  form.querySelector("[data-gift-product-fields]").append(document.querySelector("#giftProductFieldsTemplate").content.cloneNode(true));
+  form.giftToyPresence.addEventListener("change", render);
+  form.giftOtherName.addEventListener("input", render);
+}
+
+function renderStockPaperColorRequirement(form, isFloral) {
+  const required = isFloral && form.category.value !== GIFT_SET_CATEGORY;
+  form.paperColor.required = required;
+  form.querySelector("[data-paper-color-required]").hidden = !required;
+}
+
+function renderStockBouquetFields(form, moneyEnabled, flowersEnabled, giftKind = "") {
+  const fields = form.querySelector("[data-money-bouquet-fields]");
+  const hasShape = moneyEnabled || flowersEnabled;
+  const structured = hasShape || Boolean(giftKind);
+  fields.hidden = !moneyEnabled && (form === els.stockForm || !flowersEnabled);
+  form.bouquetNoteCount.closest("label").hidden = !moneyEnabled;
+  form.bouquetNoteCount.disabled = !moneyEnabled;
+  form.bouquetNoteCount.required = moneyEnabled;
+  form.bouquetShape.closest("label").hidden = !hasShape;
+  form.bouquetShape.disabled = !hasShape;
+  form.bouquetShape.required = hasShape;
+  const customShape = hasShape && form.bouquetShape.value === "other";
+  form.customBouquetShape.closest("label").hidden = !customShape;
+  form.customBouquetShape.disabled = !customShape;
+  form.customBouquetShape.required = customShape;
+  form.customBouquetShape.setCustomValidity(customShape && !normalizeBouquetShapeName(form.customBouquetShape.value) ? "ပုံစံအသစ်နာမည် ထည့်ပါ" : "");
+  const unit = flowersEnabled ? FLOWER_BOUQUET_TYPES[form.subCategory.value] : "";
+  const needsBloomCount = Boolean(unit) || giftKind === "doll";
+  const countField = form.querySelector("[data-flower-bloom-count]");
+  countField.hidden = !needsBloomCount;
+  countField.querySelector("[data-flower-count-label]").textContent = giftKind === "doll" ? "အရုပ်ရေ" : unit === "လုံး" ? "ချောကလက် လုံးရေ" : "အပွင့်အရေအတွက်";
+  form.bloomCount.disabled = !needsBloomCount;
+  form.bloomCount.required = needsBloomCount;
+  if ((flowersEnabled || giftKind) && !needsBloomCount) form.bloomCount.value = "";
+  renderGiftProductFields(form, giftKind);
+
+  form.subCategory.required = structured;
+  form.querySelector("[data-stock-description-field]").hidden = structured;
+  form.description.required = !structured;
+  form.paperColor.setCustomValidity(structured && form.paperColor.required && !form.paperColor.value.trim() ? "စက္ကူအရောင် ထည့်ပါ" : "");
+  if (!structured && form.description.readOnly) form.description.value = "";
+  form.description.readOnly = structured;
+  const moneyDetails = moneyEnabled ? readMoneyBouquetFields(form) : null;
+  const flowerDetails = flowersEnabled ? readFlowerBouquetFields(form) : null;
+  const details = flowerDetails ?? (giftKind ? readGiftProductFields(form, giftKind) : null);
+  if (structured) form.description.value = moneyDetails?.description ?? details?.description ?? "";
+
+  const flowerPreview = form.querySelector("[data-flower-bouquet-preview]");
+  flowerPreview.hidden = !details;
+  flowerPreview.textContent = details?.description || "";
+  const isCashOutput = form.cashValue.matches("output");
+  if (!isCashOutput) form.cashValue.readOnly = moneyEnabled;
+  fields.querySelector("[data-money-bouquet-preview]").hidden = !moneyDetails;
+  if (!moneyEnabled) return;
+  const cashValue = moneyBouquetCashValue(Number(form.subCategory.value), Number(form.bouquetNoteCount.value));
+  form.cashValue.value = isCashOutput ? (cashValue ? money(cashValue) : "—") : cashValue || "";
+  fields.querySelector("[data-money-bouquet-preview]").textContent = moneyDetails?.description || "";
+}
+
+function wholesaleCashTotal(perUnit, quantity) {
+  const total = perUnit * quantity;
+  return Number.isSafeInteger(perUnit) && perUnit >= 0 &&
+    Number.isSafeInteger(quantity) && quantity > 0 && Number.isSafeInteger(total)
+    ? total
+    : null;
+}
+
+function renderWholesaleCashTotal(form) {
+  const total = wholesaleCashTotal(Number(form.wholesaleCashPerUnit.value), Number(form.quantity.value));
+  form.wholesaleCashTotal.value = total === null ? "—" : money(total);
+}
+
 function renderStockCashValueField() {
   const form = els.stockForm;
+  const isSku = els.stockMode.value === "sku";
+  const categoryFields = form.querySelector("[data-stock-category-fields]");
+  categoryFields.hidden = !form.category.value;
+  categoryFields.disabled = categoryFields.hidden;
+  renderStockPaperColorRequirement(form, !isSku);
   const isAfterStart = normalizeDateValue(form.productionDate.value) >= CASH_FLOAT_START_DATE;
   const isCashBouquet =
     (els.stockMode.value || "floral") === "floral" && isMoneyBouquetCategory(form.category.value);
+  const flowerLayout = !isSku ? flowerBouquetLayout(form.category.value) : "";
+  const giftKind = els.stockMode.value !== "sku" ? giftProductKind(form.category.value) : "";
+  layoutStockFields(form, isSku ? "sku" : isCashBouquet ? "money" : flowerLayout || giftKind);
   els.stockCashValueField.hidden = !isCashBouquet;
-  form.cashValue.required = isCashBouquet;
+  const wholesaleCashInput = form.wholesaleCashPerUnit;
+  if (wholesaleCashInput) {
+    const showWholesaleCash = isSku && form.category.value.trim() === "လက်ကား";
+    wholesaleCashInput.closest("label").hidden = !showWholesaleCash;
+    wholesaleCashInput.disabled = !showWholesaleCash;
+    if (!showWholesaleCash) wholesaleCashInput.value = "";
+    renderWholesaleCashTotal(form);
+  }
+  renderStockBouquetFields(form, isCashBouquet, Boolean(flowerLayout), giftKind);
   if (!isCashBouquet) form.cashValue.value = "";
   els.stockCashFloatHint.textContent = isAfterStart
     ? `Production Cash Float လက်ကျန် ${money(cashFloatAvailableBalance())}`
     : `${CASH_FLOAT_START_DATE} မတိုင်ခင် Stock ဖြစ်သောကြောင့် Cash Float လက်ကျန်မှ မနုတ်ပါ`;
 }
 
+function layoutStockFields(form, kind) {
+  const previousKind = form.dataset.bouquetLayout || "";
+  if (previousKind === kind) return;
+  form.dataset.bouquetLayout = kind;
+  const moneyFields = form.querySelector("[data-money-bouquet-fields]");
+  const flowerFields = form.querySelector("[data-stock-flower-fields]");
+  const skuFields = form.querySelector("[data-stock-sku-fields]");
+  const addOnPanel = form.querySelector("[data-bouquet-add-ons]");
+  const skuFieldNames = ["description", "quantity", "unitCost", "salePrice", "inventoryLocation"];
+  skuFields.hidden = kind !== "sku";
+  flowerFields.hidden = !kind || kind === "money" || kind === "sku";
+  const shapeField = form.bouquetShape.closest("label");
+  const customShapeField = form.customBouquetShape.closest("label");
+  const moneyPreview = moneyFields.querySelector("[data-money-bouquet-preview]");
+  moneyPreview.before(shapeField, customShapeField);
+  const fieldsToRestore = ["subCategory", "paperColor", "cashValue"];
+  if (previousKind === "sku") fieldsToRestore.push(...skuFieldNames);
+  for (const name of fieldsToRestore) {
+    form.querySelector(`[data-stock-field-home="${name}"]`).after(form.elements.namedItem(name).closest("label"));
+  }
+  if (kind === "sku") {
+    skuFields.append(...["subCategory", ...skuFieldNames].map((name) => form.elements.namedItem(name).closest("label")));
+    form.querySelector("[data-stock-add-on-home]").after(addOnPanel);
+  } else if (kind === "money") {
+    moneyFields.prepend(form.subCategory.closest("label"));
+    moneyPreview.before(form.paperColor.closest("label"), customShapeField, els.stockCashValueField);
+    moneyFields.append(addOnPanel);
+  } else if (kind) {
+    flowerFields.prepend(form.subCategory.closest("label"));
+    flowerFields.querySelector("[data-flower-bouquet-preview]").before(shapeField, form.paperColor.closest("label"), customShapeField);
+    flowerFields.append(addOnPanel);
+  } else {
+    form.querySelector("[data-stock-add-on-home]").after(addOnPanel);
+  }
+}
+
 function renderEditStockCashValueField() {
   const form = els.stockEditForm;
   const item = state.stock.find((stockItem) => stockItem.id === editingStockId);
+  renderStockPaperColorRequirement(form, item?.itemType !== "sku");
   const isCashBouquet =
     item?.itemType !== "sku" &&
     isMoneyBouquetCategory(form.category.value);
   const isAfterStart = normalizeDateValue(form.productionDate.value) >= CASH_FLOAT_START_DATE;
   els.editStockCashValueField.hidden = !isCashBouquet;
   form.cashValue.required = isCashBouquet;
+  const isFlowerBouquet = Boolean(item?.flowerBouquet && flowerBouquetLayout(form.category.value));
+  const giftKind = item?.giftProduct ? giftProductKind(form.category.value) : "";
+  renderStockBouquetFields(form, isCashBouquet && Boolean(editableMoneyBouquet(item)), isFlowerBouquet, giftKind);
   if (!isCashBouquet) form.cashValue.value = "";
   els.editStockCashFloatHint.textContent = isAfterStart
     ? `ပြင်ဆင်ပြီးနောက် Production Cash Float လက်ကျန် ${money(cashFloatAvailableBalance(editingStockId))}`
@@ -2168,7 +2883,7 @@ function renderStockEntryMode() {
   });
 
   const form = els.stockForm;
-  form.paperColor.required = mode === "floral";
+  form.querySelector("[data-bouquet-add-ons]").disabled = mode !== "floral";
   form.florist.required = mode === "floral";
   form.quantity.required = mode === "sku";
   els.stockDateLabel.innerHTML = `${mode === "sku" ? "ဝယ်ယူသည့်ရက်" : "ထုတ်လုပ်သည့်ရက်"} <span class="req">*</span>`;
@@ -2176,7 +2891,7 @@ function renderStockEntryMode() {
   if (mode === "sku") form.productCode.setAttribute("list", "stockSkuOptions");
   else form.productCode.removeAttribute("list");
   form.description.placeholder =
-    mode === "sku" ? "ဥပမာ - Blind Box / အရုပ် / အရေအတွက်လိုက်ပစ္စည်း" : "ဥပမာ - နှင်းဆီပန်းစည်း အနီရောင် အလတ်စား";
+    mode === "sku" ? "ဥပမာ - Mini Blind Box" : "ဥပမာ - နှင်းဆီပန်းစည်း အနီရောင် အလတ်စား";
   if (mode === "sku" && !form.quantity.value) form.quantity.value = "1";
   if (mode === "floral") maybeAutoProductCode();
   if (mode !== "sku") showSkuRestockHint(null);
@@ -2211,6 +2926,7 @@ function autofillExistingSku() {
   renderSubcategories();
   form.subCategory.value = item.subCategory || "";
   form.description.value = item.description || "";
+  form.unitCost.value = Number(item.unitCost ?? item.productionCost ?? 0) || "";
   form.salePrice.value = Number(item.salePrice || 0) || "";
   if (!form.quantity.value) form.quantity.value = "1";
   els.stockStatus.textContent = isCashInventoryItem(item)
@@ -2388,6 +3104,34 @@ function pendingProductionOrderCount() {
   return (state.productionOrders || []).filter((order) => order.status !== "done").length;
 }
 
+function productionDueDate(order) {
+  const date = normalizeDateValue(order.fulfillmentDate || order.orderDate || order.saleDate, "undated");
+  return date === "undated" ? "" : date;
+}
+
+function productionCalendarDate(now = new Date()) {
+  return new Intl.DateTimeFormat("sv-SE", { timeZone: "Asia/Yangon" }).format(now);
+}
+
+function productionDueGroup(order, date) {
+  if (order.status === "done") return "done";
+  const dueDate = productionDueDate(order);
+  if (!dueDate) return "undated";
+  if (dueDate < date) return "overdue";
+  return dueDate === date ? "today" : "upcoming";
+}
+
+function productionOrderCounts(date) {
+  const counts = { open: 0, overdue: 0, done: 0 };
+  for (const order of state.productionOrders) {
+    const group = productionDueGroup(order, date);
+    if (group === "done") counts.done += 1;
+    else counts.open += 1;
+    if (group === "overdue") counts.overdue += 1;
+  }
+  return counts;
+}
+
 function todayFulfillmentDueCount() {
   return state.sales.filter(
     (sale) =>
@@ -2404,16 +3148,47 @@ function fulfillmentAttentionCount() {
   ).length;
 }
 
-function girlfriendDayPendingCount() {
+function thadingyutPendingCount() {
   return state.sales.filter(
     (sale) =>
-      fulfillmentDueDate(sale) === NATIONAL_GIRLFRIEND_DAY_DATE &&
-      pendingCodeItemsForSale(sale).length > 0
+      fulfillmentDueDate(sale) === THADINGYUT_ORDER_DATE &&
+      !isThadingyutOrderComplete(sale)
   ).length;
+}
+
+function thadingyutProductionOrders(sale) {
+  const voucherNumber = String(sale?.voucherNumber || "").trim().toLowerCase();
+  if (!voucherNumber) return [];
+  return (state.productionOrders || []).filter(
+    (order) => String(order.voucherNumber || "").trim().toLowerCase() === voucherNumber
+  );
+}
+
+function isThadingyutOrderComplete(sale) {
+  const productionOrders = thadingyutProductionOrders(sale);
+  return productionOrders.length > 0 && productionOrders.every((order) => order.status === "done");
 }
 
 function pendingCodeItemsForSale(sale) {
   return (sale.items || []).filter((item) => saleItemRequiresCode(item) && !item.productCode);
+}
+
+function productionOrderForSaleItem(item, voucherNumber = els.saleForm?.voucherNumber?.value || "", saleId = editingSaleId) {
+  if (!item?.id) return null;
+  const normalizedVoucher = String(voucherNumber || "").trim().toLowerCase();
+  return (state.productionOrders || []).find((order) => {
+    if (order.sourceSaleItemId === item.id || order.linkedSaleItemId === item.id) return true;
+    const sameSale = saleId && (order.sourceSaleId === saleId || order.linkedSaleId === saleId);
+    const sameVoucher = normalizedVoucher && String(order.voucherNumber || "").trim().toLowerCase() === normalizedVoucher;
+    return (sameSale || sameVoucher) && (order.items || []).some((orderItem) => orderItem.id === item.id);
+  }) || null;
+}
+
+function productionOrderBadge(order) {
+  return `<span class="production-job-linked">
+    <strong>Production တင်ပြီး</strong>
+    <small>${escapeHtml(productionJobNumber(order))} · ${escapeHtml(productionOrderStatusLabel(order.status))}</small>
+  </span>`;
 }
 
 function codeCheckAttentionCount() {
@@ -2457,10 +3232,10 @@ function renderNavBadges() {
     badge.hidden = fulfillmentCount <= 0;
   });
 
-  const girlfriendDayCount = girlfriendDayPendingCount();
-  document.querySelectorAll('[data-nav-badge="girlfriend-day"]').forEach((badge) => {
-    badge.textContent = girlfriendDayCount;
-    badge.hidden = girlfriendDayCount <= 0;
+  const thadingyutCount = thadingyutPendingCount();
+  document.querySelectorAll('[data-nav-badge="thadingyut"]').forEach((badge) => {
+    badge.textContent = thadingyutCount;
+    badge.hidden = thadingyutCount <= 0;
   });
 
   const codeCheckCount = codeCheckAttentionCount();
@@ -2480,7 +3255,10 @@ function setSaleStep(step, options = {}) {
   if (!saleStepOrder.includes(step)) return;
   activeSaleStep = step;
   document.querySelectorAll("[data-sale-step]").forEach((button) => {
-    button.classList.toggle("is-active", button.dataset.saleStep === step);
+    const isActive = button.dataset.saleStep === step;
+    button.classList.toggle("is-active", isActive);
+    if (isActive) button.setAttribute("aria-current", "step");
+    else button.removeAttribute("aria-current");
   });
   document.querySelectorAll("[data-step-panel]").forEach((panel) => {
     panel.classList.toggle("is-active", panel.dataset.stepPanel === step);
@@ -2512,6 +3290,8 @@ function requireField(control, label, step) {
 
 function validateSaleRequiredFields() {
   const form = els.saleForm;
+  form.voucherNumber.value = form.voucherNumber.value.trim();
+  renderSalePerson();
   return (
     requireField(form.saleDate, "Sale Date", "info") &&
     requireField(form.voucherNumber, "Voucher Number", "info") &&
@@ -2544,6 +3324,7 @@ function pendingSalePaymentTotal({ includeCurrent = false } = {}) {
 }
 
 function renderSalePaymentLines() {
+  setSaleCashExactFeedback();
   if (!els.salePaymentLineList) return;
   const current = currentPaymentInput();
   const rows = salePaymentDraft
@@ -2569,10 +3350,8 @@ function renderSalePaymentLines() {
       </div>`
     : "";
 
-  els.salePaymentLineList.innerHTML =
-    rows || currentHint
-      ? `${rows}${currentHint}`
-      : `<div class="empty compact-empty">Payment မရသေးရင် blank ထားပြီး Voucher သိမ်းလို့ရပါတယ်</div>`;
+  els.salePaymentLineList.innerHTML = rows + currentHint;
+  els.salePaymentLineList.hidden = !(rows || currentHint);
 }
 
 function isInPeriod(date) {
@@ -2600,6 +3379,13 @@ function activeSalePersons() {
   return (state.salePersons || []).filter((person) => !person.removed);
 }
 
+function staffSalePersonMode(staff) {
+  if (staff?.salePersonMode === "login" || staff?.salePersonMode === "choose") return staff.salePersonMode;
+  const sharedAccount = staff?.id === "staff-sale-team" ||
+    ["sale team", "shop sale"].includes(String(staff?.name || "").trim().toLowerCase());
+  return ["cashier", "cashier_expense"].includes(staff?.role) && !sharedAccount ? "login" : "choose";
+}
+
 function populateSelect(select, options, placeholder = "") {
   select.innerHTML = [
     placeholder ? `<option value="">${escapeHtml(placeholder)}</option>` : "",
@@ -2607,11 +3393,42 @@ function populateSelect(select, options, placeholder = "") {
   ].join("");
 }
 
+function renderSalePerson(selectedName = els.salePerson.value) {
+  const staff = currentStaff();
+  const draft = activeSaleDraftId && state.saleDrafts.find((item) => item.id === activeSaleDraftId);
+  const sale = editingSaleId && state.sales.find((item) => item.id === editingSaleId);
+  const savedName = draft?.salePerson || sale?.salePerson || "";
+  if (staffSalePersonMode(staff) === "login") {
+    const name = savedName || staff.name;
+    populateSelect(els.salePerson, [{ value: name, label: name }]);
+    els.salePerson.disabled = true;
+    return;
+  }
+
+  const names = new Set(activeSalePersons().map((person) => person.name));
+  if (savedName) names.add(savedName);
+  populateSelect(els.salePerson, [...names].map((name) => ({ value: name, label: name })), "Choose sale person");
+  els.salePerson.disabled = false;
+  els.salePerson.value = names.has(selectedName) ? selectedName : "";
+}
+
 function renderLogin() {
-  populateSelect(
-    els.loginStaff,
-    activeStaff().map((staff) => ({ value: staff.id, label: `${staff.name} (${roleLabels[staff.role]})` }))
-  );
+  const select = els.loginStaff;
+  const currentOptions = Array.from(select.options);
+  const nextOptions = activeStaff().map((staff) => ({ value: staff.id, label: `${staff.name} (${roleLabels[staff.role]})` }));
+  const unchanged = currentOptions.length === nextOptions.length &&
+    nextOptions.every(({ value, label }, index) => currentOptions[index].value === value && currentOptions[index].text === label);
+  if (!unchanged) {
+    const selectedStaffId = select.value;
+    populateSelect(select, nextOptions);
+    if (selectedStaffId && nextOptions.some((option) => option.value === selectedStaffId)) {
+      select.value = selectedStaffId;
+    } else if (currentOptions.length) {
+      select.value = "";
+      els.loginPassword.value = "";
+      els.loginStatus.textContent = "Staff account ပြန်ရွေးပါ";
+    }
+  }
 
   const loggedIn = Boolean(currentStaff());
   els.loginScreen.hidden = loggedIn;
@@ -2650,12 +3467,12 @@ function renderPermissions() {
 }
 
 function renderDropdowns() {
+  renderBouquetShapeOptions(els.stockForm);
   const previousCategory = els.stockCategory.value;
   const previousExpenseCategory = els.expenseCategory?.value;
   const previousExpenseCategoryFilter = els.expenseCategoryFilter?.value;
   const previousInventoryCategory = els.inventoryCategoryFilter.value;
   const previousInventorySubCategory = els.inventorySubCategoryFilter.value;
-  const previousSalePerson = els.salePerson.value;
 
   populateSelect(
     els.stockCategory,
@@ -2676,12 +3493,7 @@ function renderDropdowns() {
     "Choose florist"
   );
 
-  populateSelect(
-    els.salePerson,
-    activeSalePersons().map((person) => ({ value: person.name, label: person.name })),
-    "Choose sale person"
-  );
-  if (previousSalePerson) els.salePerson.value = previousSalePerson;
+  renderSalePerson();
 
   if (els.expenseCategory) {
     populateSelect(
@@ -2752,38 +3564,90 @@ function renderDropdowns() {
 
 function renderSaleCodeOptions() {
   if (!els.saleProductCodeOptions) return;
-  els.saleProductCodeOptions.innerHTML = state.stock
-    .filter((item) => isShopInventoryItem(item))
+  const shopItems = state.stock.filter((item) => isShopInventoryItem(item));
+  const pendingItems = state.stock.filter((item) => !isShopInventoryItem(item));
+  els.saleProductCodeOptions.innerHTML = [...shopItems, ...pendingItems]
     .map((item) => {
+      const locationLabel = isShopInventoryItem(item) ? "Shop" : "ဆိုင်ထဲမရောက်သေး";
       const label =
         item.itemType === "sku"
           ? isCashInventoryItem(item)
-            ? `${item.description || ""} | Non-stock | ${money(item.salePrice)}`
-            : `${item.description || ""} | Qty ${item.quantityAvailable || 0} | ${money(item.salePrice)}`
-          : `${item.description || ""} | ${item.status || "available"}`;
+            ? `${item.description || ""} | ${locationLabel} | Non-stock | ${money(item.salePrice)}`
+            : `${item.description || ""} | ${locationLabel} | Qty ${item.quantityAvailable || 0} | ${money(item.salePrice)}`
+          : `${item.description || ""} | ${locationLabel} | ${item.status || "available"}`;
       return `<option value="${escapeHtml(item.productCode)}" label="${escapeHtml(label)}"></option>`;
     })
     .join("");
 }
 
+function renderStockSubcategory(form, kind, previousValue = "") {
+  const category = state.categories.find((item) => item.name === form.category.value);
+  const title = form.querySelector("[data-stock-subcategory-title]");
+  let label = "အမျိုးအစားခွဲ";
+  let placeholder = "မရွေးထား";
+  let options = (category?.subcategories || []).map((value) => ({ value, label: value }));
+  if (kind === "chocolate") {
+    populateSelect(form.subCategory, [{ value: "ချောကလက်", label: "ချောကလက်" }]);
+    form.subCategory.value = "ချောကလက်";
+    form.subCategory.closest("label").hidden = true;
+    return;
+  }
+  if (kind === "money") {
+    label = "ငွေစက္ကူတန်ဖိုး";
+    placeholder = "တန်ဖိုးရွေးပါ";
+    options = MONEY_BOUQUET_DENOMINATIONS.map((value) => ({ value, label: money(value) }));
+  } else if (kind === "flowers") {
+    label = "ပန်းအမျိုးအစား";
+    placeholder = "ပန်းအမျိုးအစားရွေးပါ";
+    options = Object.keys(FLOWER_BOUQUET_TYPES).map((value) => ({ value, label: value }));
+  } else if (kind === "doll" || kind === "gift") {
+    label = kind === "doll" ? "အရုပ်အမျိုးအစား" : "Gift Set အမျိုးအစား";
+    placeholder = "အမျိုးအစားရွေးပါ";
+    options = (kind === "doll" ? DOLL_BOUQUET_TYPES : GIFT_SET_TYPES).map((value) => ({ value, label: stockSubcategoryLabel(value) }));
+  }
+  title.innerHTML = kind ? `${label} <span class="req">*</span>` : label;
+  if (!kind && form === els.stockEditForm && category && previousValue && !options.some(({ value }) => value === previousValue)) {
+    options.push({ value: previousValue, label: stockSubcategoryLabel(previousValue) });
+  }
+  form.subCategory.closest("label").hidden = options.length === 0;
+  populateSelect(form.subCategory, options, placeholder);
+  if (options.some(({ value }) => String(value) === String(previousValue))) form.subCategory.value = previousValue;
+}
+
 function renderSubcategories() {
-  const category = state.categories.find((item) => item.name === els.stockCategory.value);
-  const subcategories = category?.subcategories || [];
-  populateSelect(
-    els.stockSubCategory,
-    subcategories.map((subCategory) => ({ value: subCategory, label: subCategory })),
-    "မရွေးထား"
-  );
+  const form = els.stockForm;
+  let kind = "";
+  if (els.stockMode.value !== "sku") {
+    if (isMoneyBouquetCategory(form.category.value)) kind = "money";
+    else kind = flowerBouquetLayout(form.category.value) || giftProductKind(form.category.value);
+  }
+  renderStockSubcategory(form, kind, kind ? form.subCategory.value : "");
 }
 
 function renderInventorySubcategoryFilter(previousValue = "") {
   const category = state.categories.find((item) => item.name === els.inventoryCategoryFilter.value);
+  if (isMoneyBouquetCategory(category?.name) && !isCashInventoryItem({ category: category.name })) {
+    els.inventorySubCategoryFilter.setAttribute("aria-label", "ငွေစက္ကူတန်ဖိုး");
+    populateSelect(
+      els.inventorySubCategoryFilter,
+      MONEY_BOUQUET_DENOMINATIONS.map((value) => ({ value, label: money(value) })),
+      "ငွေစက္ကူတန်ဖိုး ရွေးရန်"
+    );
+    if (previousValue) els.inventorySubCategoryFilter.value = previousValue;
+    return;
+  }
+  els.inventorySubCategoryFilter.setAttribute("aria-label", "Inventory sub category filter");
   const subcategories = category
     ? category.subcategories
     : [...new Set(state.categories.flatMap((item) => item.subcategories || []))];
+  const builtInSubcategories = [];
+  if (!category || category.name === FLOWER_BOUQUET_CATEGORY) builtInSubcategories.push(...Object.keys(FLOWER_BOUQUET_TYPES));
+  if (!category || category.name === DOLL_BOUQUET_CATEGORY) builtInSubcategories.push(...DOLL_BOUQUET_TYPES);
+  if (!category || category.name === GIFT_SET_CATEGORY) builtInSubcategories.push(...GIFT_SET_TYPES);
+  const visibleSubcategories = [...new Set([...(subcategories || []), ...builtInSubcategories])];
   populateSelect(
     els.inventorySubCategoryFilter,
-    subcategories.map((subCategory) => ({ value: subCategory, label: subCategory })),
+    visibleSubcategories.map((subCategory) => ({ value: subCategory, label: stockSubcategoryLabel(subCategory) })),
     "All Sub Categories"
   );
   if (previousValue) els.inventorySubCategoryFilter.value = previousValue;
@@ -2800,13 +3664,14 @@ function renderStockEditCategoryOptions(previousCategory = "", previousSubCatego
 }
 
 function renderStockEditSubcategories(previousValue = "") {
-  const category = state.categories.find((item) => item.name === els.editStockCategory.value);
-  populateSelect(
-    els.editStockSubCategory,
-    (category?.subcategories || []).map((subCategory) => ({ value: subCategory, label: subCategory })),
-    "မရွေးထား"
-  );
-  if (previousValue) els.editStockSubCategory.value = previousValue;
+  const form = els.stockEditForm;
+  const item = state.stock.find((stockItem) => stockItem.id === editingStockId);
+  const bouquet = isMoneyBouquetCategory(form.category.value) ? editableMoneyBouquet(item) : null;
+  const flowerLayout = flowerBouquetLayout(form.category.value);
+  const flowers = flowerLayout ? item?.flowerBouquet : null;
+  const giftKind = item?.giftProduct ? giftProductKind(form.category.value) : "";
+  const kind = bouquet ? "money" : flowers ? flowerLayout : giftKind;
+  renderStockSubcategory(form, kind, bouquet?.denomination ?? flowers?.flowerType ?? item?.giftProduct?.type ?? previousValue);
 }
 
 function setControlValue(control, value) {
@@ -2877,6 +3742,21 @@ function getSelectedStock() {
   return state.stock.find((item) => item.id === selectedStockId);
 }
 
+function latestStockForSticker(stock, lastEntryId) {
+  const lastEntry = stock.find((item) => item.id === lastEntryId);
+  if (lastEntry) return lastEntry;
+  let latest = null;
+  let latestTime = -Infinity;
+  for (const item of stock) {
+    const time = Date.parse(item.lastStockEntryAt || item.createdAt || item.productionDate) || 0;
+    if (time > latestTime) {
+      latest = item;
+      latestTime = time;
+    }
+  }
+  return latest;
+}
+
 function stockByCode(code) {
   const normalized = normalizeCode(code);
   return state.stock.find((item) => item.productCode === normalized);
@@ -2905,9 +3785,15 @@ function stickerDescription(item) {
   const description = String(item?.description || "No description").trim();
   const paperColor = String(item?.paperColor || "").trim();
   const isFloral = (item?.itemType || "floral") !== "sku";
+  if ((item?.moneyBouquet || item?.flowerBouquet || item?.giftProduct) && description.endsWith(` (${paperColor})`)) return description;
   return isFloral && paperColor && paperColor !== "-"
     ? `${description} (${paperColor})`
     : description;
+}
+
+function stickerPriceCode(item) {
+  const salePrice = Number(item?.salePrice || 0);
+  return `88${Math.max(0, Math.round(salePrice))}66`;
 }
 
 // Code 128-B supports the printable ASCII product codes used by B3. Keeping the
@@ -2956,18 +3842,21 @@ function barcodeSvg(value) {
 }
 
 function stickerLabelHtml(item) {
+  const priceLine = stickerSettings.showPrice === "yes"
+    ? `<b>${escapeHtml(stickerPriceCode(item))}</b>`
+    : "";
   return `
     <div class="print-label">
       <strong>${escapeHtml(item.productCode)}</strong>
       <div class="label-barcode">${barcodeSvg(item.productCode)}</div>
       <small>${escapeHtml(stickerDescription(item))}</small>
-      <b>${escapeHtml(`Sale Price: ${money(item.salePrice)}`)}</b>
+      ${priceLine}
     </div>
   `;
 }
 
-function renderPrintArea() {
-  els.printArea.innerHTML = stickerItemsToPrint().map(stickerLabelHtml).join("");
+function renderPrintArea(items = stickerItemsToPrint()) {
+  els.printArea.innerHTML = items.map(stickerLabelHtml).join("");
 }
 
 function canvasBlob(canvas) {
@@ -3066,7 +3955,7 @@ async function stickerPngFile(item, index = 0) {
   });
   y += barcodeHeight + gap;
   descriptionLines.forEach((line) => drawLine(line, descriptionSize, 400));
-  if (stickerSettings.showPrice === "yes") drawLine(`Sale Price: ${money(item.salePrice)}`, priceSize, 900);
+  if (stickerSettings.showPrice === "yes") drawLine(stickerPriceCode(item), priceSize, 900);
 
   if (stickerSettings.border === "light") {
     context.save();
@@ -3088,14 +3977,19 @@ async function shareStickerPng() {
     els.stickerStatus.textContent = "Product Code ရွေးပြီးမှ PNG Share နှိပ်ပါ";
     return;
   }
+  await exportStickerPng(items, els.shareStickerButton, (message) => {
+    els.stickerStatus.textContent = message;
+  });
+}
 
+async function exportStickerPng(items, button, setStatus) {
   // Web Share is unavailable on an HTTP LAN address (for example 192.168.x.x).
   // Open a tab immediately while the tap still counts as a user gesture so iOS
   // users can use the browser's Share button instead of being sent to Downloads.
   const isMobileDevice = /Android|iPhone|iPad|iPod/i.test(navigator.userAgent);
   const previewWindow = !navigator.share && isMobileDevice ? window.open("", "_blank") : null;
-  els.shareStickerButton.disabled = true;
-  els.stickerStatus.textContent = "PNG ပြုလုပ်နေပါတယ်…";
+  button.disabled = true;
+  setStatus("PNG ပြုလုပ်နေပါတယ်…");
   try {
     // One image per unique code; its requested copy count is retained in the file name.
     const grouped = new Map();
@@ -3116,7 +4010,7 @@ async function shareStickerPng() {
         title: "B3 Floral Sticker — XPrinter",
         text: `${stickerSettings.width} × ${stickerSettings.height} mm · ${stickerSettings.dpi} DPI · PNG ကိုသိမ်းပြီး XPrinter app ရဲ့ Image/Picture Print မှဖွင့်ပါ`,
       });
-      els.stickerStatus.textContent = "PNG သိမ်းပြီးပါပြီ — XPrinter app ရဲ့ Image/Picture Print မှဖွင့်ပါ";
+      setStatus("XPrinter app ရဲ့ Image/Picture Print မှ PNG ကို ဖွင့်နိုင်ပါတယ်");
       return;
     }
 
@@ -3124,7 +4018,7 @@ async function shareStickerPng() {
       const previewUrl = URL.createObjectURL(files[0]);
       previewWindow.location.replace(previewUrl);
       window.setTimeout(() => URL.revokeObjectURL(previewUrl), 5 * 60 * 1000);
-      els.stickerStatus.textContent = "PNG ပွင့်လာပါပြီ — Browser ရဲ့ Share ခလုတ်ကိုနှိပ်ပါ";
+      setStatus("PNG ပွင့်လာပါပြီ — Browser ရဲ့ Share ခလုတ်ကိုနှိပ်ပါ");
       return;
     }
 
@@ -3140,14 +4034,27 @@ async function shareStickerPng() {
       link.remove();
       window.setTimeout(() => URL.revokeObjectURL(url), 1000);
     });
-    els.stickerStatus.textContent = "PNG ကို Download လုပ်ပြီးပါပြီ";
+    setStatus("PNG ကို Download လုပ်ပြီးပါပြီ");
   } catch (error) {
     if (previewWindow && !previewWindow.closed) previewWindow.close();
-    if (error?.name === "AbortError") els.stickerStatus.textContent = "Share မလုပ်တော့ပါ";
-    else els.stickerStatus.textContent = error?.message || "PNG Share မလုပ်နိုင်ပါ";
+    setStatus(error?.name === "AbortError" ? "Share မလုပ်တော့ပါ" : error?.message || "PNG Share မလုပ်နိုင်ပါ");
   } finally {
-    els.shareStickerButton.disabled = false;
+    button.disabled = false;
   }
+}
+
+function exportSavedStockSticker() {
+  const notice = els.actionNoticeModal;
+  const stockId = notice.dataset.stickerStockId;
+  if (!stockId || !hasPermission("sticker")) return;
+  const item = state.stock.find((stockItem) => stockItem.id === stockId);
+  if (!item) {
+    els.actionNoticeStickerStatus.textContent = "Sticker ထုတ်ရန် Stock မတွေ့ပါ";
+    return;
+  }
+  return exportStickerPng([item], els.actionNoticeStickerButton, (message) => {
+    if (notice.dataset.stickerStockId === stockId) els.actionNoticeStickerStatus.textContent = message;
+  });
 }
 
 function renderStickerQueue() {
@@ -3220,7 +4127,7 @@ function renderSticker() {
     els.labelCode.textContent = "No stock selected";
     els.labelBarcode.innerHTML = "";
     els.labelDescription.textContent = "Stock ထည့်ပြီး sticker ထုတ်ပါ";
-    els.labelPrice.textContent = "Sale Price";
+    els.labelPrice.textContent = "88…66";
     els.labelPrice.hidden = stickerSettings.showPrice !== "yes";
     renderPrintArea();
     return;
@@ -3229,7 +4136,7 @@ function renderSticker() {
   els.labelCode.textContent = item.productCode;
   els.labelBarcode.innerHTML = barcodeSvg(item.productCode);
   els.labelDescription.textContent = stickerDescription(item);
-  els.labelPrice.textContent = `Sale Price: ${money(item.salePrice)}`;
+  els.labelPrice.textContent = stickerPriceCode(item);
   els.labelPrice.hidden = stickerSettings.showPrice !== "yes";
   renderStickerQueue();
 }
@@ -3239,7 +4146,7 @@ function openModal(modal) {
   document.body.classList.add("has-modal");
 }
 
-function closeModal(modal) {
+function closeModal(modal, { confirmed = false } = {}) {
   modal.hidden = true;
   document.body.classList.remove("has-modal");
   if (modal === els.stockEditModal) {
@@ -3248,9 +4155,18 @@ function closeModal(modal) {
     els.editStockPhotoInput.value = "";
     els.stockEditForm.reset();
   }
+  if (modal === els.actionNoticeModal) {
+    const confirmView = modal.dataset.confirmView;
+    delete modal.dataset.confirmView;
+    delete modal.dataset.stickerStockId;
+    if (confirmed && confirmView) {
+      goToView(confirmView);
+      window.scrollTo({ top: 0 });
+    }
+  }
 }
 
-function showActionNotice({ type = "success", eyebrow = "Cashier", title, message, details = [] }) {
+function showActionNotice({ type = "success", eyebrow = "Cashier", title, message, details = [], confirmView = "", stickerStockId = "" }) {
   if (!els.actionNoticeModal) return;
   const icons = {
     success: "circle-check",
@@ -3259,6 +4175,12 @@ function showActionNotice({ type = "success", eyebrow = "Cashier", title, messag
     info: "info",
   };
   els.actionNoticeModal.dataset.noticeType = type;
+  els.actionNoticeModal.dataset.confirmView = confirmView;
+  els.actionNoticeModal.dataset.stickerStockId = stickerStockId;
+  const canExportSticker = Boolean(stickerStockId) && hasPermission("sticker");
+  els.actionNoticeStickerButton.hidden = !canExportSticker;
+  els.actionNoticeStickerStatus.hidden = !canExportSticker;
+  els.actionNoticeStickerStatus.textContent = "";
   els.actionNoticeIcon.innerHTML = lucideMarkup(icons[type] || icons.info);
   els.actionNoticeEyebrow.textContent = eyebrow;
   els.actionNoticeTitle.textContent = title;
@@ -3329,6 +4251,10 @@ function describeSaleChanges(beforeSale, sale, addedPayments = []) {
   if (Number(beforeSale.totalPrice || 0) !== Number(sale.totalPrice || 0)) {
     details.push(`Total Amount: ${money(beforeSale.totalPrice)} → ${money(sale.totalPrice)}`);
   }
+  if (Number(beforeSale.discountAmount || 0) !== Number(sale.discountAmount || 0)) {
+    details.push(`Discount: ${money(beforeSale.discountAmount)} → ${money(sale.discountAmount)}`);
+  }
+  if (String(beforeSale.discountReason || "") !== String(sale.discountReason || "")) details.push("Discount reason ပြင်ပြီး");
 
   if (String(beforeSale.note || "") !== String(sale.note || "")) details.push("Note ပြင်ပြီး");
 
@@ -3348,6 +4274,11 @@ async function addStock(form) {
   const productCode = normalizeCode(form.productCode.value);
   const existingItem = editingStockId ? state.stock.find((item) => item.id === editingStockId) : null;
   const duplicateItem = state.stock.find((item) => item.productCode === productCode && item.id !== editingStockId);
+  const addOns = mode === "floral" ? readBouquetAddOns(form) : [];
+  if (!addOns) {
+    els.stockStatus.textContent = "Add-on ပစ္စည်းနဲ့ အရေအတွက်ကို ဖြည့်ပါ";
+    return;
+  }
 
   if (duplicateItem && !(mode === "sku" && duplicateItem.itemType === "sku" && !editingStockId)) {
     els.stockStatus.textContent = "Code duplicate ဖြစ်နေသည်";
@@ -3366,19 +4297,72 @@ async function addStock(form) {
     isMoneyBouquetCategory(form.category.value);
   const isCashFloatTracked =
     isCashBouquet && normalizeDateValue(form.productionDate.value) >= CASH_FLOAT_START_DATE;
-  const cashValue = isCashBouquet ? Number(form.cashValue.value || 0) : 0;
-  const unitCost = cashValue;
+  const bouquetDetails = isCashBouquet ? readMoneyBouquetFields(form) : null;
+  const isFlowerBouquet = mode === "floral" && Boolean(flowerBouquetLayout(form.category.value));
+  const flowerDetails = isFlowerBouquet ? readFlowerBouquetFields(form) : null;
+  const giftKind = mode === "floral" ? giftProductKind(form.category.value) : "";
+  const giftDetails = giftKind ? readGiftProductFields(form, giftKind) : null;
+  if (giftKind && !giftDetails) {
+    els.stockStatus.textContent = "ပစ္စည်းအမျိုးအစားနဲ့ လိုအပ်တဲ့ အချက်တွေကို ဖြည့်ပါ";
+    return;
+  }
+  if (isFlowerBouquet && !flowerDetails) {
+    els.stockStatus.textContent = "ပန်းအမျိုးအစားနဲ့ လိုအပ်တဲ့ အရေအတွက်ကို ဖြည့်ပါ";
+    (form.bloomCount.required ? form.bloomCount : form.subCategory).focus();
+    return;
+  }
+  const cashValue = bouquetDetails?.cashValue || 0;
+  const hasSkuUnitCost = mode === "sku" && String(form.unitCost.value || "").trim() !== "";
+  const unitCost = mode === "sku" ? Math.max(0, Number(form.unitCost.value || 0)) : cashValue;
   const florist = mode === "sku" ? "" : form.florist.value;
   const availableCashFloat = cashFloatAvailableBalance(existingItem?.id || "");
   if (isCashBouquet && cashValue <= 0) {
-    els.stockStatus.textContent = "ပန်းစည်းထဲထည့်သည့် ငွေသားပမာဏထည့်ပါ";
-    form.cashValue.focus();
+    els.stockStatus.textContent = "ငွေစက္ကူတန်ဖိုး၊ အရွက်ရေနဲ့ ပုံစံကို မှန်ကန်စွာ ရွေးပါ";
+    form.subCategory.focus();
     return;
   }
   if (isCashFloatTracked && cashValue > availableCashFloat) {
     els.stockStatus.textContent = `Production Cash Float မလုံလောက်ပါ — လက်ကျန် ${money(availableCashFloat)}`;
-    form.cashValue.focus();
+    form.bouquetNoteCount.focus();
     return;
+  }
+  const wholesaleCashInput = form.wholesaleCashPerUnit;
+  const wholesalePaid = mode === "sku" && form.category.value.trim() === "လက်ကား" && wholesaleCashInput?.value
+    ? wholesaleCashTotal(Number(wholesaleCashInput.value), Number(form.quantity.value))
+    : 0;
+  if (wholesalePaid === null) {
+    els.stockStatus.textContent = "တစ်စည်းမှာပါသည့် ငွေသားပမာဏနဲ့ အရေအတွက်ကို စစ်ပါ";
+    wholesaleCashInput.focus();
+    return;
+  }
+  let wholesalePurchase = null;
+  if (wholesalePaid > 0) {
+    const date = normalizeDateValue(form.productionDate.value);
+    if (date < CASH_FLOAT_START_DATE || date > today) {
+      els.stockStatus.textContent = `ငွေသားစာရင်းရက်စွဲကို ${CASH_FLOAT_START_DATE} မှ ယနေ့အတွင်း ရွေးပါ`;
+      form.productionDate.focus();
+      return;
+    }
+    const purchaseMonth = date.slice(0, 7);
+    const todayMonth = today.slice(0, 7);
+    const purchaseBalance = purchaseMonth !== todayMonth && state.adminCashPeriods?.some((period) => period.month === todayMonth)
+      ? Math.min(availableCashFloat, adminCashTotals(purchaseMonth).productionAvailable)
+      : availableCashFloat;
+    if (wholesalePaid > purchaseBalance) {
+      els.stockStatus.textContent = `Production Cash Float မလုံလောက်ပါ — လက်ကျန် ${money(purchaseBalance)}`;
+      wholesaleCashInput.focus();
+      return;
+    }
+    wholesalePurchase = {
+      id: uid("wholesale-cash"),
+      date,
+      createdAt: productionTimestamp,
+      recordedBy: currentStaff()?.name || "Production",
+      productCode,
+      description: form.description.value.trim(),
+      quantity,
+      amount: wholesalePaid,
+    };
   }
   if (mode === "sku" && duplicateItem) {
     duplicateItem.itemType = "sku";
@@ -3387,8 +4371,10 @@ async function addStock(form) {
     duplicateItem.category = form.category.value;
     duplicateItem.subCategory = form.subCategory.value;
     duplicateItem.paperColor = "-";
-    duplicateItem.unitCost = unitCost;
-    duplicateItem.productionCost = unitCost;
+    if (hasSkuUnitCost) {
+      duplicateItem.unitCost = unitCost;
+      duplicateItem.productionCost = unitCost;
+    }
     duplicateItem.salePrice = Number(form.salePrice.value || duplicateItem.salePrice || 0);
     duplicateItem.florist = "";
     duplicateItem.inventoryLocation = form.inventoryLocation.value === "pending" ? "pending" : "shop";
@@ -3399,6 +4385,8 @@ async function addStock(form) {
     duplicateItem.lastStockEntryAt = productionTimestamp;
     duplicateItem.updatedAt = productionTimestamp;
     selectedStockId = duplicateItem.id;
+    latestStockEntryId = duplicateItem.id;
+    if (wholesalePurchase) (state.wholesaleCashPurchases ||= []).unshift(wholesalePurchase);
     saveState();
     form.reset();
     form.stockMode.value = "sku";
@@ -3433,6 +4421,11 @@ async function addStock(form) {
     createdAt: productionTimestamp,
     productionStartedAt: productionTimestamp,
   };
+  const category = form.category.value;
+  const subCategory = form.subCategory.value;
+  const paperColor = mode === "sku" ? "-" : form.paperColor.value.trim();
+  const structuredDescription = bouquetDetails?.description ?? flowerDetails?.description ?? giftDetails?.description;
+  const description = describeBouquetWithAddOns(structuredDescription ?? form.description.value.trim(), addOns, structuredDescription ? paperColor : "");
 
   let uploadedPhoto = existingItem?.photo || null;
   if (mode === "floral" && stockPhotoDraft) {
@@ -3451,10 +4444,10 @@ async function addStock(form) {
     itemType: mode,
     productCode,
     productionDate: normalizeDateValue(form.productionDate.value),
-    description: form.description.value.trim(),
-    category: form.category.value,
-    subCategory: form.subCategory.value,
-    paperColor: mode === "sku" ? "-" : form.paperColor.value.trim(),
+    description,
+    category,
+    subCategory,
+    paperColor,
     productionCost: unitCost,
     unitCost,
     cashValue,
@@ -3468,11 +4461,27 @@ async function addStock(form) {
     trackQuantity: mode === "sku" ? !isCashDenomination : undefined,
     photo: mode === "floral" ? uploadedPhoto : null,
   });
+  if (bouquetDetails) {
+    const { denomination, noteCount, shape } = bouquetDetails;
+    item.moneyBouquet = { denomination, noteCount, shape };
+  } else {
+    delete item.moneyBouquet;
+  }
+  if (flowerDetails) item.flowerBouquet = flowerDetails.flowerBouquet;
+  else delete item.flowerBouquet;
+  if (giftDetails) item.giftProduct = giftDetails.giftProduct;
+  else delete item.giftProduct;
+  if (addOns.length) item.bouquetAddOns = addOns;
+  else delete item.bouquetAddOns;
+  rememberBouquetShape(bouquetDetails?.shape ?? flowerDetails?.flowerBouquet.shape);
   if (existingItem) syncSaleCostsForStock(item.id);
 
   if (!existingItem) state.stock.unshift(item);
+  const productionLink = !existingItem ? completeProductionCodeLink(item) : null;
   selectedStockId = item.id;
+  if (!existingItem) latestStockEntryId = item.id;
   editingStockId = "";
+  if (wholesalePurchase) (state.wholesaleCashPurchases ||= []).unshift(wholesalePurchase);
   saveState();
   stockPhotoDraft = null;
   els.stockPhotoInput.value = "";
@@ -3489,9 +4498,13 @@ async function addStock(form) {
   renderAll();
   showActionNotice({
     type: "success",
-    eyebrow: "Stock Record",
-    title: existingItem ? "Stock ပြင်ပြီးပါပြီ" : "Stock ထည့်ပြီးပါပြီ",
-    message: `${item.productCode} ကို အောင်မြင်စွာ ${existingItem ? "ပြင်ပြီး" : "သိမ်းပြီး"}ပါပြီ။`,
+    eyebrow: productionLink ? productionJobNumber(productionLink.order) : "Stock Record",
+    confirmView: productionLink ? "production" : "",
+    stickerStockId: mode === "floral" && !existingItem ? item.id : "",
+    title: productionLink ? `${item.productCode} Code ချိတ်ပြီးပါပြီ` : existingItem ? "Stock ပြင်ပြီးပါပြီ" : "Stock ထည့်ပြီးပါပြီ",
+    message: productionLink
+      ? `${productionLink.sale.voucherNumber} voucher item နဲ့ Stock code ကို အလိုအလျောက်ချိတ်ပြီး Production Done လုပ်ထားပါပြီ။`
+      : `${item.productCode} ကို အောင်မြင်စွာ ${existingItem ? "ပြင်ပြီး" : "သိမ်းပြီး"}ပါပြီ။`,
     details: [
       item.description || "Description မရှိပါ",
       `Production စတင်ချိန်: ${productionTimestampText(item)}`,
@@ -3517,16 +4530,37 @@ function editStock(id) {
   editingStockId = id;
   editStockPhotoDraft = null;
   renderStockEditCategoryOptions(item.category, item.subCategory || "");
+  renderStockBouquetFields(els.stockEditForm, false, false);
+  const bouquet = editableMoneyBouquet(item);
+  els.stockEditForm.bouquetNoteCount.value = bouquet?.noteCount || "";
+  renderBouquetShapeOptions(els.stockEditForm, bouquet?.shape || item.flowerBouquet?.shape || "");
+  els.stockEditForm.customBouquetShape.value = "";
+  els.stockEditForm.bloomCount.value = item.flowerBouquet?.bloomCount ?? item.giftProduct?.quantity ?? "";
+  els.stockEditForm.giftToyPresence.value = item.giftProduct?.toyPresence ?? "";
+  els.stockEditForm.giftOtherName.value = item.giftProduct?.otherName ?? "";
   els.stockEditForm.productCode.value = item.productCode;
   els.stockEditForm.productionDate.value = item.productionDate;
   els.stockEditForm.inventoryLocation.value = item.inventoryLocation === "pending" ? "pending" : "shop";
-  els.stockEditForm.description.value = item.description;
+  els.stockEditForm.description.value = stockDescriptionWithoutAddOns(item);
+  const addOnPanel = els.stockEditForm.querySelector("[data-bouquet-add-ons]");
+  addOnPanel.hidden = item.itemType === "sku";
+  addOnPanel.disabled = addOnPanel.hidden;
+  loadBouquetAddOns(els.stockEditForm, addOnPanel.hidden ? [] : item.bouquetAddOns);
   els.stockEditForm.paperColor.value = item.paperColor;
   els.stockEditForm.cashValue.value = Number(item.cashValue || 0) || "";
+  els.stockEditForm.unitCost.value = Number(item.unitCost ?? item.productionCost ?? 0) || "";
   els.stockEditForm.salePrice.value = item.salePrice || "";
   els.stockEditForm.florist.value = item.florist;
-  els.stockEditForm.paperColor.required = item.itemType !== "sku";
   els.stockEditForm.florist.required = item.itemType !== "sku";
+  els.editStockUnitCostField.hidden = item.itemType !== "sku";
+  const canEditQuantity = isQuantityTrackedSku(item);
+  const quantityCorrection = skuQuantityCorrection(item, item.quantityTotal);
+  els.editStockQuantityField.hidden = !canEditQuantity;
+  els.stockEditForm.quantity.required = canEditQuantity;
+  els.stockEditForm.quantity.value = canEditQuantity ? Number(item.quantityTotal || 0) : "";
+  els.editStockQuantityHint.textContent = canEditQuantity
+    ? `ရောင်းပြီး ${quantityCorrection.soldQuantity} ခု · လက်ရှိလက်ကျန် ${Number(item.quantityAvailable || 0)} ခု · ရောင်းပြီးသားထက် မနည်းရပါ`
+    : "ရောင်းပြီးသားအရေအတွက်ထက် မနည်းရပါ";
   renderEditStockCashValueField();
   renderEditStockPhotoDraft();
   els.stockStatus.textContent = `${item.productCode} ပြင်နေသည်`;
@@ -3538,6 +4572,11 @@ async function saveStockEdit(form) {
   if (!hasPermission("stock") || !editingStockId) return;
   const item = state.stock.find((stockItem) => stockItem.id === editingStockId);
   if (!item) return;
+  const addOns = item.itemType === "sku" ? [] : readBouquetAddOns(form);
+  if (!addOns) {
+    els.stockStatus.textContent = "Add-on ပစ္စည်းနဲ့ အရေအတွက်ကို ဖြည့်ပါ";
+    return;
+  }
 
   const productCode = normalizeCode(form.productCode.value);
   if (state.stock.some((stockItem) => stockItem.productCode === productCode && stockItem.id !== editingStockId)) {
@@ -3550,22 +4589,53 @@ async function saveStockEdit(form) {
     isMoneyBouquetCategory(form.category.value);
   const isCashFloatTracked =
     isCashBouquet && normalizeDateValue(form.productionDate.value) >= CASH_FLOAT_START_DATE;
-  const cashValue = isCashBouquet ? Number(form.cashValue.value || 0) : 0;
+  const structuredBouquet = isCashBouquet && Boolean(editableMoneyBouquet(item));
+  const bouquetDetails = structuredBouquet ? readMoneyBouquetFields(form) : null;
+  const isFlowerBouquet = Boolean(item.flowerBouquet && flowerBouquetLayout(form.category.value));
+  const flowerDetails = isFlowerBouquet ? readFlowerBouquetFields(form) : null;
+  const giftKind = item.giftProduct ? giftProductKind(form.category.value) : "";
+  const giftDetails = giftKind ? readGiftProductFields(form, giftKind) : null;
+  if (giftKind && !giftDetails) {
+    els.stockStatus.textContent = "ပစ္စည်းအမျိုးအစားနဲ့ လိုအပ်တဲ့ အချက်တွေကို ဖြည့်ပါ";
+    return;
+  }
+  if (isFlowerBouquet && !flowerDetails) {
+    els.stockStatus.textContent = "ပန်းအမျိုးအစားနဲ့ လိုအပ်တဲ့ အရေအတွက်ကို ဖြည့်ပါ";
+    (form.bloomCount.required ? form.bloomCount : form.subCategory).focus();
+    return;
+  }
+  const cashValue = structuredBouquet ? bouquetDetails?.cashValue || 0 : isCashBouquet ? Number(form.cashValue.value || 0) : 0;
+  const unitCost = item.itemType === "sku" ? Math.max(0, Number(form.unitCost.value || 0)) : cashValue;
   const florist = item.itemType === "sku" ? "" : form.florist.value;
+  const quantityCorrection = isQuantityTrackedSku(item)
+    ? skuQuantityCorrection(item, form.quantity.value)
+    : null;
   const availableCashFloat = cashFloatAvailableBalance(item.id);
+  if (quantityCorrection && !quantityCorrection.valid) {
+    els.stockStatus.textContent = `စုစုပေါင်းအဝယ်အရေအတွက်သည် ရောင်းပြီးသား ${quantityCorrection.soldQuantity} ခုထက် မနည်းရပါ`;
+    form.quantity.focus();
+    return;
+  }
   if (isCashBouquet && cashValue <= 0) {
-    els.stockStatus.textContent = "ပန်းစည်းထဲထည့်သည့် ငွေသားပမာဏထည့်ပါ";
-    form.cashValue.focus();
+    els.stockStatus.textContent = structuredBouquet
+      ? "ငွေစက္ကူတန်ဖိုး၊ အရွက်ရေနဲ့ ပုံစံကို မှန်ကန်စွာ ရွေးပါ"
+      : "ပန်းစည်းထဲထည့်သည့် ငွေသားပမာဏထည့်ပါ";
+    (structuredBouquet ? form.subCategory : form.cashValue).focus();
     return;
   }
   if (isCashFloatTracked && cashValue > availableCashFloat) {
     els.stockStatus.textContent = `Production Cash Float မလုံလောက်ပါ — လက်ကျန် ${money(availableCashFloat)}`;
-    form.cashValue.focus();
+    (structuredBouquet ? form.bouquetNoteCount : form.cashValue).focus();
     return;
   }
 
   const previousPhoto = item.photo || null;
   let nextPhoto = previousPhoto;
+  const category = form.category.value;
+  const subCategory = form.subCategory.value;
+  const paperColor = item.itemType === "sku" ? "-" : form.paperColor.value.trim();
+  const structuredDescription = bouquetDetails?.description ?? flowerDetails?.description ?? giftDetails?.description;
+  const description = describeBouquetWithAddOns(structuredDescription ?? form.description.value.trim(), addOns, structuredDescription ? paperColor : "");
   const submitButton = form.querySelector('button[type="submit"]');
   if (item.itemType !== "sku" && editStockPhotoDraft?.blob) {
     submitButton.disabled = true;
@@ -3584,23 +4654,41 @@ async function saveStockEdit(form) {
   Object.assign(item, {
     productCode,
     productionDate: normalizeDateValue(form.productionDate.value),
-    description: form.description.value.trim(),
-    category: form.category.value,
-    subCategory: form.subCategory.value,
-    paperColor: item.itemType === "sku" ? "-" : form.paperColor.value.trim(),
-    productionCost: cashValue,
-    unitCost: cashValue,
+    description,
+    category,
+    subCategory,
+    paperColor,
+    productionCost: unitCost,
+    unitCost,
     cashValue,
     salePrice: Number(form.salePrice.value || 0),
     florist,
     inventoryLocation: form.inventoryLocation.value === "pending" ? "pending" : "shop",
     photo: item.itemType === "sku" ? null : nextPhoto,
   });
+  if (bouquetDetails) {
+    const { denomination, noteCount, shape } = bouquetDetails;
+    item.moneyBouquet = { denomination, noteCount, shape };
+  } else if (!isCashBouquet) {
+    delete item.moneyBouquet;
+  }
+  if (flowerDetails) item.flowerBouquet = flowerDetails.flowerBouquet;
+  else if (!isFlowerBouquet) delete item.flowerBouquet;
+  if (giftDetails) item.giftProduct = giftDetails.giftProduct;
+  else delete item.giftProduct;
+  if (addOns.length) item.bouquetAddOns = addOns;
+  else delete item.bouquetAddOns;
+  rememberBouquetShape(bouquetDetails?.shape ?? flowerDetails?.flowerBouquet.shape);
   if (isCashInventoryItem(item)) {
     item.quantityTotal = 0;
     item.quantityAvailable = 0;
     item.status = "available";
     item.trackQuantity = false;
+  } else if (item.itemType === "sku" && quantityCorrection?.valid) {
+    item.quantityTotal = quantityCorrection.quantityTotal;
+    item.quantityAvailable = quantityCorrection.quantityAvailable;
+    item.status = item.quantityAvailable > 0 ? "available" : "sold";
+    item.trackQuantity = true;
   }
   syncSaleCostsForStock(item.id);
 
@@ -3620,7 +4708,16 @@ async function saveStockEdit(form) {
     eyebrow: "Stock Record",
     title: "Stock ပြင်ပြီးပါပြီ",
     message: `${item.productCode} ရဲ့ အချက်အလက်များကို သိမ်းပြီးပါပြီ။`,
-    details: [item.description || "Description မရှိပါ", "Cloud ကို အလိုအလျောက် Sync လုပ်နေပါသည်"],
+    details: [
+      item.description || "Description မရှိပါ",
+      ...(quantityCorrection?.valid
+        ? [
+            `အဝယ်စုစုပေါင်း: ${quantityCorrection.quantityTotal} ခု`,
+            `ရောင်းပြီး: ${quantityCorrection.soldQuantity} ခု · လက်ကျန်: ${quantityCorrection.quantityAvailable} ခု`,
+          ]
+        : []),
+      "Cloud ကို အလိုအလျောက် Sync လုပ်နေပါသည်",
+    ],
   });
 }
 
@@ -3641,6 +4738,9 @@ function renderSaleItemMode() {
 function stockUnitCost(stockItem) {
   const bouquetCash = Number(stockItem?.cashValue || 0);
   if (bouquetCash > 0) return bouquetCash;
+  if (stockItem?.itemType === "sku") {
+    return Math.max(0, Number(stockItem?.unitCost ?? stockItem?.productionCost ?? 0));
+  }
   const isLegacyMoneyBouquet = stockItem?.itemType !== "sku" && isMoneyBouquetCategory(stockItem?.category);
   return isLegacyMoneyBouquet ? Number(stockItem?.productionCost || stockItem?.unitCost || 0) : 0;
 }
@@ -3727,6 +4827,8 @@ function renderStockLookup() {
   const mode = "all";
   const rawQuery = els.saleProductCode.value.trim();
   const code = normalizeCode(rawQuery || "");
+  if (els.saleMovePendingToShopOption) els.saleMovePendingToShopOption.hidden = true;
+  if (els.saleMovePendingToShop) els.saleMovePendingToShop.checked = false;
   if (!rawQuery) {
     els.stockLookupDetails.innerHTML = `<span>Product code / SKU ရိုက်လို့ရပါတယ်။ Code မရှိရင် Description နဲ့ manual item အဖြစ်ထည့်ပါ။</span>`;
     return;
@@ -3748,7 +4850,7 @@ function renderStockLookup() {
                 <button type="button" class="lookup-result-button" data-select-stock-code="${escapeHtml(item.productCode)}">
                   <strong>${escapeHtml(item.productCode)}</strong>
                   <span>${escapeHtml(item.description || "-")}</span>
-                  <small>${item.itemType === "sku" ? isCashInventoryItem(item) ? `Non-stock • ${money(item.salePrice)}` : `Qty ${escapeHtml(item.quantityAvailable || 0)} • ${money(item.salePrice)}` : escapeHtml(item.status || "available")}</small>
+                  <small>${escapeHtml(inventoryLocationLabel(item.inventoryLocation))} • ${item.itemType === "sku" ? isCashInventoryItem(item) ? `Non-stock • ${money(item.salePrice)}` : `Qty ${escapeHtml(item.quantityAvailable || 0)} • ${money(item.salePrice)}` : escapeHtml(item.status || "available")}</small>
                 </button>
               `
             )
@@ -3760,7 +4862,17 @@ function renderStockLookup() {
   }
 
   if (!isShopInventoryItem(stockItem)) {
-    els.stockLookupDetails.innerHTML = `<span class="danger-text"><strong>${escapeHtml(stockItem.productCode)}</strong> က ဆိုင်ထဲမရောက်သေးသော Inventory မှာရှိနေပါတယ်။ Inventory စာမျက်နှာကနေ ဆိုင်အရောင်း Inventory သို့ အရင်ရွှေ့ပါ။</span>`;
+    els.stockLookupDetails.innerHTML = `<span class="pending-stock-lookup"><strong>${escapeHtml(stockItem.productCode)}</strong> က ဆိုင်ထဲမရောက်သေးသော Inventory မှာရှိနေပါတယ်။ အောက်က option ကိုရွေးပြီး Voucher နဲ့တစ်ခါတည်း Shop Inventory သို့ ရွှေ့နိုင်ပါတယ်။</span>`;
+    if (els.saleMovePendingToShopOption) els.saleMovePendingToShopOption.hidden = false;
+    if (!Number(els.saleItemPrice.value || 0) && stockItem.salePrice) {
+      els.saleItemPrice.value = stockItem.salePrice;
+    }
+    const unitCost = saleStockUnitCost(stockItem);
+    if (!Number(els.saleItemCost.value || 0) && unitCost) {
+      els.saleItemCost.value = unitCost;
+    }
+    if (els.saleRequiresCode) els.saleRequiresCode.checked = true;
+    if (!els.manualDescription.value) els.manualDescription.value = stockItem.description || "";
     return;
   }
 
@@ -3800,6 +4912,8 @@ function clearSaleItemInputs() {
   els.saleItemPrice.value = "0";
   els.saleItemCost.value = "0";
   if (els.saleRequiresCode) els.saleRequiresCode.checked = false;
+  if (els.saleMovePendingToShop) els.saleMovePendingToShop.checked = false;
+  if (els.saleMovePendingToShopOption) els.saleMovePendingToShopOption.hidden = true;
   setButtonIconLabel(els.addSaleItemButton, "plus", "Item ထည့်မယ်");
   if (els.cancelSaleItemEditButton) els.cancelSaleItemEditButton.hidden = true;
   renderSaleItemMode();
@@ -3807,11 +4921,17 @@ function clearSaleItemInputs() {
 
 function upsertSaleItem(item) {
   const index = editingSaleItemId ? saleItems.findIndex((entry) => entry.id === editingSaleItemId) : -1;
-  if (index >= 0) saleItems[index] = item;
+  if (index >= 0) {
+    if (item.requiresCode && !item.productCode && Array.isArray(saleItems[index].productionPhotos)) {
+      item.productionPhotos = saleItems[index].productionPhotos;
+    }
+    saleItems[index] = item;
+  }
   else saleItems.push(item);
 }
 
 function editSaleItem(id) {
+  if (salePhotoUploadInProgress()) return;
   const item = saleItems.find((entry) => entry.id === id);
   if (!item) return;
   editingSaleItemId = id;
@@ -3822,6 +4942,8 @@ function editSaleItem(id) {
   els.saleItemPrice.value = Number(item.unitPrice ?? (Number(item.price || 0) / Math.max(1, Number(item.quantity || 1)))) || 0;
   els.saleItemCost.value = Number(item.unitCost ?? (Number(item.cost || 0) / Math.max(1, Number(item.quantity || 1)))) || 0;
   if (els.saleRequiresCode) els.saleRequiresCode.checked = saleItemRequiresCode(item);
+  if (els.saleMovePendingToShop) els.saleMovePendingToShop.checked = Boolean(item.moveToShopOnSale);
+  if (els.saleMovePendingToShopOption) els.saleMovePendingToShopOption.hidden = !item.moveToShopOnSale;
   setButtonIconLabel(els.addSaleItemButton, "check", "Item ပြင်ပြီးသိမ်းမယ်");
   if (els.cancelSaleItemEditButton) els.cancelSaleItemEditButton.hidden = false;
   renderSaleItemMode();
@@ -3846,6 +4968,18 @@ function applyFulfillmentMethodPreset() {
   }
 }
 
+function syncSaleOrderFields() {
+  const isOrder = els.fulfillmentMethod.value !== "walkin";
+  const showOrderFields = isOrder || els.fulfillmentStatus.value !== defaultFulfillmentStatus ||
+    els.fulfillmentDate.value !== els.saleForm.saleDate.value;
+  els.saleForm.querySelectorAll("[data-cashier-order-field]").forEach((field) => {
+    field.hidden = !showOrderFields;
+  });
+  const { customerName, customerPhone, customerAddress } = els.saleForm.elements;
+  document.querySelector("#saleCustomerDetails").open =
+    isOrder || [customerName, customerPhone, customerAddress].some((field) => field.value.trim());
+}
+
 function addSaleItem() {
   if (!hasPermission("sale")) return;
   const wasEditing = Boolean(editingSaleItemId);
@@ -3865,11 +4999,14 @@ function addSaleItem() {
   // For manually entered cashier items, the explicit checkbox is authoritative.
   // Stock/product-code entries still require a code automatically.
   const requiresCode = Boolean(stockItem || productCode || els.saleRequiresCode?.checked);
+  const moveToShopOnSale = Boolean(stockItem && !isShopInventoryItem(stockItem) && els.saleMovePendingToShop?.checked);
   const itemId = editingSaleItemId || uid("item");
 
   if (stockItem && !isShopInventoryItem(stockItem)) {
-    els.saleStatus.textContent = "ဒီ Product Code က ဆိုင်ထဲမရောက်သေးပါ။ Inventory မှာ ဆိုင်အရောင်းသို့ အရင်ရွှေ့ပါ";
-    return;
+    if (!moveToShopOnSale) {
+      els.saleStatus.textContent = "ဒီ Product Code က ဆိုင်ထဲမရောက်သေးပါ။ ‘ဆိုင်ထဲသို့ရွှေ့မည်’ ကိုရွေးပါ";
+      return;
+    }
   }
 
   if (!price) {
@@ -3900,10 +5037,15 @@ function addSaleItem() {
       pendingBouquetCash,
       costSource: resolvedCostSource,
       requiresCode: true,
+      moveToShopOnSale,
     });
   } else if (stockItem) {
     const alreadyAdded = saleItems.some((item) => item.id !== editingSaleItemId && item.productCode === productCode);
     const soldToCurrentVoucher = editingSaleId && stockItem.saleId === editingSaleId;
+    if (stockItem.status === "reserved") {
+      els.saleStatus.textContent = "ဒီ Product Code ကို Customer အတွက် Reserved လုပ်ထားပါတယ်။ Inventory မှာ Available ပြန်ထားပြီးမှ ရောင်းပါ";
+      return;
+    }
     if ((stockItem.status === "sold" && !soldToCurrentVoucher) || alreadyAdded) {
       els.saleStatus.textContent = "ဒီ Product Code က ရောင်းပြီးသား / voucher ထဲပါပြီးသားဖြစ်သည်";
       return;
@@ -3923,6 +5065,7 @@ function addSaleItem() {
       pendingBouquetCash,
       costSource: resolvedCostSource,
       requiresCode: true,
+      moveToShopOnSale,
     });
   } else {
     if (!description) {
@@ -3985,6 +5128,10 @@ function linkSaleItemToStock(itemId) {
   const usedByOtherItem = saleItems.some(
     (saleItem) => saleItem.id !== itemId && (saleItem.stockId === stockItem.id || saleItem.productCode === productCode)
   );
+  if (!isSku && stockItem.status === "reserved") {
+    els.saleStatus.textContent = "ဒီ Product Code ကို Customer အတွက် Reserved လုပ်ထားပါတယ်။ Inventory မှာ Available ပြန်ထားပြီးမှ ရောင်းပါ";
+    return;
+  }
   if (!isSku && ((stockItem.status === "sold" && !soldToCurrentVoucher) || usedByOtherItem)) {
     els.saleStatus.textContent = "ဒီ Product Code က ရောင်းပြီးသား / voucher ထဲပါပြီးသားဖြစ်သည်";
     return;
@@ -4030,7 +5177,9 @@ function currentSaleDraftData() {
     receivedAmount: "",
     paymentDate: els.paymentDate.value || today,
     paymentLines: pendingSalePayments({ includeCurrent: true }),
-    note: els.saleForm.elements.note.value.trim(),
+    discountAmount: currentSaleDiscountAmount(),
+    discountReason: els.saleDiscountReason.value.trim(),
+    note: currentSaleNote,
     items: saleItems.map((item) => ({ ...item })),
     updatedAt: new Date().toISOString(),
   };
@@ -4049,7 +5198,9 @@ function hasSaleDraftContent() {
       els.fulfillmentStatus.value !== defaultFulfillmentStatus ||
       salePaymentDraft.length ||
       els.receivedAmount.value ||
-      els.saleForm.elements.note.value.trim()
+      currentSaleDiscountAmount() > 0 ||
+      els.saleDiscountReason.value.trim() ||
+      currentSaleNote
   );
 }
 
@@ -4058,6 +5209,7 @@ function clearSaleForm() {
   activeSaleDraftId = "";
   saleItems = [];
   salePaymentDraft = [];
+  currentSaleNote = "";
   els.saleForm.reset();
   els.saleForm.saleDate.value = today;
   els.fulfillmentDate.value = today;
@@ -4065,6 +5217,10 @@ function clearSaleForm() {
   els.fulfillmentStatus.value = defaultFulfillmentStatus;
   els.paymentDate.value = today;
   els.receivedAmount.value = "";
+  els.saleDiscountAmount.value = "0";
+  els.saleDiscountReason.value = "";
+  els.saleDiscountDetails.open = false;
+  syncSaleOrderFields();
   clearSaleItemInputs();
   renderDropdowns();
   renderSaleItems();
@@ -4076,6 +5232,7 @@ function clearSaleForm() {
 
 function holdSaleDraft({ silent = false } = {}) {
   if (!hasPermission("sale")) return false;
+  if (salePhotoUploadInProgress()) return false;
   if (!hasSaleDraftContent()) {
     if (!silent) els.saleStatus.textContent = "Hold လုပ်ရန် voucher data မရှိသေးပါ";
     return false;
@@ -4093,6 +5250,7 @@ function holdSaleDraft({ silent = false } = {}) {
 }
 
 function startNewVoucher() {
+  if (salePhotoUploadInProgress()) return;
   if (hasSaleDraftContent()) holdSaleDraft({ silent: true });
   clearSaleForm();
   els.saleStatus.textContent = "New voucher စတင်ပါ";
@@ -4100,12 +5258,16 @@ function startNewVoucher() {
 
 function deleteActiveDraft() {
   if (!activeSaleDraftId) {
+    if (!editingSaleId) removeProductionOrdersForVoucher(currentSaleDraftData());
     clearSaleForm();
+    saveState();
+    renderAll();
     els.saleStatus.textContent = "လက်ရှိ voucher draft ရှင်းပြီး";
     return;
   }
 
   const draft = state.saleDrafts.find((item) => item.id === activeSaleDraftId);
+  if (draft) removeProductionOrdersForVoucher(draft);
   state.saleDrafts = state.saleDrafts.filter((item) => item.id !== activeSaleDraftId);
   clearSaleForm();
   saveState();
@@ -4114,6 +5276,7 @@ function deleteActiveDraft() {
 }
 
 function openSaleDraft(id) {
+  if (salePhotoUploadInProgress()) return;
   if (hasSaleDraftContent() && activeSaleDraftId !== id) holdSaleDraft({ silent: true });
   const draft = state.saleDrafts.find((item) => item.id === id);
   if (!draft) return;
@@ -4124,7 +5287,7 @@ function openSaleDraft(id) {
   salePaymentDraft = (draft.paymentLines || []).map((payment) => ({ ...payment }));
   els.saleForm.saleDate.value = draft.saleDate || today;
   els.saleForm.voucherNumber.value = draft.voucherNumber || "";
-  els.saleForm.salePerson.value = draft.salePerson || "";
+  renderSalePerson(draft.salePerson || "");
   els.saleForm.elements.customerName.value = draft.customerName || "";
   els.saleForm.elements.customerPhone.value = draft.customerPhone || "";
   els.saleForm.elements.customerAddress.value = draft.customerAddress || "";
@@ -4134,7 +5297,11 @@ function openSaleDraft(id) {
   els.salePaymentType.value = draft.paymentType || "Cash";
   els.receivedAmount.value = draft.receivedAmount || "";
   els.paymentDate.value = draft.paymentDate || today;
-  els.saleForm.elements.note.value = draft.note || "";
+  els.saleDiscountAmount.value = Number(draft.discountAmount || 0) || "0";
+  els.saleDiscountReason.value = draft.discountReason || "";
+  els.saleDiscountDetails.open = currentSaleDiscountAmount() > 0 || Boolean(draft.discountReason);
+  currentSaleNote = String(draft.note || "").trim();
+  syncSaleOrderFields();
   els.saleStatus.textContent = `${draft.voucherNumber || "Draft"} ပြန်ဖွင့်ထားသည်`;
   renderSaleItems();
   renderSalePaymentLines();
@@ -4144,6 +5311,7 @@ function openSaleDraft(id) {
 
 function deleteSaleDraft(id) {
   const draft = state.saleDrafts.find((item) => item.id === id);
+  if (draft) removeProductionOrdersForVoucher(draft);
   state.saleDrafts = state.saleDrafts.filter((item) => item.id !== id);
   if (activeSaleDraftId === id) clearSaleForm();
   saveState();
@@ -4155,7 +5323,8 @@ function renderSaleDrafts() {
   els.draftList.innerHTML = state.saleDrafts.length
     ? state.saleDrafts
         .map((draft) => {
-          const total = (draft.items || []).reduce((sum, item) => sum + Number(item.price || 0), 0);
+          const subtotal = (draft.items || []).reduce((sum, item) => sum + Number(item.price || 0), 0);
+          const total = Math.max(0, subtotal - Math.max(0, Number(draft.discountAmount || 0)));
           return `
             <div class="draft-card ${draft.id === activeSaleDraftId ? "is-active" : ""}">
               <button type="button" data-open-draft="${draft.id}">
@@ -4170,21 +5339,43 @@ function renderSaleDrafts() {
     : `<div class="empty compact-empty">Hold ထားတဲ့ voucher မရှိသေးပါ</div>`;
 }
 
+function currentSaleSubtotal() {
+  return saleItems.reduce((sum, item) => sum + Number(item.price || 0), 0);
+}
+
+function currentSaleDiscountAmount() {
+  return Math.max(0, Number(els.saleDiscountAmount?.value || 0));
+}
+
+function currentSaleTotal() {
+  return Math.max(0, currentSaleSubtotal() - currentSaleDiscountAmount());
+}
+
 function renderSaleItems() {
-  const total = saleItems.reduce((sum, item) => sum + Number(item.price || 0), 0);
+  const subtotal = currentSaleSubtotal();
+  const discount = currentSaleDiscountAmount();
+  const total = Math.max(0, subtotal - discount);
   const totalCost = saleItems.reduce((sum, item) => sum + Number(item.cost || 0), 0);
   const existingSale = editingSaleId ? state.sales.find((sale) => sale.id === editingSaleId) : null;
   const alreadyPaid = existingSale ? salePaid(existingSale) : 0;
   const received = pendingSalePaymentTotal({ includeCurrent: true });
   const balanceAfter = Math.max(0, total - alreadyPaid - received);
   els.saleTotalPreview.textContent = money(total);
-  els.saleTableTotal.textContent = money(total);
+  els.saleTableTotal.textContent = money(subtotal);
   els.saleCostTotal.textContent = money(totalCost);
-  els.saleBalancePreview.textContent = money(balanceAfter);
+  els.cashierSubtotal.textContent = money(subtotal);
+  els.cashierSubtotal.parentElement.hidden = !discount;
+  els.cashierDiscount.textContent = discount ? `− ${money(discount)}` : money(0);
+  els.cashierDiscount.parentElement.hidden = !discount;
   els.cashierTotalDue.textContent = money(total);
   els.cashierAlreadyPaid.textContent = money(alreadyPaid);
+  els.cashierAlreadyPaid.parentElement.hidden = !alreadyPaid;
   els.cashierThisPayment.textContent = money(received);
+  els.cashierThisPayment.parentElement.hidden = !received;
   els.cashierBalanceAfter.textContent = money(balanceAfter);
+  els.saleDiscountAmount.max = String(subtotal);
+  const invalidDiscount = discount > subtotal;
+  els.saleDiscountAmount.setCustomValidity(invalidDiscount ? "Discount က Subtotal ထက် မများရပါ" : "");
 
   els.saleItemList.innerHTML = saleItems.length
     ? saleItems
@@ -4192,8 +5383,12 @@ function renderSaleItems() {
           (item, index) => {
             const codeValue = item.productCode || "";
             const needsCode = saleItemRequiresCode(item);
+            const productionOrder = productionOrderForSaleItem(item);
+            const canAttachPhotos = needsCode && !codeValue && productionOrder?.status !== "done";
+            const photoCount = (item.productionPhotos ?? productionOrder?.photos ?? []).length;
+            const loadingPhotos = loadingSaleProductionPhotos.has(item);
             const codeLabel = item.productCode
-              ? `<strong>${escapeHtml(item.productCode)}</strong>`
+              ? `<strong>${escapeHtml(item.productCode)}</strong>${item.moveToShopOnSale ? `<span class="pending-stock-move-badge">ဆိုင်သို့ရွှေ့မည်</span>` : ""}`
               : needsCode
                 ? `<span class="pending-code">Code Pending</span>`
                 : `<span class="no-code-needed">Code မလို</span>`;
@@ -4203,6 +5398,12 @@ function renderSaleItems() {
               <td>
                 <div class="code-link-cell">
                   ${codeLabel}
+                  ${canAttachPhotos ? `<div class="row-actions sale-production-photos">
+                    <button type="button" class="button ghost tiny-button" data-sale-production-photos="${escapeHtml(item.id)}" ${loadingPhotos ? "disabled" : ""}>
+                      ${loadingPhotos ? "ပုံချုံ့နေသည်…" : photoCount ? `ပုံ ${photoCount} ပုံ · ပြောင်းမယ်` : "+ ပုံတွဲမယ်"}
+                    </button>
+                    ${photoCount && !loadingPhotos ? `<button type="button" class="text-button" data-clear-sale-production-photos="${escapeHtml(item.id)}">ပုံဖယ်မယ်</button>` : ""}
+                  </div>` : ""}
                   ${
                     needsCode
                       ? `<div class="code-link-row">
@@ -4210,6 +5411,13 @@ function renderSaleItems() {
                           <button class="button secondary tiny-button" type="button" data-link-sale-item="${item.id}">Link</button>
                         </div>`
                       : ""
+                  }
+                  ${
+                    productionOrder
+                      ? productionOrderBadge(productionOrder)
+                      : needsCode && !codeValue
+                        ? `<small class="muted">Voucher သိမ်းရင် Production တင်မယ်</small>`
+                        : ""
                   }
                 </div>
               </td>
@@ -4232,6 +5440,35 @@ function renderSaleItems() {
   renderSalePaymentLines();
 }
 
+function balanceBeforeCurrentPayment() {
+  const existingSale = editingSaleId ? state.sales.find((sale) => sale.id === editingSaleId) : null;
+  const alreadyPaid = existingSale ? salePaid(existingSale) : 0;
+  return Math.max(0, currentSaleTotal() - alreadyPaid - pendingSalePaymentTotal());
+}
+
+function setSaleCashExactFeedback(message = "") {
+  const feedback = document.querySelector("#saleCashExactFeedback");
+  feedback.textContent = message;
+  feedback.hidden = !message;
+}
+
+function fillExactCashPayment() {
+  if (!hasPermission("sale")) return;
+  const amount = balanceBeforeCurrentPayment();
+  if (amount <= 0) {
+    setSaleCashExactFeedback("ဖြည့်ရန် ကျန်ငွေမရှိပါ");
+    return;
+  }
+  if (els.salePaymentType.value !== "Cash" && els.receivedAmount.value) {
+    setSaleCashExactFeedback("လက်ရှိငွေကို Payment Line အရင်ထည့်ပါ");
+    return;
+  }
+  els.salePaymentType.value = "Cash";
+  els.receivedAmount.value = String(amount);
+  renderSaleItems();
+  setSaleCashExactFeedback(`${money(amount)} ဖြည့်ပြီး`);
+}
+
 function addSalePaymentLine() {
   if (!hasPermission("sale")) return;
   const payment = currentPaymentInput();
@@ -4242,10 +5479,7 @@ function addSalePaymentLine() {
     return;
   }
 
-  const total = saleItems.reduce((sum, item) => sum + Number(item.price || 0), 0);
-  const existingSale = editingSaleId ? state.sales.find((sale) => sale.id === editingSaleId) : null;
-  const alreadyPaid = existingSale ? salePaid(existingSale) : 0;
-  const balanceBeforeLine = Math.max(0, total - alreadyPaid - pendingSalePaymentTotal());
+  const balanceBeforeLine = balanceBeforeCurrentPayment();
   if (payment.amount > balanceBeforeLine) {
     els.saleStatus.textContent = `ဒီ payment line က ကျန်ငွေ ${money(balanceBeforeLine)} ထက်များနေပါတယ်`;
     els.receivedAmount.focus();
@@ -4263,8 +5497,9 @@ function removeSalePaymentLine(id) {
   renderSaleItems();
 }
 
-function saveSale() {
+async function saveSale() {
   if (!hasPermission("sale")) return;
+  if (salePhotoUploadInProgress()) return;
   if (!saleItems.length) {
     setSaleStep("items");
     els.saleStatus.textContent = "Voucher ထဲ item အနည်းဆုံးတစ်ခုထည့်ပါ";
@@ -4276,8 +5511,44 @@ function saveSale() {
 
   const form = els.saleForm;
   if (!validateSaleRequiredFields()) return;
+  const invalidProductionQuantity = pendingCodeItemsForSale({ items: saleItems }).find((item) => {
+    const quantity = Number(item.quantity ?? 1);
+    return !Number.isSafeInteger(quantity) || quantity < 1;
+  });
+  if (invalidProductionQuantity) {
+    setSaleStep("items");
+    showSaleNotice("warning", "ပန်းစည်းအရေအတွက် ပြန်စစ်ပါ", "Code လိုတဲ့ပန်းစည်းရဲ့ အရေအတွက်ကို ၁ နဲ့အထက် ကိန်းပြည့်ထည့်ပါ", [
+      invalidProductionQuantity.description,
+    ]);
+    return;
+  }
 
-  const totalPrice = saleItems.reduce((sum, item) => sum + Number(item.price || 0), 0);
+  const reservedStockItem = saleItems
+    .map((item) => state.stock.find((stockItem) => stockItem.id === item.stockId))
+    .find((stockItem) => stockItem?.itemType !== "sku" && stockItem?.status === "reserved");
+  if (reservedStockItem) {
+    setSaleStep("items");
+    els.saleStatus.textContent = `${reservedStockItem.productCode} ကို Customer အတွက် Reserved လုပ်ထားပါတယ်။ Inventory မှာ Available ပြန်ထားပြီးမှ ရောင်းပါ`;
+    showSaleNotice("warning", "Reserved ပန်းစည်းဖြစ်နေပါတယ်", `${reservedStockItem.productCode} ကို အရင် Available ပြန်ထားပါ`, [
+      "Inventory ထဲမှာ Available ပြန်ထား button ကိုနှိပ်ပါ",
+      "ပြီးမှ Voucher ကိုပြန်သိမ်းပါ",
+    ]);
+    return;
+  }
+
+  const subtotal = currentSaleSubtotal();
+  const discountAmount = currentSaleDiscountAmount();
+  if (discountAmount > subtotal) {
+    setSaleStep("payment");
+    els.saleDiscountDetails.open = true;
+    els.saleDiscountAmount.focus();
+    els.saleStatus.textContent = `Discount က Subtotal ${money(subtotal)} ထက် မများရပါ`;
+    showSaleNotice("warning", "Discount မမှန်ပါ", `လျှော့ငွေက Subtotal ${money(subtotal)} ထက် မများရပါ`, [
+      `အခုထည့်ထားသော Discount: ${money(discountAmount)}`,
+    ]);
+    return;
+  }
+  const totalPrice = Math.max(0, subtotal - discountAmount);
   const productionCost = saleItems.reduce((sum, item) => sum + saleItemCost(item), 0);
   const existingSale = editingSaleId ? state.sales.find((sale) => sale.id === editingSaleId) : null;
   const voucherUsageDate = normalizeDateValue(form.fulfillmentDate.value || form.saleDate.value);
@@ -4321,6 +5592,7 @@ function saveSale() {
   const sale = existingSale || {
     id: uid("sale"),
     payments: [],
+    createdByStaffId: currentStaff()?.id || "",
     createdAt: new Date().toISOString(),
   };
   const beforeSale = cloneSaleForCompare(existingSale);
@@ -4338,10 +5610,14 @@ function saveSale() {
     fulfillmentMethod: form.fulfillmentMethod.value || defaultFulfillmentMethod,
     fulfillmentStatus: form.fulfillmentStatus.value || defaultFulfillmentStatus,
     paymentType: pendingSalePayments({ includeCurrent: true }).at(-1)?.paymentType || els.salePaymentType.value,
+    subtotal,
+    discountAmount,
+    discountReason: els.saleDiscountReason.value.trim(),
     totalPrice,
     productionCost,
-    note: form.elements.note.value.trim(),
+    note: currentSaleNote,
     items: saleItems.map((item) => ({ ...item })),
+    updatedAt: new Date().toISOString(),
   });
 
   sale.payments = sale.payments || [];
@@ -4368,6 +5644,7 @@ function saveSale() {
   applySaleStock(sale);
 
   if (!existingSale) state.sales.unshift(sale);
+  const productionOrders = addVoucherProductionOrders(sale);
   if (activeSaleDraftId) {
     state.saleDrafts = state.saleDrafts.filter((draft) => draft.id !== activeSaleDraftId);
   }
@@ -4376,24 +5653,53 @@ function saveSale() {
   editingSaleId = "";
   activeSaleDraftId = "";
   saveState();
+  els.saveSaleButton.disabled = true;
+  setButtonIconLabel(els.saveSaleButton, "loader-circle", "Cloud သို့ သိမ်းနေသည်…");
+  els.saleStatus.textContent = `${sale.voucherNumber} ကို Cloud သို့ သိမ်းနေသည်…`;
+  const cloudSaved = await flushSharedStateSave();
+  els.saveSaleButton.disabled = false;
+  setButtonIconLabel(els.saveSaleButton, "check", "Voucher သိမ်းမယ်");
   form.reset();
   form.saleDate.value = today;
   els.fulfillmentDate.value = today;
   els.fulfillmentMethod.value = defaultFulfillmentMethod;
   els.fulfillmentStatus.value = defaultFulfillmentStatus;
   els.paymentDate.value = today;
+  els.saleDiscountAmount.value = "0";
+  els.saleDiscountReason.value = "";
+  els.saleDiscountDetails.open = false;
+  currentSaleNote = "";
   els.receivedAmount.value = "";
+  syncSaleOrderFields();
   clearSaleItemInputs();
   setSaleStep("info");
   renderDropdowns();
-  els.saleStatus.textContent = `${sale.voucherNumber} ${existingSale ? "ပြင်ပြီး" : "သိမ်းပြီး"}`;
+  els.saleStatus.textContent = cloudSaved
+    ? `${sale.voucherNumber} ${existingSale ? "ပြင်ပြီး — Cloud Sync ✓" : "Cloud ထဲသိမ်းပြီး ✓"}`
+    : `${sale.voucherNumber} Device မှာ ယာယီထားပြီး — Cloud မရသေးပါ`;
+  if (cloudSaved && productionOrders.length) {
+    els.saleStatus.textContent += ` · Production ${productionOrders.length} ခု တင်ပြီး`;
+  }
   renderAll();
   clearVoucherSearchPanel();
+  const noticeDetails = cloudSaved
+    ? describeSaleChanges(beforeSale, sale, addedPayments)
+    : ["ဒီစာမျက်နှာကို မပိတ်ခင် Cloud Sync ✓ ဖြစ်လာသည်ကို စစ်ပါ", "Voucher ကို ထပ်မံမထည့်ပါနှင့်"];
+  if (productionOrders.length) {
+    const summary = cloudSaved
+      ? `Production Order ${productionOrders.length} ခု တင်ပြီးပါပြီ`
+      : `Production Order ${productionOrders.length} ခု Sync စောင့်နေပါတယ်`;
+    noticeDetails.unshift(summary, ...productionOrders.map((order) => `${order.jobNumber} · ${order.requirement}`));
+  }
   showSaleNotice(
-    "success",
-    existingSale ? "Voucher ပြင်ပြီးပါပြီ" : "Voucher သိမ်းပြီးပါပြီ",
-    existingSale ? `${sale.voucherNumber} မှာ ပြောင်းလဲချက်များ သိမ်းပြီးပါပြီ` : `${sale.voucherNumber} voucher အသစ် သိမ်းပြီးပါပြီ`,
-    describeSaleChanges(beforeSale, sale, addedPayments)
+    cloudSaved ? "success" : "warning",
+    cloudSaved
+      ? existingSale ? "Voucher ပြင်ပြီးပါပြီ" : "Voucher Cloud ထဲသိမ်းပြီးပါပြီ"
+      : "Cloud Save မပြီးသေးပါ",
+    cloudSaved
+      ? existingSale ? `${sale.voucherNumber} မှာ ပြောင်းလဲချက်များ Cloud ထဲသိမ်းပြီးပါပြီ` : `${sale.voucherNumber} voucher အသစ် Cloud ထဲသိမ်းပြီးပါပြီ`
+      : `${sale.voucherNumber} ကို ဒီ Device မှာ ယာယီထားပါတယ်။ Internet/Cloud ပြန်ရလျှင် အလိုအလျောက် ထပ်သိမ်းပါမယ်။`,
+    noticeDetails
   );
 }
 
@@ -4420,7 +5726,7 @@ function loadSaleForEdit(sale) {
   showView("sale");
   els.saleForm.saleDate.value = sale.saleDate || today;
   els.saleForm.voucherNumber.value = sale.voucherNumber || "";
-  els.saleForm.salePerson.value = sale.salePerson || "";
+  renderSalePerson(sale.salePerson || "");
   els.saleForm.elements.customerName.value = sale.customerName || "";
   els.saleForm.elements.customerPhone.value = sale.customerPhone || "";
   els.saleForm.elements.customerAddress.value = sale.customerAddress || "";
@@ -4430,19 +5736,81 @@ function loadSaleForEdit(sale) {
   els.salePaymentType.value = sale.payments?.at(-1)?.paymentType || sale.paymentType || "Cash";
   els.paymentDate.value = today;
   els.receivedAmount.value = "";
-  els.saleForm.elements.note.value = sale.note || "";
+  els.saleDiscountAmount.value = Number(sale.discountAmount || 0) || "0";
+  els.saleDiscountReason.value = sale.discountReason || "";
+  els.saleDiscountDetails.open = currentSaleDiscountAmount() > 0 || Boolean(sale.discountReason);
+  currentSaleNote = String(sale.note || "").trim();
+  syncSaleOrderFields();
   els.saleStatus.textContent = `${sale.voucherNumber} ပြန်ပြင်နေသည်`;
   renderSaleItems();
   renderVoucherPaymentDetails();
   setSaleStep(saleItems.length ? "items" : "info");
 }
 
+function voucherBelongsToStaff(sale, staff) {
+  if (sale.createdByStaffId) return sale.createdByStaffId === staff.id;
+  const seller = String(sale.salePerson || "").trim().toLowerCase();
+  return Boolean(seller) && seller === staff.name.trim().toLowerCase();
+}
+
+function renderPersonalVoucherCards(rows) {
+  els.personalVoucherList.innerHTML = rows.length ? rows.map((sale) => {
+    const balance = saleBalance(sale);
+    return `<li class="personal-voucher-card">
+      <div>
+        ${voucherPopupButton(sale)}
+        <span class="personal-voucher-meta">${escapeHtml(sale.saleDate)}${sale.customerName ? ` · ${escapeHtml(sale.customerName)}` : ""}</span>
+      </div>
+      <div class="personal-voucher-amount">
+        <strong>${money(sale.totalPrice)}</strong>
+        <span>${balance > 0 ? `ကျန် ${money(balance)}` : "ပေးချေပြီး"}</span>
+      </div>
+    </li>`;
+  }).join("") : `<li class="empty">ကိုယ့် Voucher မတွေ့ပါ</li>`;
+}
+
 function renderVoucherHistory() {
+  const staff = currentStaff();
+  const personal = isPersonalSaleAccount(staff);
+  const scope = personal ? staff.id : "all";
+  if (els.voucherHistoryDate.dataset.scope !== scope) {
+    els.voucherHistoryDate.dataset.scope = scope;
+    els.voucherHistoryDate.value = personal ? "" : today;
+    els.voucherHistorySearch.value = "";
+    els.voucherHistoryPaymentType.value = "all";
+    els.voucherHistorySort.value = "date-desc";
+  }
+  els.voucherHistoryTitle.textContent = personal ? "ကိုယ့် Voucher များ" : "ရှိပြီးသား Voucher";
+  els.voucherHistorySearch.placeholder = personal ? "Voucher နံပါတ် / Customer ရှာရန်" : "Search voucher, description, staff";
+  els.personalVoucherList.hidden = !personal;
+  els.voucherHistoryWorkspace.hidden = personal;
+  els.voucherHistoryPaymentType.hidden = personal;
+  els.voucherHistorySort.hidden = personal;
+  const waitingForInitialCloud = typeof location !== "undefined" &&
+    location.protocol.startsWith("http") && !sharedSyncInitialSettled;
+  if (waitingForInitialCloud) {
+    if (personal) {
+      els.personalVoucherList.innerHTML = `<li class="empty" role="status">Voucher စာရင်းယူနေသည်…</li>`;
+      return;
+    }
+    els.voucherHistoryTable.innerHTML = `
+      <tr>
+        <td colspan="5">
+          <div class="empty voucher-history-loading" role="status">
+            ${lucideMarkup("loader-circle", "loading-spinner")}
+            <strong>Cloud မှ Voucher စာရင်းရယူနေသည်…</strong>
+            <span>ခဏစောင့်ပါ</span>
+          </div>
+        </td>
+      </tr>`;
+    return;
+  }
   const keyword = els.voucherHistorySearch.value.trim().toLowerCase();
   const selectedDate = els.voucherHistoryDate.value;
   const paymentTypeFilter = els.voucherHistoryPaymentType.value;
   const sortOrder = els.voucherHistorySort.value;
   const rows = [...state.sales]
+    .filter((sale) => !personal || voucherBelongsToStaff(sale, staff))
     .filter(
       (sale) =>
         !selectedDate ||
@@ -4467,6 +5835,11 @@ function renderVoucherHistory() {
       return byDateDesc(a, b, "saleDate");
     });
 
+  if (personal) {
+    renderPersonalVoucherCards(rows);
+    return;
+  }
+
   els.voucherHistoryTable.innerHTML = rows.length
     ? rows
         .map((sale) => {
@@ -4490,6 +5863,7 @@ function renderVoucherHistory() {
               <td>${descriptions || "-"}</td>
               <td class="voucher-money-cell">
                 <div class="voucher-money-summary">
+                  ${Number(sale.discountAmount || 0) > 0 ? `<div><span>Subtotal</span><strong>${money(sale.subtotal)}</strong></div><div class="discount"><span>Discount</span><strong>− ${money(sale.discountAmount)}</strong></div>` : ""}
                   <div><span>Total</span><strong>${money(sale.totalPrice)}</strong></div>
                   <div class="paid"><span>Paid</span><strong>${money(paidTotal)}</strong></div>
                   <div class="${balance > 0 ? "balance-due" : "balance-clear"}"><span>Balance</span><strong>${money(balance)}</strong></div>
@@ -4510,7 +5884,7 @@ function renderVoucherHistory() {
           `;
         })
         .join("")
-    : `<tr><td colspan="5"><div class="empty">ဒီရက်အတွက် Voucher မရှိသေးပါ</div></td></tr>`;
+    : `<tr><td colspan="5"><div class="empty">${selectedDate ? "ဒီရက်အတွက် Voucher မရှိသေးပါ" : "Voucher မရှိသေးပါ"}</div></td></tr>`;
 }
 
 function voucherMatchesPaymentType(sale, paymentType, selectedDate = "") {
@@ -4646,6 +6020,7 @@ function renderReceivablePaymentModal(sale) {
       <span>${escapeHtml(sale.salePerson || "-")} · Due ${escapeHtml(fulfillmentDueDate(sale) || "-")} · ${escapeHtml(fulfillmentMethodLabel(sale.fulfillmentMethod))}</span>
     </div>
     <div class="voucher-money-summary lookup-money-summary">
+      ${Number(sale.discountAmount || 0) > 0 ? `<div><span>Subtotal</span><strong>${money(sale.subtotal)}</strong></div><div class="discount"><span>Discount</span><strong>− ${money(sale.discountAmount)}</strong></div>` : ""}
       <div><span>Total</span><strong>${money(sale.totalPrice)}</strong></div>
       <div class="paid"><span>Paid</span><strong>${money(salePaid(sale))}</strong></div>
       <div class="balance-due"><span>Balance</span><strong>${money(balance)}</strong></div>
@@ -4782,8 +6157,12 @@ function renderFulfillmentTable() {
     : `<tr><td colspan="5"><div class="empty">ဒီ filter အတွက် record မရှိသေးပါ</div></td></tr>`;
 }
 
-function girlfriendDayOrderRowHtml(sale) {
-  const pendingCodeCount = pendingCodeItemsForSale(sale).length;
+function thadingyutOrderRowHtml(sale) {
+  const productionOrders = thadingyutProductionOrders(sale);
+  const completed = isThadingyutOrderComplete(sale);
+  const productionStatus = productionOrders.length
+    ? [...new Set(productionOrders.map((order) => productionOrderStatusLabel(order.status)))].join(" / ")
+    : "Production Order မတင်ရသေး";
   const itemSummary = (sale.items || [])
     .map((item) => `${escapeHtml(saleItemCodeText(item))} - ${escapeHtml(item.description)} × ${escapeHtml(item.quantity || 1)}`)
     .join("<br>");
@@ -4797,25 +6176,20 @@ function girlfriendDayOrderRowHtml(sale) {
         ${itemSummary || "-"}
         ${sale.note ? `<br><span class="muted">Note: ${escapeHtml(sale.note)}</span>` : ""}
       </td>
-      <td>${escapeHtml(fulfillmentMethodLabel(sale.fulfillmentMethod))}</td>
+      <td><span class="fulfillment-badge ${completed ? "delivered" : ""}">${escapeHtml(productionStatus)}</span></td>
       <td>
         <div class="row-actions">
-          ${
-            pendingCodeCount
-              ? `<button class="button primary" type="button" data-open-girlfriend-code-check="${sale.id}">Code Check (${pendingCodeCount})</button>`
-              : `<span class="fulfillment-badge delivered">Code ပြည့်စုံ</span>`
-          }
           <button class="button secondary" type="button" data-edit-voucher="${sale.id}">Edit</button>
         </div>
       </td>
     </tr>`;
 }
 
-function renderGirlfriendDayOrders() {
-  if (!els.girlfriendDayPendingTable || !els.girlfriendDayCompletedTable) return;
-  const keyword = (els.girlfriendDaySearch?.value || "").trim().toLowerCase();
+function renderThadingyutOrders() {
+  if (!els.thadingyutPendingTable || !els.thadingyutCompletedTable) return;
+  const keyword = (els.thadingyutSearch?.value || "").trim().toLowerCase();
   const orders = state.sales
-    .filter((sale) => fulfillmentDueDate(sale) === NATIONAL_GIRLFRIEND_DAY_DATE)
+    .filter((sale) => fulfillmentDueDate(sale) === THADINGYUT_ORDER_DATE)
     .filter((sale) => {
       const descriptions = (sale.items || []).map((item) => item.description).join(" ");
       const text = `${sale.voucherNumber || ""} ${sale.salePerson || ""} ${descriptions} ${sale.note || ""}`.toLowerCase();
@@ -4824,26 +6198,27 @@ function renderGirlfriendDayOrders() {
     .sort((a, b) =>
       String(a.voucherNumber || "").localeCompare(String(b.voucherNumber || ""), undefined, { numeric: true })
     );
-  const pending = orders.filter((sale) => pendingCodeItemsForSale(sale).length > 0);
-  const completed = orders.filter((sale) => pendingCodeItemsForSale(sale).length === 0);
+  const pending = orders.filter((sale) => !isThadingyutOrderComplete(sale));
+  const completed = orders.filter(isThadingyutOrderComplete);
 
-  els.girlfriendDayTotalCount.textContent = orders.length;
-  els.girlfriendDayPendingCount.textContent = pending.length;
-  els.girlfriendDayCompletedCount.textContent = completed.length;
-  els.girlfriendDayPendingPill.textContent = `${pending.length} Order`;
-  els.girlfriendDayCompletedPill.textContent = `${completed.length} Order`;
-  els.girlfriendDayPendingTable.innerHTML = pending.length
-    ? pending.map(girlfriendDayOrderRowHtml).join("")
-    : `<tr><td colspan="4"><div class="empty">Code Pending ရှိသော Aug 1 order မရှိပါ</div></td></tr>`;
-  els.girlfriendDayCompletedTable.innerHTML = completed.length
-    ? completed.map(girlfriendDayOrderRowHtml).join("")
-    : `<tr><td colspan="4"><div class="empty">Code ပြည့်စုံသော Aug 1 order မရှိသေးပါ</div></td></tr>`;
+  els.thadingyutTotalCount.textContent = orders.length;
+  els.thadingyutPendingCount.textContent = pending.length;
+  els.thadingyutCompletedCount.textContent = completed.length;
+  els.thadingyutPendingPill.textContent = `${pending.length} Order`;
+  els.thadingyutCompletedPill.textContent = `${completed.length} Order`;
+  els.thadingyutPendingTable.innerHTML = pending.length
+    ? pending.map(thadingyutOrderRowHtml).join("")
+    : `<tr><td colspan="4"><div class="empty">မပြီးသေးသော Oct 26 order မရှိပါ</div></td></tr>`;
+  els.thadingyutCompletedTable.innerHTML = completed.length
+    ? completed.map(thadingyutOrderRowHtml).join("")
+    : `<tr><td colspan="4"><div class="empty">ပြီးစီးသော Oct 26 order မရှိသေးပါ</div></td></tr>`;
 }
 
 function updateFulfillmentStatus(id, status) {
   const sale = state.sales.find((item) => item.id === id);
   if (!sale) return;
   sale.fulfillmentStatus = status;
+  sale.updatedAt = new Date().toISOString();
   saveState();
   renderAll();
 }
@@ -4923,6 +6298,10 @@ function linkSavedSaleItemToStock(saleId, itemId, productCode) {
     );
   const usedInSameSale =
     !isSku && (sale.items || []).some((otherItem) => otherItem.id !== item.id && (otherItem.stockId === stockItem.id || otherItem.productCode === code));
+  if (!isSku && stockItem.status === "reserved") {
+    alert("ဒီ Product Code ကို Customer အတွက် Reserved လုပ်ထားပါတယ်။ Inventory မှာ Available ပြန်ထားပြီးမှ ရောင်းပါ");
+    return;
+  }
   if (soldToOtherVoucher || usedByOtherSaleItem || usedInSameSale) {
     alert("ဒီ Product Code က ရောင်းပြီးသား / အခြား voucher ထဲပါပြီးသားဖြစ်သည်");
     return;
@@ -5100,6 +6479,7 @@ function addVoucherPayment() {
   }
   details.push(`Paid: ${money(salePaid(sale))}`);
   details.push(`Balance: ${money(saleBalance(sale))}`);
+  sale.updatedAt = new Date().toISOString();
   saveState();
   els.saleStatus.textContent = `${sale.voucherNumber} payment ထပ်သွင်းပြီး`;
   renderAll();
@@ -5150,6 +6530,7 @@ function saveVoucherPayment(paymentId, saleId = "", container = els.voucherPayme
   if (!details.length) details.push("ငွေလက်ခံစာကြောင်းကို ပြောင်းလဲချက်မရှိဘဲ ပြန်သိမ်းထားပါတယ်");
   details.push(`Paid: ${money(salePaid(sale))}`);
   details.push(`Balance: ${money(saleBalance(sale))}`);
+  sale.updatedAt = new Date().toISOString();
   saveState();
   els.saleStatus.textContent = `${sale.voucherNumber} payment ပြင်ပြီး`;
   renderAll();
@@ -5164,6 +6545,7 @@ function deleteVoucherPayment(paymentId, saleId = "") {
   if (!sale) return;
   const deletedPayment = (sale.payments || []).find((payment) => payment.id === paymentId);
   sale.payments = (sale.payments || []).filter((payment) => payment.id !== paymentId);
+  sale.updatedAt = new Date().toISOString();
   saveState();
   els.saleStatus.textContent = `${sale.voucherNumber} payment ဖျက်ပြီး`;
   renderAll();
@@ -5176,6 +6558,18 @@ function deleteVoucherPayment(paymentId, saleId = "") {
   ]);
 }
 
+function removeProductionOrdersForVoucher(sale) {
+  const voucher = String(sale.voucherNumber || "").trim().toLowerCase();
+  const removed = state.productionOrders.filter((order) =>
+    order.sourceSaleId ? order.sourceSaleId === sale.id :
+      Boolean(voucher) && String(order.voucherNumber || "").trim().toLowerCase() === voucher
+  );
+  const ids = new Set(removed.map((order) => order.id));
+  state.productionOrders = state.productionOrders.filter((order) => !ids.has(order.id));
+  if (ids.has(linkingProductionOrderId)) cancelProductionCodeEntry();
+  return removed;
+}
+
 function deleteVoucher(id) {
   if (!hasPermission("sale")) return;
   const sale = state.sales.find((item) => item.id === id);
@@ -5183,6 +6577,14 @@ function deleteVoucher(id) {
   const ok = confirm(`${sale.voucherNumber} voucher ကိုဖျက်မည်။ Stock status ကို available ပြန်လုပ်မည်။ သေချာပါသလား?`);
   if (!ok) return;
   releaseSaleStock(sale);
+  const archivedProductionOrders = removeProductionOrdersForVoucher(sale);
+  state.archivedSales = Array.isArray(state.archivedSales) ? state.archivedSales : [];
+  state.archivedSales.unshift({
+    ...cloneSharedState(sale),
+    productionOrders: cloneSharedState(archivedProductionOrders),
+    archivedAt: new Date().toISOString(),
+    archivedBy: currentStaff()?.name || "Unknown",
+  });
   state.sales = state.sales.filter((item) => item.id !== id);
   if (editingSaleId === id) clearSaleForm();
   if (els.voucherSearch.value.trim().toLowerCase() === sale.voucherNumber.toLowerCase()) {
@@ -5205,6 +6607,7 @@ function addExpense(form) {
   };
 
   Object.assign(expense, {
+    updatedAt: new Date().toISOString(),
     expenseDate: els.expenseDate.value,
     category: form.category.value || "Uncategorized",
     description: form.description.value.trim(),
@@ -5214,7 +6617,10 @@ function addExpense(form) {
 
   if (!existingExpense) state.expenses.unshift(expense);
   editingExpenseId = "";
+  const syncOverHttp = location.protocol.startsWith("http");
+  if (syncOverHttp && els.expenseSyncStatus) els.expenseSyncStatus.hidden = false;
   saveState();
+  if (syncOverHttp) void flushSharedStateSave();
   form.reset();
   els.expenseDate.value = expense.expenseDate;
   setButtonIconLabel(els.expenseForm.querySelector("button[type=\"submit\"]"), "plus", "Expense ထည့်မယ်");
@@ -5463,19 +6869,35 @@ function adminCashTotals(monthValue = "") {
   const personalAllocated = allocations
     .filter((item) => item.source === "personal")
     .reduce((sum, item) => sum + Number(item.amount || 0), 0);
-  const accounts = Array.isArray(state.adminCashPeriods) ? adminCashPeriod(month) : (state.adminCashAccounts || {});
+  const accounts = (Array.isArray(state.adminCashPeriods) ? adminCashPeriod(month) : state.adminCashAccounts) || {};
+  const firstMonth = typeof ADMIN_CASH_FIRST_MONTH === "string" ? ADMIN_CASH_FIRST_MONTH : ADMIN_CASH_START_DATE.slice(0, 7);
+  const previousMonth = previousCashMonth(month);
+  const resetMonth = typeof ADMIN_CASH_RESET_MONTH === "string" ? ADMIN_CASH_RESET_MONTH : "";
+  const resetOpening = month === resetMonth;
+  const previousTotals = Array.isArray(state.adminCashPeriods) && month > firstMonth && !resetOpening
+    ? adminCashTotals(previousMonth)
+    : null;
+  // Business/Personal tracking starts in October; September is Production-only.
+  const carryBusiness = previousTotals && month > ADMIN_CASH_START_DATE.slice(0, 7);
+  const businessOpeningByChannel = carryBusiness
+    ? { ...previousTotals.businessByChannel }
+    : normalizeBusinessCashBalances(accounts.businessOpeningByChannel, accounts.businessOpening);
+  const personalOpening = carryBusiness ? previousTotals.personalAvailable : Number(accounts.personalOpening || 0);
   const cashClosings = (state.adminDailyCashSales || [])
     .filter((item) => isInMonth(item.saleDate));
   const dailySales = cashClosings.reduce((sum, item) => (
     sum + (item.settlementType === "expense_shortfall" ? -1 : 1) * Number(item.amount || 0)
   ), 0);
-  const businessByChannel = normalizeBusinessCashBalances(accounts.businessOpeningByChannel, accounts.businessOpening);
+  const expenseShortfall = cashClosings
+    .filter((item) => item.settlementType === "expense_shortfall")
+    .reduce((sum, item) => sum + Number(item.amount || 0), 0);
+  const businessByChannel = { ...businessOpeningByChannel };
   cashClosings.forEach((item) => {
     const channel = normalizeBusinessCashChannel(item.businessChannel);
     businessByChannel[channel] += (item.settlementType === "expense_shortfall" ? -1 : 1) * Number(item.amount || 0);
   });
   businessByChannel.cash -= businessAllocated;
-  let personalAvailable = Number(accounts.personalOpening || 0) - personalAllocated;
+  let personalAvailable = personalOpening - personalAllocated;
   (state.adminCashTransfers || [])
     .filter((transfer) => isInMonth(transfer.transferDate))
     .forEach((transfer) => {
@@ -5498,21 +6920,20 @@ function adminCashTotals(monthValue = "") {
   const productionUsed = Array.isArray(state.adminCashPeriods)
     ? productionCashUsageRows(month).reduce((sum, row) => sum + Number(row.amount || 0), 0)
     : 0;
-  const firstMonth = typeof ADMIN_CASH_FIRST_MONTH === "string" ? ADMIN_CASH_FIRST_MONTH : ADMIN_CASH_START_DATE.slice(0, 7);
-  const previousMonth = previousCashMonth(month);
-  const hasPreviousPeriod = Array.isArray(state.adminCashPeriods) && state.adminCashPeriods.some((period) => period.month === previousMonth);
-  const productionOpening = month > firstMonth && hasPreviousPeriod
-    ? adminCashTotals(previousMonth).productionAvailable
+  const productionOpening = previousTotals
+    ? previousTotals.productionAvailable
     : Number(accounts.productionOpening || 0);
   const productionAvailable = productionOpening + allocations.reduce((sum, item) => sum + Number(item.amount || 0), 0) + productionTransfersIn - productionTransfersOut - productionUsed;
   return {
-    businessOpening: businessCashBalancesTotal(normalizeBusinessCashBalances(accounts.businessOpeningByChannel, accounts.businessOpening)),
+    businessOpening: businessCashBalancesTotal(businessOpeningByChannel),
+    businessOpeningByChannel,
     businessByChannel,
-    personalOpening: Number(accounts.personalOpening || 0),
+    personalOpening,
     productionOpening,
     businessAllocated,
     personalAllocated,
     dailySales,
+    expenseShortfall,
     businessAvailable,
     personalAvailable,
     productionUsed,
@@ -5539,10 +6960,14 @@ function saveAdminCashAccounts(form) {
   ]));
   const businessOpening = businessCashBalancesTotal(businessOpeningByChannel);
   const personalOpening = Number(form.personalOpening.value || 0);
-  const productionOpening = month > ADMIN_CASH_FIRST_MONTH
+  const resetMonth = typeof ADMIN_CASH_RESET_MONTH === "string" ? ADMIN_CASH_RESET_MONTH : "";
+  const manualResetOpening = month === resetMonth;
+  const productionOpening = month > ADMIN_CASH_FIRST_MONTH && !manualResetOpening
     ? adminCashTotals(previousCashMonth(month)).productionAvailable
     : Number(form.productionOpening.value || 0);
-  if (Object.values(businessOpeningByChannel).some((amount) => amount < 0) || personalOpening < 0 || productionOpening < 0) {
+  const validatesBusinessOpening = month <= ADMIN_CASH_START_DATE.slice(0, 7) || manualResetOpening;
+  const validatesProductionOpening = month === ADMIN_CASH_FIRST_MONTH || manualResetOpening;
+  if ((validatesBusinessOpening && (Object.values(businessOpeningByChannel).some((amount) => amount < 0) || personalOpening < 0)) || (validatesProductionOpening && productionOpening < 0)) {
     els.adminCashStatus.textContent = "Cash စတင်ပမာဏကိုစစ်ပါ";
     return;
   }
@@ -5561,17 +6986,20 @@ function saveAdminCashAccounts(form) {
   state.adminCashPeriods = (state.adminCashPeriods || []).filter((item) => item.month !== month);
   state.adminCashPeriods.unshift(period);
   // Keep the legacy object populated for older synced clients while monthly periods are rolled out.
-  state.adminCashAccounts = {
-    ...state.adminCashAccounts,
-    ...period,
-    productionEffectiveDate: effectiveDate,
-    productionNote: period.note,
-    productionUpdatedAt: period.updatedAt,
-    productionUpdatedBy: period.updatedBy,
-  };
+  if (month <= currentMonth) {
+    state.adminCashAccounts = {
+      ...state.adminCashAccounts,
+      ...period,
+      productionEffectiveDate: effectiveDate,
+      productionNote: period.note,
+      productionUpdatedAt: period.updatedAt,
+      productionUpdatedBy: period.updatedBy,
+    };
+  }
   saveState();
   renderAll();
   els.adminCashStatus.textContent = `${effectiveDate} လစဉ် Opening Balance သတ်မှတ်ပြီး`;
+  if (els.adminCashAccountsSection) els.adminCashAccountsSection.open = false;
 }
 
 function addAdminCashTransfer(form) {
@@ -5727,7 +7155,15 @@ function productionCashUsageRows(monthValue = "") {
           amount,
         };
       }));
-  return [...bouquetRows, ...voucherRows]
+  const wholesaleRows = (state.wholesaleCashPurchases || [])
+    .filter((purchase) => purchase.date >= CASH_FLOAT_START_DATE && purchase.date <= today && matchesPeriod(purchase.date))
+    .map((purchase) => ({
+      ...purchase,
+      source: "Wholesale SKU",
+      voucherNumber: "-",
+      description: `${purchase.description} · Qty ${purchase.quantity}`,
+    }));
+  return [...bouquetRows, ...voucherRows, ...wholesaleRows]
     .filter((row) => row.amount > 0)
     .sort((a, b) => String(b.date || "").localeCompare(String(a.date || "")) || String(b.createdAt || "").localeCompare(String(a.createdAt || "")));
 }
@@ -5744,6 +7180,7 @@ function productionCashUsageDailyTotals(rows = productionCashUsageRows()) {
     total.amount += amount;
     total.itemCount += 1;
     if (row.source === "Voucher SKU MM") total.voucherAmount += amount;
+    else if (row.source === "Wholesale SKU") total.wholesaleAmount = (total.wholesaleAmount || 0) + amount;
     else total.bouquetAmount += amount;
   });
   return [...totals.values()].sort((a, b) => String(b.date).localeCompare(String(a.date)));
@@ -5771,6 +7208,7 @@ function productionCashDailyDetailHtml(date, rows = productionCashUsageRows()) {
       <article><span>စုစုပေါင်း</span><strong>${money(total.amount)}</strong><small>${total.itemCount} စာရင်း</small></article>
       <article><span>Cash Bouquet</span><strong>${money(total.bouquetAmount)}</strong></article>
       <article><span>Voucher SKU MM</span><strong>${money(total.voucherAmount)}</strong></article>
+      <article><span>Wholesale SKU</span><strong>${money(total.wholesaleAmount || 0)}</strong></article>
     </div>
     <div class="table-wrap production-cash-daily-modal-table">
       <table class="compact-record-table">
@@ -5801,11 +7239,9 @@ function renderAdminCashManager() {
   const accountTotals = adminCashTotals(month);
   if (els.adminCashMonth) {
     els.adminCashMonth.min = ADMIN_CASH_FIRST_MONTH;
-    els.adminCashMonth.max = currentMonth;
   }
   if (els.adminCashPeriodTitle) els.adminCashPeriodTitle.textContent = `${month} Cash Management`;
   if (els.adminCashPreviousMonth) els.adminCashPreviousMonth.disabled = month <= ADMIN_CASH_FIRST_MONTH;
-  if (els.adminCashNextMonth) els.adminCashNextMonth.disabled = month >= currentMonth;
   els.adminBusinessCash.textContent = money(accountTotals.businessAvailable);
   els.adminBusinessCashBreakdown.innerHTML = BUSINESS_CASH_CHANNELS.map((item) => `
     <article>
@@ -5816,34 +7252,42 @@ function renderAdminCashManager() {
   els.adminPersonalCash.textContent = money(accountTotals.personalAvailable);
   els.adminProductionCash.textContent = money(accountTotals.productionAvailable);
   els.adminCashUsed.textContent = money(accountTotals.productionUsed);
+  els.adminExpenseShortfall.textContent = money(accountTotals.expenseShortfall);
   els.adminCashAccountsForm.effectiveDate.value = monthStart;
-  const businessOpeningByChannel = normalizeBusinessCashBalances(accounts.businessOpeningByChannel, accounts.businessOpening);
+  const businessOpeningByChannel = accountTotals.businessOpeningByChannel;
+  const resetMonth = typeof ADMIN_CASH_RESET_MONTH === "string" ? ADMIN_CASH_RESET_MONTH : "";
+  const manualResetOpening = month === resetMonth;
   BUSINESS_CASH_CHANNELS.forEach((item) => {
     els.adminCashAccountsForm.elements[item.openingInput].value = Number(businessOpeningByChannel[item.id] || 0) || "";
+    els.adminCashAccountsForm.elements[item.openingInput].readOnly = month > ADMIN_CASH_START_DATE.slice(0, 7) && !manualResetOpening;
   });
-  els.adminCashAccountsForm.personalOpening.value = Number(accounts.personalOpening || 0) || "";
+  els.adminCashAccountsForm.personalOpening.value = Number(accountTotals.personalOpening || 0) || "";
+  els.adminCashAccountsForm.personalOpening.readOnly = month > ADMIN_CASH_START_DATE.slice(0, 7) && !manualResetOpening;
   els.adminCashAccountsForm.productionOpening.value = Number(accountTotals.productionOpening || 0) || "";
-  els.adminCashAccountsForm.productionOpening.readOnly = month > ADMIN_CASH_FIRST_MONTH;
+  els.adminCashAccountsForm.productionOpening.readOnly = month > ADMIN_CASH_FIRST_MONTH && !manualResetOpening;
   if (els.adminProductionOpeningLabel) {
-    els.adminProductionOpeningLabel.textContent = month > ADMIN_CASH_FIRST_MONTH ? "Production Cash — အရင်လမှ Carry" : "Production Cash — စတင်ငွေ";
+    els.adminProductionOpeningLabel.textContent = month > ADMIN_CASH_FIRST_MONTH && !manualResetOpening ? "Production Cash — အရင်လမှ Carry" : "Production Cash — စတင်ငွေ";
   }
   if (els.adminProductionOpeningHint) {
-    els.adminProductionOpeningHint.textContent = month > ADMIN_CASH_FIRST_MONTH
+    els.adminProductionOpeningHint.textContent = manualResetOpening
+      ? `${resetMonth} မှစပြီး အရင်လ Balance ကို Carry မယူပါ — Cash အားလုံးကို အသစ်ထည့်ပါ`
+      : month > ADMIN_CASH_FIRST_MONTH
       ? `${previousCashMonth(month)} Closing Balance ကို အလိုအလျောက်ယူထားသည်`
       : `${CASH_FLOAT_START_DATE} စတင်ငွေကို သတ်မှတ်ပါ`;
   }
   els.adminCashAccountsForm.note.value = accounts.note || "";
-  if (els.adminCashAccountsSection) {
-    els.adminCashAccountsSection.open = !accounts.updatedAt;
+  if (els.adminCashAccountsSection && els.adminCashAccountsSection.dataset.month !== month) {
+    els.adminCashAccountsSection.open = false;
+    els.adminCashAccountsSection.dataset.month = month;
   }
   els.adminCashTransferForm.transferDate.min = monthStart;
-  els.adminCashTransferForm.transferDate.max = month === currentMonth ? today : monthEnd;
+  els.adminCashTransferForm.transferDate.max = monthEnd;
   if (!els.adminCashTransferForm.transferDate.value || !dateInCashMonth(els.adminCashTransferForm.transferDate.value, month)) {
     els.adminCashTransferForm.transferDate.value = month === currentMonth ? today : monthStart;
   }
   syncAdminCashTransferChannel();
   els.adminDailyCashSaleForm.saleDate.min = monthStart;
-  els.adminDailyCashSaleForm.saleDate.max = month === currentMonth ? today : monthEnd;
+  els.adminDailyCashSaleForm.saleDate.max = monthEnd;
   if (!els.adminDailyCashSaleForm.saleDate.value || !dateInCashMonth(els.adminDailyCashSaleForm.saleDate.value, month)) {
     els.adminDailyCashSaleForm.saleDate.value = month === currentMonth ? today : monthStart;
   }
@@ -5870,6 +7314,7 @@ function renderAdminCashManager() {
     movement: `${cashAccountMovementLabel(item.fromAccount, item.businessChannel)} → ${cashAccountMovementLabel(item.toAccount, item.toBusinessChannel || item.businessChannel)}`,
     amount: Number(item.amount || 0),
     note: item.note || "Transfer / Give",
+    isBusinessToProduction: item.fromAccount === "business" && item.toAccount === "production",
   }));
   const saleRows = (state.adminDailyCashSales || []).filter((item) => dateInCashMonth(item.saleDate, month)).map((item) => ({
     id: item.id,
@@ -5881,26 +7326,65 @@ function renderAdminCashManager() {
       : `Daily Sales → ${businessCashAccountLabel(item.businessChannel)}`,
     amount: Number(item.amount || 0),
     amountPrefix: item.settlementType === "expense_shortfall" ? "−" : "",
+    settlementType: item.settlementType === "expense_shortfall" ? "expense_shortfall" : "deposit",
+    isDailySummary: Boolean(item.dailyTransferId),
     note: item.note || (item.settlementType === "expense_shortfall" ? "Expense Shortfall" : "နေ့စဉ်ရောင်းရငွေ"),
     locked: Boolean(item.dailyTransferId),
   }));
   const rows = [...legacyRows, ...transferRows, ...saleRows]
     .sort((a, b) => String(b.date || "").localeCompare(String(a.date || "")) || String(b.createdAt || "").localeCompare(String(a.createdAt || "")));
-  els.adminCashLedger.innerHTML = rows.length
-    ? rows.map((item) => `
-        <tr>
-          <td>${escapeHtml(item.date)}</td>
-          <td>${escapeHtml(item.movement)}</td>
-          <td><strong>${item.amountPrefix || ""}${money(item.amount)}</strong></td>
-          <td>${escapeHtml(item.note)}</td>
-          <td>${item.locked
-            ? `<span class="stock-badge">Auto Transfer</span>`
-            : item.type === "legacy"
-            ? `<button class="icon-button danger" type="button" data-delete-admin-cash-float="${item.id}" title="Delete cash float entry">${lucideMarkup("trash-2")}</button>`
-            : `<button class="icon-button danger" type="button" data-delete-admin-cash-record="${item.id}" data-record-type="${item.type}" title="Delete cash record">${lucideMarkup("trash-2")}</button>`}</td>
-        </tr>
-      `).join("")
-    : `<tr><td colspan="5"><div class="empty">${month} အတွက် Cash ledger မရှိသေးပါ</div></td></tr>`;
+  const businessTransferRows = rows.filter((item) => item.isBusinessToProduction);
+  const summaryImportRows = rows.filter((item) => item.isDailySummary);
+  const businessAddedRows = rows.filter((item) => item.type === "sale" && item.settlementType === "deposit");
+  const shortfallRows = rows.filter((item) => item.type === "sale" && item.settlementType === "expense_shortfall");
+  const otherCashRows = rows.filter((item) => !item.isBusinessToProduction && item.type !== "sale");
+  const ledgerCardsHtml = (ledgerRows, emptyMessage) => {
+    if (!ledgerRows.length) return `<div class="empty">${escapeHtml(emptyMessage)}</div>`;
+    const rowsByDate = new Map();
+    ledgerRows.forEach((item) => {
+      if (!rowsByDate.has(item.date)) rowsByDate.set(item.date, []);
+      rowsByDate.get(item.date).push(item);
+    });
+    return [...rowsByDate.entries()].map(([date, dateRows]) => {
+      const dailyTotal = dateRows.reduce((sum, item) => sum + (item.amountPrefix ? -1 : 1) * Number(item.amount || 0), 0);
+      const cashRowHtml = (item) => `
+        <div class="admin-cash-daily-row ${item.settlementType ? `is-${item.settlementType}` : ""}">
+          <div class="admin-cash-daily-copy">
+            <strong>${escapeHtml(item.movement)}</strong>
+            <small>${escapeHtml(item.note)}</small>
+          </div>
+          <div class="admin-cash-daily-action">
+            ${item.settlementType ? `<span class="admin-cash-kind-badge ${item.settlementType}">${item.settlementType === "expense_shortfall" ? "Shortfall" : "Business ပေါင်း"}</span>` : ""}
+            <strong>${item.amountPrefix || ""}${money(item.amount)}</strong>
+            ${item.locked
+              ? `<span class="stock-badge">စာရင်းချုပ်မှ</span>`
+              : item.type === "legacy"
+              ? `<button class="icon-button danger" type="button" data-delete-admin-cash-float="${escapeHtml(item.id)}" title="Delete cash float entry">${lucideMarkup("trash-2")}</button>`
+              : `<button class="icon-button danger" type="button" data-delete-admin-cash-record="${escapeHtml(item.id)}" data-record-type="${escapeHtml(item.type)}" title="Delete cash record">${lucideMarkup("trash-2")}</button>`}
+          </div>
+        </div>
+      `;
+      return `
+        <article class="admin-cash-daily-card ${date === today ? "is-today" : ""}">
+          <button class="admin-cash-daily-card-heading" type="button" data-toggle-admin-cash-card aria-expanded="false">
+            <div><strong>${escapeHtml(date)}</strong><small>${dateRows.length} စာရင်း</small></div>
+            <span class="admin-cash-daily-summary">
+              <strong class="admin-cash-daily-total ${dailyTotal < 0 ? "is-negative" : ""}">${money(dailyTotal)}</strong>
+              <span class="admin-cash-daily-chevron" aria-hidden="true">${lucideMarkup("chevron-down")}</span>
+            </span>
+          </button>
+          <div class="admin-cash-daily-list" hidden>
+            ${dateRows.map(cashRowHtml).join("")}
+          </div>
+        </article>
+      `;
+    }).join("");
+  };
+  els.adminBusinessTransferLedger.innerHTML = ledgerCardsHtml(businessTransferRows, `${month} အတွက် Business → Production Cash transfer မရှိသေးပါ`);
+  els.adminCashSummaryImports.innerHTML = ledgerCardsHtml(summaryImportRows, `${month} အတွက် စာရင်းချုပ်မှဝင်လာသော စာရင်းမရှိသေးပါ`);
+  els.adminCashBusinessAdded.innerHTML = ledgerCardsHtml(businessAddedRows, `${month} အတွက် Business ပေါင်းစာရင်းမရှိသေးပါ`);
+  els.adminCashShortfall.innerHTML = ledgerCardsHtml(shortfallRows, `${month} အတွက် Shortfall စာရင်းမရှိသေးပါ`);
+  els.adminCashLedger.innerHTML = ledgerCardsHtml(otherCashRows, `${month} အတွက် အခြား Cash movement မရှိသေးပါ`);
 
   const usageRows = productionCashUsageRows(month);
   els.adminProductionCashUsage.innerHTML = usageRows.length
@@ -5928,6 +7412,7 @@ function renderAdminCashManager() {
           <div class="admin-production-daily-breakdown">
             <span>Cash Bouquet <b>${money(total.bouquetAmount)}</b></span>
             <span>Voucher SKU MM <b>${money(total.voucherAmount)}</b></span>
+            <span>Wholesale SKU <b>${money(total.wholesaleAmount || 0)}</b></span>
           </div>
         </button>
       `).join("")
@@ -5935,7 +7420,7 @@ function renderAdminCashManager() {
 }
 
 function setAdminCashStep(stepName, shouldFocus = false) {
-  const allowedSteps = new Set(["accounts", "ledger", "usage", "daily"]);
+  const allowedSteps = new Set(["accounts", "production-transfer", "summary-imports", "business-added", "shortfall", "ledger", "usage", "daily"]);
   activeAdminCashStep = allowedSteps.has(stepName) ? stepName : "accounts";
   document.querySelectorAll("[data-admin-cash-step]").forEach((button) => {
     const isActive = button.dataset.adminCashStep === activeAdminCashStep;
@@ -5996,7 +7481,7 @@ function renderCashFloat() {
   els.cashFloatSold.textContent = money(totals.sold);
   els.cashFloatStatus.textContent = hasShortage ? "Cash Float လက်ကျန်မလုံလောက်ပါ" : "စာရင်းကိုက်ညီသည်";
   els.cashFloatStatus.dataset.state = hasShortage ? "error" : "ok";
-  els.cashFloatEquation.textContent = `${money(totals.allocated)} = လက်ကျန် ${money(totals.available)} + ပန်းစည်း/လွှဲထုတ် ${money(totals.used)} · Production မှလွှဲထုတ် ${money(totals.transfersOut)}`;
+  els.cashFloatEquation.textContent = `${money(totals.allocated)} = လက်ကျန် ${money(totals.available)} + စုစုပေါင်းအသုံး ${money(totals.used)} · Production မှလွှဲထုတ် ${money(totals.transfersOut)}`;
   els.cashFloatOpeningForm.effectiveDate.value = CASH_FLOAT_START_DATE;
   els.cashFloatOpeningForm.amount.value = Number(state.cashFloatOpeningUnsold?.amount || 0) || "";
   els.cashFloatOpeningForm.note.value = state.cashFloatOpeningUnsold?.note || "";
@@ -6089,7 +7574,16 @@ function renderCashFloat() {
         status: "အရင် Stock",
       }]
     : [];
-  const rows = [...productionOpeningRows, ...allocationRows, ...transferRows, ...bouquetRows, ...voucherRows, ...openingRows].sort(
+  const wholesaleRows = (state.wholesaleCashPurchases || []).map((purchase) => ({
+    ...purchase,
+    type: "wholesale",
+    reference: purchase.productCode,
+    description: `${purchase.description} · Qty ${purchase.quantity}`,
+    incoming: 0,
+    used: purchase.amount,
+    status: "Wholesale SKU",
+  }));
+  const rows = [...productionOpeningRows, ...allocationRows, ...transferRows, ...bouquetRows, ...voucherRows, ...wholesaleRows, ...openingRows].sort(
     (a, b) => String(b.date || "").localeCompare(String(a.date || "")) || String(b.createdAt || "").localeCompare(String(a.createdAt || ""))
   );
   els.cashFloatLedger.innerHTML = rows.length
@@ -6115,7 +7609,7 @@ function renderCashFloat() {
 function deleteStock(id) {
   if (!hasPermission("stock")) return;
   const item = state.stock.find((stockItem) => stockItem.id === id);
-  if (!item || item.status === "sold") return;
+  if (!item || item.status !== "available") return;
   const ok = confirm(
     `${item.productCode} stock ကို ဖျက်တော့မည်။\n\n${item.description || "Description မရှိပါ"}\n\nဖျက်ပြီးလျှင် device အားလုံးမှ ပျောက်သွားပါမည်။ သေချာပါသလား?`
   );
@@ -6143,6 +7637,7 @@ async function addStaff(form) {
     name: form.name.value.trim(),
     role: form.role.value,
   };
+  if (roleHasPermission(staff.role, "sale")) staff.salePersonMode = staffSalePersonMode(staff);
   await setStaffPassword(staff, form.password.value);
   state.staff.push(staff);
   saveState();
@@ -6164,6 +7659,15 @@ function updateStaff(id, role) {
   const staff = state.staff.find((item) => item.id === id);
   if (!staff) return;
   staff.role = role;
+  saveState();
+  renderAll();
+}
+
+function updateStaffSalePersonMode(id, mode) {
+  if (!hasPermission("settings") || !["login", "choose"].includes(mode)) return;
+  const staff = state.staff.find((item) => item.id === id);
+  if (!staff || !roleHasPermission(staff.role, "sale")) return;
+  staff.salePersonMode = mode;
   saveState();
   renderAll();
 }
@@ -6356,7 +7860,7 @@ function quickActionsForCurrentRole() {
     { group: "production", icon: "banknote", permission: "cashfloat", view: "cashfloat", title: "Cash Float", detail: "Production ငွေသားလက်ကျန်", tone: "coral" },
     { group: isSaleTeamAccount() ? "sale" : "finance", icon: "wallet-cards", permission: "expense", view: "expense", title: "Daily Expense", detail: "နေ့စဉ်အသုံးစရိတ်ထည့်ရန်", tone: "coral" },
     { group: "finance", icon: "landmark", permission: "finance", view: "finance", title: "Finance", detail: "ငွေဝင် / ငွေထွက်စာရင်း", tone: "blue" },
-    { group: "finance", icon: "chart-no-axes-combined", permission: "reports", view: "reports", title: "စာရင်းချုပ်", detail: "Reports / performance", tone: "plum" },
+    { group: isSaleTeamAccount() ? "sale" : "finance", icon: "chart-no-axes-combined", permission: "reports", view: "reports", title: "စာရင်းချုပ်", detail: "Reports / performance", tone: "plum" },
     { group: "admin", icon: "wallet-cards", permission: "dashboard", view: "dashboard", action: "adminCash", title: "Cash Management", detail: "Business / Personal / Production Float", tone: "green" },
     { group: "admin", icon: "layout-dashboard", permission: "dashboard", view: "dashboard", title: "Dashboard", detail: "ဆိုင်စာရင်းအကျဉ်းချုပ်", tone: "neutral" },
     { group: "admin", icon: "settings", permission: "settings", view: "settings", title: "Settings", detail: "Staff / category / permission", tone: "neutral" },
@@ -6375,6 +7879,10 @@ function isSaleTeamAccount() {
   return ["cashier", "cashier_expense"].includes(currentStaff()?.role);
 }
 
+function isPersonalSaleAccount(staff = currentStaff()) {
+  return ["cashier", "cashier_expense"].includes(staff?.role) && staffSalePersonMode(staff) === "login";
+}
+
 function saleReminderBadgeForView(view) {
   if (view === "fulfillment") return fulfillmentAttentionCount();
   if (view === "codecheck") return codeCheckAttentionCount();
@@ -6385,14 +7893,22 @@ function saleReminderBadgeForView(view) {
 function quickActionCardsHtml(actions) {
   return actions
     .map((action) => {
+      const productionCounts = action.view === "production" ? productionOrderCounts(productionCalendarDate()) : null;
       const badgeCount = action.group === "sale" ? saleReminderBadgeForView(action.view) : 0;
       const badgeText = badgeCount > 99 ? "99+" : String(badgeCount);
+      const detail = productionCounts
+        ? `ရက်ကျော် ${productionCounts.overdue} ခု`
+        : action.detail;
       return `
         <button class="quick-action-card ${action.tone}" type="button" data-quick-view="${escapeHtml(action.view)}" data-quick-action="${escapeHtml(action.action || "")}">
           <span class="quick-action-icon" aria-hidden="true">${lucideMarkup(action.icon || "arrow-right")}</span>
-          <span class="quick-action-copy"><strong>${escapeHtml(action.title)}</strong><small>${escapeHtml(action.detail)}</small></span>
+          <span class="quick-action-copy"><strong>${escapeHtml(action.title)}</strong><small>${escapeHtml(detail)}</small></span>
           <span class="quick-action-end">
-            ${badgeCount ? `<span class="quick-action-badge" aria-label="${badgeText} ခုရှိ">${badgeText}</span>` : ""}
+            ${productionCounts
+              ? `<span class="production-open-badge" data-has-work="${productionCounts.open > 0}">
+                  <strong>${productionCounts.open}</strong><span>လုပ်ရန်ကျန်</span>
+                </span>`
+              : badgeCount ? `<span class="quick-action-badge" aria-label="${badgeText} ခုရှိ">${badgeText}</span>` : ""}
             <span class="quick-action-arrow" aria-hidden="true">${lucideMarkup("chevron-right")}</span>
           </span>
         </button>
@@ -6429,12 +7945,13 @@ function renderHome() {
   const productionOnly = productionOrdersEnabled && hasPermission("production") && !hasPermission("sale");
   const productionAccount = staff?.role === "production";
   const adminAccount = staff?.role === "admin";
-  const allowedActions = quickActionsForCurrentRole();
+  const personalSale = isPersonalSaleAccount(staff);
+  const allowedActions = quickActionsForCurrentRole()
+    .filter((action) => !personalSale || !["sale", "vouchers"].includes(action.view));
   const saleAccount = isSaleTeamAccount();
   const allowedGroups = homeGroups.filter((group) => {
-    if (adminAccount && ["finance", "admin"].includes(group.id)) return false;
     if (group.id === "admin" && staff?.role !== "admin") return false;
-    if (saleAccount && group.id === "sale") return false;
+    if (saleAccount && !personalSale && group.id === "sale") return false;
     return allowedActions.some((action) => action.group === group.id);
   });
   if (activeHomeGroup && !allowedGroups.some((group) => group.id === activeHomeGroup)) activeHomeGroup = "";
@@ -6444,27 +7961,38 @@ function renderHome() {
   els.homeGroupGrid.hidden = Boolean(selectedGroup);
   els.quickActionGrid.hidden = !selectedGroup;
   els.homeWorkQueues.hidden = true;
-  els.saleAccountHome.hidden = !saleAccount || Boolean(selectedGroup);
+  els.personalSaleActions.hidden = !personalSale || Boolean(selectedGroup);
+  els.saleAccountHome.dataset.staffRole = staff?.role || "";
+  els.saleAccountHome.hidden = !saleAccount || personalSale || Boolean(selectedGroup);
   els.adminDirectHome.hidden = !adminAccount || Boolean(selectedGroup);
   els.homeGroupBack.hidden = !selectedGroup || productionAccount;
   els.homeEyebrow.textContent = selectedGroup ? "Main Menu / " + selectedGroup.title : saleAccount ? "B3 Floral EBS / Sale Team" : "B3 Floral EBS";
-  els.homeTitle.textContent = selectedGroup ? selectedGroup.title : saleAccount ? "Sale Team Home" : "ဘယ်အပိုင်းကို သုံးမလဲ?";
+  els.homeTitle.textContent = selectedGroup?.title || (adminAccount ? "Admin Home" : personalSale ? staff.name : saleAccount ? "Sale Team Home" : "ဘယ်အပိုင်းကို သုံးမလဲ?");
   els.homeDescription.textContent = selectedGroup ? "လုပ်ဆောင်လိုသည်ကို ရွေးပါ။" : saleAccount ? "Sale လုပ်ငန်းတွေကို တစ်နေရာတည်းကနေ ရွေးနိုင်ပါတယ်။" : "လုပ်ငန်းအပိုင်းကို အရင်ရွေးပါ။";
   els.homeGroupGrid.innerHTML = allowedGroups
-    .map((group) => `
-      <button class="home-group-card ${group.tone}" type="button" data-home-group="${escapeHtml(group.id)}">
-        <span class="home-group-icon" aria-hidden="true">${lucideMarkup(group.icon)}</span>
-        <span class="home-group-copy"><strong>${escapeHtml(group.title)}</strong><small>${escapeHtml(group.detail)}</small></span>
-        <span class="home-group-arrow" aria-hidden="true">${lucideMarkup("chevron-right")}</span>
-      </button>
-    `)
+    .map((group) => {
+      const actionCount = allowedActions.filter((action) => action.group === group.id).length;
+      return `
+        <button class="home-group-card ${group.tone}" type="button" data-home-group="${escapeHtml(group.id)}">
+          <span class="home-group-icon" aria-hidden="true">${lucideMarkup(group.icon)}</span>
+          <span class="home-group-copy"><strong>${escapeHtml(group.title)}</strong><small>${escapeHtml(group.detail)} · ${actionCount} ခု</small></span>
+          <span class="home-group-arrow" aria-hidden="true">${lucideMarkup("chevron-right")}</span>
+        </button>
+      `;
+    })
     .join("");
 
-  els.saleAccountActions.innerHTML = saleAccount ? quickActionCardsHtml(allowedActions.filter((action) => action.group === "sale")) : "";
-  els.adminDirectActions.innerHTML = adminAccount
-    ? quickActionCardsHtml(allowedActions.filter((action) => action.group === "finance" || action.view === "settings" || action.action === "adminCash"))
-    : "";
-  els.quickActionGrid.innerHTML = quickActionCardsHtml(allowedActions.filter((action) => action.group === activeHomeGroup));
+  els.saleAccountActions.dataset.homeGroup = "sale";
+  els.quickActionGrid.dataset.homeGroup = activeHomeGroup || "";
+  els.saleAccountActions.innerHTML = saleAccount && !personalSale ? quickActionCardsHtml(allowedActions.filter((action) => action.group === "sale")) : "";
+  const adminDirectActionOrder = ["reports", "adminCash", "vouchers", "stock-inventory", "shop-inventory"];
+  const adminDirectActions = adminDirectActionOrder
+    .map((key) => allowedActions.find((action) => (action.action || action.view) === key))
+    .filter(Boolean);
+  els.adminDirectActions.innerHTML = adminAccount ? quickActionCardsHtml(adminDirectActions) : "";
+  const groupActions = allowedActions.filter((action) => action.group === activeHomeGroup);
+  if (productionAccount) groupActions.sort((left, right) => Number(right.view === "production") - Number(left.view === "production"));
+  els.quickActionGrid.innerHTML = quickActionCardsHtml(groupActions);
 
   const orderDateValue = (order) => order.fulfillmentDate || order.orderDate || order.saleDate || today;
   if (productionOnly) {
@@ -6658,16 +8186,29 @@ function openQueueTarget(view, saleId = "", draftId = "") {
 function productionOrderStatusLabel(status) {
   return {
     new: "New",
-    accepted: "Accepted",
+    accepted: "Making",
     making: "Making",
+    ready_for_code: "Ready for Code",
     done: "Done",
   }[status] || status || "New";
 }
 
 function productionOrderColumn(status) {
   if (status === "done") return "done";
-  if (status === "accepted" || status === "making") return "pending";
+  if (["accepted", "making", "ready_for_code"].includes(status)) return "pending";
   return "order";
+}
+
+function productionJobNumber(order = {}) {
+  if (order.jobNumber) return String(order.jobNumber);
+  const compactDate = normalizeDateValue(order.createdAt || order.orderDate || today).replaceAll("-", "").slice(2);
+  const token = String(order.id || "")
+    .replace(/^prod-/i, "")
+    .replace(/[^a-z0-9]/gi, "")
+    .slice(-4)
+    .toUpperCase()
+    .padStart(4, "0");
+  return `JOB-${compactDate}-${token}`;
 }
 
 function productionOrderUrgencyLabel(value) {
@@ -6962,6 +8503,31 @@ async function handleProductionPhotos(event) {
   }
 }
 
+function salePhotoUploadInProgress() {
+  if (!saleItems.some((item) => loadingSaleProductionPhotos.has(item))) return false;
+  els.saleStatus.textContent = "Production ပုံတွေ ချုံ့နေပါတယ်။ ခဏစောင့်ပါ";
+  return true;
+}
+
+async function handleSaleProductionPhotos(event) {
+  const input = event.currentTarget;
+  const item = saleItems.find((entry) => entry.id === input.dataset.itemId);
+  const photos = [...input.files].filter((file) => file.type.startsWith("image/"));
+  input.value = "";
+  if (!item || !photos.length || loadingSaleProductionPhotos.has(item)) return;
+  loadingSaleProductionPhotos.add(item);
+  renderSaleItems();
+  try {
+    item.productionPhotos = await Promise.all(photos.slice(0, MAX_PRODUCTION_PHOTOS).map(readImageFile));
+    if (saleItems.includes(item)) els.saleStatus.textContent = `Production ပုံ ${item.productionPhotos.length} ပုံ တွဲပြီးပါပြီ`;
+  } catch {
+    if (saleItems.includes(item)) els.saleStatus.textContent = "ပုံဖတ်မရပါ။ JPG/PNG ပုံ ပြန်ရွေးပါ";
+  } finally {
+    loadingSaleProductionPhotos.delete(item);
+    if (saleItems.includes(item)) renderSaleItems();
+  }
+}
+
 function openProductionPhoto(orderId, photoIndex) {
   const order = state.productionOrders.find((item) => item.id === orderId);
   const photo = order?.photos?.[Number(photoIndex)];
@@ -6999,11 +8565,70 @@ function openProductionOrderFromSale() {
   document.querySelector("#saleHomeProductionOrder")?.scrollIntoView({ behavior: "smooth", block: "start" });
 }
 
+function addVoucherProductionOrders(sale) {
+  if (!productionOrdersEnabled) return [];
+  const orders = [];
+  const createdAt = sale.updatedAt;
+  const createdBy = currentStaff()?.name || "";
+  sale.items = sale.items.flatMap(({ productionPhotos, ...item }) => {
+    if (item.productCode || !saleItemRequiresCode(item)) return [item];
+    const quantity = Number(item.quantity ?? 1);
+    const existingOrder = productionOrderForSaleItem(item, sale.voucherNumber, sale.id);
+    const existingSingleBouquetJob = existingOrder?.id === `prod-auto-${item.id}`;
+    if (existingOrder && existingOrder.status !== "done" && Array.isArray(productionPhotos)) {
+      existingOrder.photos = productionPhotos.map((photo) => ({ ...photo }));
+      existingOrder.updatedAt = createdAt;
+    }
+    if (existingOrder && (quantity === 1 || !existingSingleBouquetJob)) return [item];
+
+    // Each bouquet gets its own item and job so Production can link one code per bouquet.
+    const unitPrice = Number(item.price || 0) / quantity;
+    const unitCost = Number(item.cost || 0) / quantity;
+    const pieces = quantity === 1 ? [item] : Array.from({ length: quantity }, (_, index) => ({
+      ...item,
+      id: index === 0 ? item.id : uid("item"),
+      quantity: 1,
+      price: unitPrice,
+      cost: unitCost,
+      unitPrice,
+    }));
+
+    for (const piece of existingOrder ? pieces.slice(1) : pieces) {
+      const id = `prod-auto-${piece.id}`;
+      const order = {
+        id,
+        jobNumber: productionJobNumber({ id, createdAt }),
+        voucherNumber: sale.voucherNumber,
+        sourceSaleId: sale.id,
+        sourceSaleItemId: piece.id,
+        orderDate: today,
+        saleDate: sale.saleDate,
+        salePerson: sale.salePerson,
+        fulfillmentDate: sale.fulfillmentDate,
+        fulfillmentMethod: sale.fulfillmentMethod,
+        urgency: "",
+        requirement: piece.description || "",
+        items: [{ id: piece.id, productCode: "", description: piece.description || "", quantity: 1 }],
+        photos: (productionPhotos ?? existingOrder?.photos ?? []).map((photo) => ({ ...photo })),
+        status: "new",
+        createdBy,
+        createdAt,
+        updatedAt: createdAt,
+      };
+      recordProductionOrderStatus(order, "new", createdAt);
+      orders.push(order);
+    }
+    return pieces;
+  });
+  state.productionOrders = orders.concat(state.productionOrders);
+  return orders;
+}
+
 function sendProductionOrder() {
   if (!hasPermission("production") && !hasPermission("sale")) return;
   const existingOrder = editingProductionOrderId ? state.productionOrders.find((item) => item.id === editingProductionOrderId) : null;
   const voucherNumber = (els.productionOrderVoucher.value || els.saleForm.voucherNumber.value).trim();
-  const requirement = els.productionOrderRequirement.value.trim() || els.saleForm.elements.note.value.trim();
+  const requirement = els.productionOrderRequirement.value.trim() || currentSaleNote;
   const items = existingOrder ? existingOrder.items || [] : productionOrderItemsFromSale();
   if (!voucherNumber) {
     els.productionComposeStatus.textContent = "Voucher Number ထည့်ပြီးမှ order တင်ပါ";
@@ -7015,13 +8640,18 @@ function sendProductionOrder() {
     return;
   }
 
+  const newOrderId = existingOrder?.id || uid("prod");
+  const newOrderCreatedAt = existingOrder?.createdAt || new Date().toISOString();
   const order = existingOrder || {
-    id: uid("prod"),
+    id: newOrderId,
+    jobNumber: productionJobNumber({ id: newOrderId, createdAt: newOrderCreatedAt }),
     voucherNumber,
+    sourceSaleId: editingSaleId || "",
+    sourceSaleItemId: items.length === 1 ? items[0].id || "" : "",
     orderDate: today,
     status: "new",
     createdBy: currentStaff()?.name || "",
-    createdAt: new Date().toISOString(),
+    createdAt: newOrderCreatedAt,
   };
 
   Object.assign(order, {
@@ -7037,117 +8667,61 @@ function sendProductionOrder() {
     updatedAt: new Date().toISOString(),
   });
 
-  if (!existingOrder) state.productionOrders.unshift(order);
+  if (!existingOrder) {
+    recordProductionOrderStatus(order, "new", newOrderCreatedAt);
+    state.productionOrders.unshift(order);
+  }
   saveState();
   clearProductionCompose();
-  els.productionComposeStatus.textContent = `${order.voucherNumber} ${existingOrder ? "ပြင်ပြီး" : "Production ထဲပို့ပြီး"}`;
+  els.productionComposeStatus.textContent = `${productionJobNumber(order)} · ${order.voucherNumber} ${existingOrder ? "ပြင်ပြီး" : "Production ထဲပို့ပြီး"}`;
   if (!existingOrder) notifyProductionOrder(order);
   renderAll();
 }
 
 function renderProductionOrders() {
   if (!els.productionOrderList) return;
+  const date = productionCalendarDate();
   const keyword = els.productionOrderSearch.value.trim().toLowerCase();
   const selectedDate = els.productionOrderDateFilter.value;
-  const matchesProductionKeyword = (order) => {
-    const itemText = (order.items || []).map((item) => `${item.productCode} ${item.description}`).join(" ");
-    const text = `${order.voucherNumber} ${order.requirement} ${productionOrderUrgencyLabel(order.urgency)} ${order.salePerson} ${order.createdBy} ${itemText}`.toLowerCase();
-    return text.includes(keyword);
-  };
-  const orderDateValue = (order) => order.fulfillmentDate || order.orderDate || order.saleDate || "";
-  const newOrderCount = newProductionOrderCount();
-  if (els.productionNewOrderCount) els.productionNewOrderCount.textContent = newOrderCount;
+  const scope = els.productionOrderFilters.querySelector('[aria-pressed="true"]').dataset.productionFilter;
+  const counts = productionOrderCounts(date);
+  els.productionOrderFilters.querySelectorAll("[data-production-filter]").forEach((button) => {
+    button.querySelector("strong").textContent = counts[button.dataset.productionFilter];
+  });
   renderNavBadges();
 
-  const rows = state.productionOrders
-    .filter((order) => !selectedDate || (order.fulfillmentDate || order.orderDate || order.saleDate) === selectedDate)
-    .filter(matchesProductionKeyword)
-    .sort((a, b) => String(b.createdAt || "").localeCompare(String(a.createdAt || "")));
+  const grouped = { overdue: [], today: [], upcoming: [], undated: [], done: [] };
+  for (const order of state.productionOrders) {
+    const group = productionDueGroup(order, date);
+    if (scope === "open" ? group === "done" : group !== scope) continue;
+    if (selectedDate && productionDueDate(order) !== selectedDate) continue;
+    const itemText = (order.items || []).map((item) => `${item.productCode || ""} ${item.description || ""}`).join(" ");
+    const text = [productionJobNumber(order), order.voucherNumber, order.requirement, order.salePerson, order.createdBy, productionOrderUrgencyLabel(order.urgency), itemText].join(" ").toLowerCase();
+    if (text.includes(keyword)) grouped[group].push(order);
+  }
 
-  const futureRows = state.productionOrders
-    .filter((order) => orderDateValue(order) > today)
-    .filter(matchesProductionKeyword)
-    .sort((a, b) => {
-      const dateCompare = String(orderDateValue(a)).localeCompare(String(orderDateValue(b)));
-      if (dateCompare) return dateCompare;
-      return String(a.createdAt || "").localeCompare(String(b.createdAt || ""));
+  const titles = { overdue: "ရက်ကျော်", today: "ဒီနေ့", upcoming: "နောက်ရက်", undated: "ရက်မသတ်မှတ်ရသေး", done: "ပြီးပြီ" };
+  const sections = Object.entries(grouped).filter(([, orders]) => orders.length).map(([group, orders]) => {
+    orders.sort((a, b) => {
+      if (group === "done") return byDateDesc(a, b, "updatedAt");
+      return productionDueDate(a).localeCompare(productionDueDate(b)) ||
+        Number(isProductionOrderUrgent(b)) - Number(isProductionOrderUrgent(a)) ||
+        String(a.createdAt || "").localeCompare(String(b.createdAt || ""));
     });
-  renderProductionOrderTable(futureRows);
-
-  const columns = [
-    { key: "order", title: "Order", empty: "Order အသစ်မရှိသေးပါ" },
-    { key: "pending", title: "Pending", empty: "လုပ်နေဆဲ order မရှိသေးပါ" },
-    { key: "done", title: "Done", empty: "ပြီးသွားတဲ့ order မရှိသေးပါ" },
-  ];
-  const grouped = rows.reduce(
-    (map, order) => {
-      map[productionOrderColumn(order.status)].push(order);
-      return map;
-    },
-    { order: [], pending: [], done: [] }
-  );
-
-  els.productionOrderList.innerHTML = columns
-    .map(
-      (column) => `
-        <section class="production-column">
-          <div class="production-column-head">
-            <h3>${column.title}</h3>
-            <span class="status-pill">${grouped[column.key].length}</span>
-          </div>
-          <div class="production-column-list">
-            ${
-              grouped[column.key].length
-                ? grouped[column.key].map(productionOrderCardHtml).join("")
-                : `<div class="empty compact-empty">${column.empty}</div>`
-            }
-          </div>
-        </section>
-      `
-    )
-    .join("");
+    return `<section class="production-column" data-due-group="${group}">
+      <div class="production-column-head"><h3>${titles[group]}</h3><span>${orders.length}</span></div>
+      <div class="production-column-list">${orders.map((order) => productionOrderCardHtml(order, group)).join("")}</div>
+    </section>`;
+  });
+  els.productionOrderList.innerHTML = sections.join("") || '<div class="empty compact-empty">ကိုက်ညီတဲ့ Production Order မရှိပါ</div>';
 }
 
-function renderProductionOrderTable(rows = []) {
-  if (!els.productionOrderTable) return;
-  const canManageOrder = hasPermission("sale");
-  els.productionOrderTable.innerHTML = rows.length
-    ? rows
-        .slice(0, 12)
-        .map((order) => {
-          const itemText = (order.items || [])
-            .map((item) => `${item.productCode || "Manual"} ${item.description || ""} x${item.quantity || 1}`.trim())
-            .join(" | ");
-          const urgency = productionOrderUrgencyLabel(order.urgency);
-          return `
-            <tr>
-              <td>${escapeHtml(order.fulfillmentDate || order.orderDate || "-")}</td>
-              <td>${voucherPopupButtonByNumber(order.voucherNumber)}<br><span class="muted">${escapeHtml(order.salePerson || "-")}</span></td>
-              <td>${escapeHtml(itemText || order.requirement || "-")}</td>
-              <td>${urgency ? `<span class="production-urgency-badge">${escapeHtml(urgency)}</span>` : `<span class="muted">-</span>`}</td>
-              <td><span class="fulfillment-badge ${order.status === "done" ? "delivered" : ""}">${escapeHtml(productionOrderStatusLabel(order.status))}</span></td>
-              <td>
-                ${
-                  canManageOrder
-                    ? `<div class="row-actions">
-                        <button class="button secondary tiny-button" type="button" data-edit-production-order="${order.id}">Edit</button>
-                        <button class="icon-button danger" type="button" data-delete-production-order="${order.id}" title="Delete order">${lucideMarkup("trash-2")}</button>
-                      </div>`
-                    : `<span class="muted">Status only</span>`
-                }
-              </td>
-            </tr>
-          `;
-        })
-        .join("")
-    : `<tr><td colspan="6"><div class="empty">နောက်နေ့ Order မရှိသေးပါ</div></td></tr>`;
-}
-
-function productionOrderCardHtml(order) {
+function productionOrderCardHtml(order, dueGroup) {
   const urgency = productionOrderUrgencyLabel(order.urgency);
+  const dueDate = productionDueDate(order);
   const itemDescriptions = (order.items || []).map((item) => String(item.description || "").trim()).filter(Boolean);
   const items = (order.items || [])
-    .map((item) => `<li>${escapeHtml(item.productCode || "Manual")} - ${escapeHtml(item.description || "-")} x ${escapeHtml(item.quantity || 1)}</li>`)
+    .map((item) => `<li>${item.productCode ? `<b>${escapeHtml(item.productCode)}</b> · ` : ""}${escapeHtml(item.description || "-")}${Number(item.quantity) > 1 ? ` × ${escapeHtml(item.quantity)}` : ""}</li>`)
     .join("");
   const requirement = String(order.requirement || "").trim();
   const normalizedDescription = (value) => String(value || "").toLowerCase().replace(/[\s•\-–—.,၊။]+/g, "").trim();
@@ -7158,14 +8732,23 @@ function productionOrderCardHtml(order) {
     .map((photo, index) => `<button class="order-photo-button" type="button" data-view-production-photo="${escapeHtml(order.id)}|${index}" aria-label="${escapeHtml(photo.name || "Reference photo")} အကြီးချဲ့ကြည့်ရန်"><img src="${photo.dataUrl}" alt="${escapeHtml(photo.name || "Order photo")}" loading="lazy" /></button>`)
     .join("");
   const column = productionOrderColumn(order.status);
-  const statusAction =
-    column === "order"
-      ? `<button class="button secondary tiny-button" type="button" data-production-status="${order.id}|accepted">Accepted</button>`
-      : column === "pending"
-        ? `<button class="button primary tiny-button" type="button" data-production-status="${order.id}|done">Done</button>`
-        : `<button class="button secondary tiny-button" type="button" data-production-status="${order.id}|accepted">Reopen</button>`;
-  const actions = `
-    ${statusAction}
+  const readyForCode = order.status === "ready_for_code";
+  const linkTarget = readyForCode ? productionOrderLinkTarget(order) : null;
+  const canMarkDone = canCompleteProductionOrderManually(order, linkTarget);
+  const primaryAction =
+    canMarkDone
+      ? `<button class="button secondary tiny-button" type="button" data-production-status="${order.id}|done">ပြီးပြီ မှတ်မယ်</button>`
+      : column === "order"
+      ? `<button class="button primary tiny-button" type="button" data-production-status="${order.id}|making">လက်ခံမယ်</button>`
+        : ["accepted", "making"].includes(order.status)
+          ? `<button class="button primary tiny-button" type="button" data-production-status="${order.id}|ready_for_code">Code အသင့်</button>`
+          : linkTarget
+            ? `<button class="button primary tiny-button" type="button" data-production-open-stock="${escapeHtml(order.id)}">Code ထုတ်မယ်</button>`
+            : `<span class="production-row-status">${readyForCode ? "Voucher စစ်ရန်" : "ပြီးပြီ"}</span>`;
+  const secondaryActions = `
+    ${readyForCode || column === "done"
+      ? `<button class="button secondary tiny-button" type="button" data-production-status="${order.id}|making">${readyForCode ? "လုပ်နေဆဲသို့ ပြန်ထားမယ်" : "ပြန်ဖွင့်မယ်"}</button>`
+      : ""}
     ${
       hasPermission("sale")
         ? `<button class="button secondary tiny-button" type="button" data-edit-production-order="${order.id}">Edit</button>
@@ -7175,33 +8758,223 @@ function productionOrderCardHtml(order) {
   `;
 
   return `
-    <article class="production-order-card ${isProductionOrderUrgent(order) ? "urgent" : ""}">
-      <div class="production-order-head">
-        <div>
-          ${voucherPopupButtonByNumber(order.voucherNumber)}
-          <span>${escapeHtml(order.fulfillmentDate || order.orderDate || "-")}</span>
+    <article class="production-order-card" data-due-group="${dueGroup}">
+      <div class="production-order-main">
+        <div class="production-order-copy">
+          ${items ? `<ul>${items}</ul>` : requirementHtml || `<p>ပစ္စည်းအကြောင်းအရာ မရှိပါ</p>`}
+          <div class="production-order-meta">
+            ${voucherPopupButtonByNumber(order.voucherNumber)}
+            <span class="production-due-date" data-due-group="${dueGroup}">${dueDate ? `<time datetime="${escapeHtml(dueDate)}">${escapeHtml(dueDate)}</time>` : "ရက်မသတ်မှတ်ရသေး"}</span>
+            ${urgency ? `<span class="production-urgency-badge">${escapeHtml(urgency)}</span>` : ""}
+          </div>
         </div>
-        <div class="order-badges">
-          <span class="fulfillment-badge ${order.status === "done" ? "delivered" : ""}">${escapeHtml(productionOrderStatusLabel(order.status))}</span>
-          ${urgency ? `<span class="production-urgency-badge">${escapeHtml(urgency)}</span>` : ""}
-        </div>
+        <div class="production-row-action">${primaryAction}</div>
       </div>
-      ${items ? `<ul>${items}</ul>` : requirementHtml || `<p>Requirement only</p>`}
-      ${items ? requirementHtml : ""}
-      ${photos ? `<div class="order-photo-grid">${photos}</div>` : ""}
-      <div class="row-actions">${actions}</div>
+      <details class="production-order-details">
+        <summary>အသေးစိတ်${photos ? ` · ပုံ ${order.photos.length}` : ""}${items && requirementHtml ? " · မှတ်ချက်" : ""}</summary>
+        <div class="production-order-detail-body">
+          <small class="production-job-number">${escapeHtml(productionJobNumber(order))}</small>
+          ${items ? requirementHtml : ""}
+          ${photos ? `<div class="order-photo-grid">${photos}</div>` : ""}
+          ${readyForCode && !linkTarget && !canMarkDone ? '<p>ချိတ်ဆက်ထားတဲ့ Code Pending Item ကို Voucher မှာ ပြန်စစ်ပါ</p>' : ""}
+          ${secondaryActions.trim() ? `<div class="row-actions">${secondaryActions}</div>` : ""}
+        </div>
+      </details>
     </article>
   `;
+}
+
+function recordProductionOrderStatus(order, status, at = new Date().toISOString()) {
+  const history = Array.isArray(order.statusHistory) ? order.statusHistory : [];
+  if (history.length && order.status === status) return;
+  const field = { new: "orderedAt", accepted: "makingStartedAt", making: "makingStartedAt", ready_for_code: "readyForCodeAt", done: "completedAt" }[status];
+  if (field && !order[field]) order[field] = at;
+  order.statusHistory = [...history, {
+    from: history.length || order.status !== status ? order.status || null : null,
+    to: status,
+    at,
+    staffId: currentStaff()?.id || "",
+    staffName: currentStaff()?.name || "",
+  }];
+  order.status = status;
+  order.updatedAt = at;
 }
 
 function updateProductionOrderStatus(id, status) {
   const order = state.productionOrders.find((item) => item.id === id);
   if (!order) return;
-  order.status = status;
-  order.updatedAt = new Date().toISOString();
+  if (status === "done") {
+    if (!canCompleteProductionOrderManually(order, productionOrderLinkTarget(order))) return;
+    if (!confirm(`${productionJobNumber(order)} · ${order.voucherNumber} ကို ပြီးပြီလို့ မှတ်မလား?`)) return;
+  }
+  recordProductionOrderStatus(order, status);
   saveState();
   renderProductionOrders();
   renderHome();
+}
+
+function canCompleteUnlinkedProductionOrder(order, linkTarget) {
+  return order.status === "ready_for_code" && !linkTarget &&
+    !order.sourceSaleId && !order.sourceSaleItemId && !order.linkedSaleId && !order.linkedSaleItemId;
+}
+
+function canCompleteProductionOrderManually(order, linkTarget) {
+  if (order.status === "done") return false;
+  if (canCompleteUnlinkedProductionOrder(order, linkTarget)) return true;
+  if (!order.linkedSaleId || !order.linkedSaleItemId || !order.assignedProductCode) return false;
+  const sale = state.sales.find((item) => item.id === order.linkedSaleId);
+  return Boolean(sale?.items?.some((item) =>
+    item.id === order.linkedSaleItemId && item.productCode === order.assignedProductCode
+  ));
+}
+
+function productionOrderLinkTarget(order) {
+  const normalizedVoucher = String(order?.voucherNumber || "").trim().toLowerCase();
+  const sale =
+    (order?.linkedSaleId && state.sales.find((entry) => entry.id === order.linkedSaleId)) ||
+    (order?.sourceSaleId && state.sales.find((entry) => entry.id === order.sourceSaleId)) ||
+    state.sales.find((entry) => String(entry.voucherNumber || "").trim().toLowerCase() === normalizedVoucher);
+  if (!sale) return null;
+  const pendingItems = pendingCodeItemsForSale(sale);
+  if (order.linkedSaleItemId) {
+    const item = pendingItems.find((entry) => entry.id === order.linkedSaleItemId);
+    return item ? { sale, item } : null;
+  }
+  const orderItemIds = new Set((order.items || []).map((item) => item.id).filter(Boolean));
+  const directMatch = pendingItems.find((item) => item.id === order.sourceSaleItemId || orderItemIds.has(item.id));
+  if (directMatch) return { sale, item: directMatch };
+  if (order.sourceSaleItemId) return null;
+  return pendingItems.length === 1 ? { sale, item: pendingItems[0] } : null;
+}
+
+async function startProductionCodeEntry(orderId) {
+  if (!hasPermission("production") && !hasPermission("sale")) return;
+  const order = state.productionOrders.find((item) => item.id === orderId);
+  if (!order || order.status !== "ready_for_code") return;
+  const target = productionOrderLinkTarget(order);
+  if (!target) {
+    alert("ချိတ်ဆက်ထားတဲ့ Code Pending Item မတွေ့ပါ။ Voucher ကို ပြန်စစ်ပါ");
+    return;
+  }
+  const quantity = Math.max(1, Number(target.item.quantity || 1));
+  if (quantity !== 1) {
+    alert("Code တစ်ခုကို ပန်းစည်းတစ်ခုနဲ့သာချိတ်နိုင်ပါတယ်။ Voucher item ကို တစ်ခုချင်းခွဲပြီး Production တင်ပါ");
+    return;
+  }
+
+  linkingProductionOrderId = order.id;
+  editingStockId = "";
+  els.stockForm.reset();
+  els.stockMode.value = "floral";
+  els.stockForm.productionDate.value = today;
+  els.stockForm.inventoryLocation.value = "shop";
+  const voucherDescription = String(target.item.description || "").trim();
+  const requirement = String(order.requirement || "").trim();
+  const orderDescription = voucherDescription || requirement;
+  els.stockForm.description.value = orderDescription || "Custom Production Order";
+  els.stockForm.salePrice.value = Number(target.item.unitPrice ?? target.item.price ?? 0) || "";
+  stockPhotoDraft = null;
+  els.stockPhotoInput.value = "";
+  renderDropdowns();
+  const preferredCategory = String(target.item.category || "");
+  if (state.categories.some((category) => category.name === preferredCategory)) {
+    els.stockCategory.value = preferredCategory;
+  }
+  renderSubcategories();
+  forceAutoProductCode();
+  const staffName = currentStaff()?.name || "";
+  els.stockForm.florist.value = stockFloristNames.includes(staffName) ? staffName : stockFloristNames[0] || "";
+  renderStockEntryMode();
+
+  els.productionCodeEntryBanner.hidden = false;
+  els.productionCodeEntryTitle.textContent = `${productionJobNumber(order)} · ${target.sale.voucherNumber}`;
+  els.productionCodeEntryDescription.textContent = orderDescription || "Voucher မှာ Description မထည့်ထားပါ";
+  const hasSeparateRequirement = Boolean(requirement) && requirement.toLowerCase() !== orderDescription.toLowerCase();
+  els.productionCodeEntryRequirement.hidden = !hasSeparateRequirement;
+  els.productionCodeEntryRequirement.textContent = hasSeparateRequirement ? `မှတ်ချက် · ${requirement}` : "";
+  els.productionCodeEntryMessage.textContent = "Stock သိမ်းပြီးတာနဲ့ Code ကို Voucher နဲ့ ချိတ်ပေးမယ်။";
+  els.stockStatus.textContent = "Production order အတွက် Stock form ဖြည့်နေသည်";
+  renderStockPhotoDraft();
+  goToView("stock");
+
+  const referencePhoto = (order.photos || []).find((photo) => photo?.dataUrl);
+  if (referencePhoto) {
+    try {
+      els.stockStatus.textContent = "Order reference photo ကို Stock photo အဖြစ်ပြင်ဆင်နေသည်…";
+      const response = await fetch(referencePhoto.dataUrl);
+      stockPhotoDraft = await readStockPhotoFile(await response.blob());
+      renderStockPhotoDraft();
+      els.stockStatus.textContent = "Order ပုံကို ကြိုဖြည့်ပြီးပါပြီ";
+    } catch (error) {
+      els.stockStatus.textContent = "Order ပုံကို ကြိုမဖြည့်နိုင်ပါ။ Stock photo ကိုရွေးပေးပါ";
+    }
+  }
+  els.productionCodeEntryBanner.scrollIntoView({ behavior: "smooth", block: "start" });
+}
+
+function cancelProductionCodeEntry({ resetForm = true } = {}) {
+  linkingProductionOrderId = "";
+  els.productionCodeEntryBanner.hidden = true;
+  els.productionCodeEntryTitle.textContent = "Production Order အတွက် Code ထုတ်နေသည်";
+  els.productionCodeEntryDescription.textContent = "";
+  els.productionCodeEntryRequirement.textContent = "";
+  els.productionCodeEntryRequirement.hidden = true;
+  els.productionCodeEntryMessage.textContent = "";
+  if (!resetForm) return;
+  stockPhotoDraft = null;
+  els.stockPhotoInput.value = "";
+  els.stockForm.reset();
+  els.stockMode.value = "floral";
+  els.stockForm.productionDate.value = today;
+  renderDropdowns();
+  renderStockEntryMode();
+  renderStockPhotoDraft();
+  els.stockStatus.textContent = "Production order ချိတ်ဆက်မှု ပယ်ဖျက်ပြီး";
+}
+
+function completeProductionCodeLink(stockItem) {
+  if (!linkingProductionOrderId) return null;
+  const order = state.productionOrders.find((item) => item.id === linkingProductionOrderId);
+  const target = productionOrderLinkTarget(order);
+  if (!order || order.status !== "ready_for_code" || !target) return null;
+  const linkedAt = new Date().toISOString();
+  const unitCost = saleStockUnitCost(stockItem);
+  const quantity = Math.max(1, Number(target.item.quantity || 1));
+
+  Object.assign(stockItem, {
+    status: "sold",
+    quantityAvailable: 0,
+    saleId: target.sale.id,
+    soldAt: target.sale.saleDate || today,
+    sourceProductionOrderId: order.id,
+    updatedAt: linkedAt,
+  });
+  Object.assign(target.item, {
+    type: "stock",
+    stockId: stockItem.id,
+    productCode: stockItem.productCode,
+    ...(stockItem.moneyBouquet || stockItem.flowerBouquet || stockItem.giftProduct || stockItem.bouquetAddOns?.length ? { description: stockItem.description } : {}),
+    unitCost,
+    cost: unitCost * quantity,
+    pendingBouquetCash: 0,
+    costSource: "production-job",
+    requiresCode: true,
+  });
+  recalculateSaleProductionCost(target.sale);
+  target.sale.updatedAt = linkedAt;
+  recordProductionOrderStatus(order, "done", linkedAt);
+  Object.assign(order, {
+    status: "done",
+    assignedProductCode: stockItem.productCode,
+    linkedSaleId: target.sale.id,
+    linkedSaleItemId: target.item.id,
+    codeAssignedAt: linkedAt,
+    codeAssignedBy: currentStaff()?.name || "Production",
+    updatedAt: linkedAt,
+  });
+  linkingProductionOrderId = "";
+  els.productionCodeEntryBanner.hidden = true;
+  return { order, sale: target.sale, item: target.item };
 }
 
 function editProductionOrder(id) {
@@ -7340,7 +9113,7 @@ function firstPaymentDate(sale) {
 }
 
 function saleCostDate(sale) {
-  return firstPaymentDate(sale) || sale.saleDate;
+  return firstPaymentDate(sale) || "";
 }
 
 function saleItemCost(item, stockItems = state.stock, lookup = null) {
@@ -7396,7 +9169,10 @@ function syncSaleCostsForStock(stockId) {
 }
 
 function soldItemCostForSales(sales) {
-  return sales.reduce((sum, sale) => sum + saleProductionCost(sale), 0);
+  return sales.reduce((sum, sale) => {
+    if (!firstPaymentDate(sale)) return sum;
+    return sum + saleProductionCost(sale);
+  }, 0);
 }
 
 function soldItemCostInCurrentPeriod() {
@@ -7425,6 +9201,7 @@ function paymentTotal(payments) {
 }
 
 function releaseSaleStock(sale) {
+  const changedAt = new Date().toISOString();
   (sale.items || []).forEach((item) => {
     const stockItem = state.stock.find((stock) => stock.id === item.stockId);
     if (!stockItem) return;
@@ -7437,21 +9214,30 @@ function releaseSaleStock(sale) {
       }
       stockItem.quantityAvailable = Number(stockItem.quantityAvailable || 0) + Math.max(1, Number(item.quantity || 1));
       stockItem.status = stockItem.quantityAvailable > 0 ? "available" : "sold";
+      stockItem.updatedAt = changedAt;
       return;
     }
     if (item.type !== "stock") return;
     if (stockItem.saleId === sale.id) {
       stockItem.status = "available";
+      stockItem.quantityAvailable = 1;
       delete stockItem.saleId;
       delete stockItem.soldAt;
+      stockItem.updatedAt = changedAt;
     }
   });
 }
 
 function applySaleStock(sale) {
+  const changedAt = new Date().toISOString();
   (sale.items || []).forEach((item) => {
     const stockItem = state.stock.find((stock) => stock.id === item.stockId);
     if (!stockItem) return;
+    if (item.moveToShopOnSale && !isShopInventoryItem(stockItem)) {
+      stockItem.inventoryLocation = "shop";
+      stockItem.movedToShopAt = new Date().toISOString();
+      stockItem.movedToShopByVoucher = sale.voucherNumber || sale.id;
+    }
     if (item.type === "sku_stock") {
       if (isCashInventoryItem(stockItem)) {
         stockItem.quantityAvailable = 0;
@@ -7461,12 +9247,15 @@ function applySaleStock(sale) {
       }
       stockItem.quantityAvailable = Math.max(0, Number(stockItem.quantityAvailable || 0) - Math.max(1, Number(item.quantity || 1)));
       stockItem.status = stockItem.quantityAvailable > 0 ? "available" : "sold";
+      stockItem.updatedAt = changedAt;
       return;
     }
     if (item.type === "stock") {
       stockItem.status = "sold";
+      stockItem.quantityAvailable = 0;
       stockItem.saleId = sale.id;
       stockItem.soldAt = sale.saleDate;
+      stockItem.updatedAt = changedAt;
     }
   });
 }
@@ -7474,7 +9263,7 @@ function applySaleStock(sale) {
 function moveStockInventory(id) {
   if (!hasPermission("stock")) return;
   const item = state.stock.find((stockItem) => stockItem.id === id);
-  if (!item || item.status === "sold") return;
+  if (!item || item.status !== "available") return;
   const previousLocation = item.inventoryLocation === "pending" ? "pending" : "shop";
   item.inventoryLocation = previousLocation === "pending" ? "shop" : "pending";
   item.updatedAt = new Date().toISOString();
@@ -7489,13 +9278,46 @@ function moveStockInventory(id) {
   });
 }
 
-let selectedStockAuditId = "";
+function toggleStockReservation(id) {
+  if (!hasPermission("stock")) return;
+  const item = state.stock.find((stockItem) => stockItem.id === id);
+  if (
+    !item ||
+    item.itemType === "sku" ||
+    !isShopInventoryItem(item) ||
+    !["available", "reserved"].includes(item.status)
+  ) return;
+
+  const isReserving = item.status === "available";
+  item.status = isReserving ? "reserved" : "available";
+  item.updatedAt = new Date().toISOString();
+  if (isReserving) {
+    item.reservedAt = item.updatedAt;
+    item.reservedBy = currentStaff()?.name || "Staff";
+  } else {
+    item.reservedAt = "";
+    item.reservedBy = "";
+  }
+  saveState();
+  renderAll();
+  showActionNotice({
+    type: "success",
+    eyebrow: "Customer Catalog",
+    title: isReserving ? `${item.productCode} Reserved လုပ်ပြီးပါပြီ` : `${item.productCode} Available ပြန်ထားပြီးပါပြီ`,
+    message: isReserving
+      ? "Customer catalog မှာ ဒီပန်းစည်း မပေါ်တော့ပါ။"
+      : "Customer catalog မှာ ဒီပန်းစည်း ပြန်ပေါ်လာပါမယ်။",
+    details: [item.description || "Description မရှိပါ"],
+  });
+}
+
+let selectedStockAuditId = localStorage.getItem(STOCK_AUDIT_SELECTION_KEY) || "";
 const pendingAuditSplitEnabled = false;
 
 function stockAuditExpected(stock, location) {
   return stock.filter((item) => !isCashInventoryItem(item)
     && (item.inventoryLocation === "pending" ? "pending" : "shop") === location
-    && (item.itemType === "sku" ? Number(item.quantityAvailable || 0) > 0 : item.status === "available"))
+    && (item.itemType === "sku" ? Number(item.quantityAvailable || 0) > 0 : item.status !== "sold"))
     .map((item) => ({ stockId: item.id, productCode: item.productCode, description: item.description || "", paperColor: item.paperColor || "", itemType: item.itemType || "floral", quantity: item.itemType === "sku" ? Number(item.quantityAvailable) : 1 }));
 }
 
@@ -7641,17 +9463,23 @@ function sortAuditRows(rows, mode, describe) {
   }).map(({ row }) => row);
 }
 
+function stockAuditRecordedAt(audit) {
+  return audit?.completedAt || audit?.startedAt || "";
+}
+
 function renderStockAudit() {
-  const sessions = [...state.stockAudits].sort((a, b) => String(b.startedAt).localeCompare(String(a.startedAt)));
-  if (!sessions.some((audit) => audit.id === selectedStockAuditId)) selectedStockAuditId = sessions[0]?.id || "";
-  document.querySelector("#auditSession").innerHTML = sessions.length ? sessions.map((audit) => `<option value="${escapeHtml(audit.id)}" ${audit.id === selectedStockAuditId ? "selected" : ""}>${escapeHtml(new Date(audit.startedAt).toLocaleString())} · ${escapeHtml(inventoryLocationLabel(audit.location))} · ${audit.completedAt ? "ပြီးဆုံး" : "စစ်ဆဲ"}</option>`).join("") : '<option value="">မှတ်တမ်းမရှိသေးပါ</option>';
+  const sessions = [...state.stockAudits].sort((a, b) => String(stockAuditRecordedAt(b)).localeCompare(String(stockAuditRecordedAt(a))));
+  if (!sessions.some((audit) => audit.id === selectedStockAuditId)) {
+    selectedStockAuditId = (sessions.find((audit) => !audit.completedAt) || sessions[0])?.id || "";
+  }
+  if (selectedStockAuditId) {
+    try { localStorage.setItem(STOCK_AUDIT_SELECTION_KEY, selectedStockAuditId); } catch {}
+  }
+  document.querySelector("#auditSession").innerHTML = sessions.length ? sessions.map((audit) => `<option value="${escapeHtml(audit.id)}" ${audit.id === selectedStockAuditId ? "selected" : ""}>${escapeHtml(new Date(stockAuditRecordedAt(audit)).toLocaleString())} · ${escapeHtml(inventoryLocationLabel(audit.location))} · ${audit.completedAt ? "ပြီးဆုံး" : "စစ်ဆဲ"}</option>`).join("") : '<option value="">မှတ်တမ်းမရှိသေးပါ</option>';
   const audit = currentStockAudit();
   document.querySelector("#auditSplitPending").hidden = !pendingAuditSplitEnabled || currentStaff()?.role !== "admin";
   document.querySelector("#auditSplitPending").disabled = !pendingAuditSplitEnabled || currentStaff()?.role !== "admin" || !audit?.completedAt || audit.location !== "shop";
-  const latest = sessions.find((row) => row.location === document.querySelector("#auditLocation").value);
-  const next = latest ? new Date(latest.startedAt) : null;
-  if (next) next.setDate(next.getDate() + 5);
-  document.querySelector("#auditSchedule").textContent = next ? `နောက်တစ်ကြိမ် စစ်ရန်: ${next.toLocaleDateString()}${next <= new Date() ? " — စစ်ရန်ရက်ရောက်ပါပြီ" : ""}` : "၅ ရက်တစ်ကြိမ် stock စစ်ဆေးရန်";
+  document.querySelector("#auditSchedule").textContent = `ယနေ့ စာရင်းစစ်ရက်: ${new Date().toLocaleDateString()}`;
   const closed = !audit || Boolean(audit.completedAt) || !hasPermission("inventory");
   document.querySelector("#auditEdit").hidden = currentStaff()?.role !== "admin";
   document.querySelector("#auditEdit").disabled = currentStaff()?.role !== "admin" || !audit;
@@ -7662,7 +9490,7 @@ function renderStockAudit() {
   for (const id of ["auditBarcode", "auditScanButton", "auditFinish"]) document.getElementById(id).disabled = closed;
   document.querySelector("#auditQty").disabled = closed;
   const captured = state.stockAuditScans.filter((scan) => scan.auditId === audit?.id);
-  if (addScannedLiveStockToAudit(audit, captured, state.stock)) saveState();
+  if (addScannedLiveStockToAudit(audit, captured, state.stock)) saveState({ stockAudit: true });
   const report = audit ? reconcileStockAudit(audit, captured) : { matched: [], exceptions: [] };
   const scans = new Map(report.matched.map((scan) => [scan.stockId, scan]));
   const expected = audit?.expected || [];
@@ -7733,7 +9561,7 @@ function stockAuditReportHtml(audit, scans, stock = []) {
   const missing = audit.expected.filter((item) => !matched.has(item.stockId));
   const dateText = (value) => value ? new Date(value).toLocaleString("en-GB") : "-";
   const table = (headers, rows) => `<table><thead><tr>${headers.map((cell) => `<th>${escapeHtml(cell)}</th>`).join("")}</tr></thead><tbody>${rows.length ? rows.map((row) => `<tr>${row.map((cell) => `<td>${escapeHtml(cell ?? "-")}</td>`).join("")}</tr>`).join("") : `<tr><td colspan="${headers.length}">မရှိပါ / None</td></tr>`}</tbody></table>`;
-  return `<!doctype html><html lang="my"><head><meta charset="utf-8"><title>B3 Stock Audit ${escapeHtml(audit.startedAt.slice(0, 10))}</title><style>
+  return `<!doctype html><html lang="my"><head><meta charset="utf-8"><title>B3 Stock Audit ${escapeHtml(new Date(stockAuditRecordedAt(audit)).toLocaleDateString("en-CA"))}</title><style>
     @page { size: A4; margin: 16mm 13mm; }
     * { box-sizing: border-box; }
     body { font-family: "Myanmar Text", "Noto Sans Myanmar", Arial, sans-serif; font-size: 10pt; line-height: 1.65; color: #222; margin: 0; }
@@ -7749,6 +9577,7 @@ function stockAuditReportHtml(audit, scans, stock = []) {
     <div class="controls"><button onclick="window.print()">Print / Save as PDF</button><p>Destination တွင် Save as PDF ကိုရွေးပါ။</p></div>
     <div class="brand">B3 FLORAL EBS</div><h1>Stock စာရင်းစစ် Report</h1>
     <div class="meta">နေရာ: ${escapeHtml(inventoryLocationLabel(audit.location))}<br>
+    စာရင်းစစ်ရက်: ${escapeHtml(dateText(stockAuditRecordedAt(audit)))}<br>
     စတင်ချိန်: ${escapeHtml(dateText(audit.startedAt))} · စတင်သူ: ${escapeHtml(audit.startedBy || "-")}<br>
     ပြီးဆုံးချိန်: ${escapeHtml(dateText(audit.completedAt))} · အတည်ပြုသူ: ${escapeHtml(audit.completedBy || "-")}<br>
     မှတ်တမ်း: ${escapeHtml(audit.id)}</div>
@@ -7778,7 +9607,52 @@ function printStockAuditReport() {
   win.document.fonts.ready.then(() => { win.focus(); win.print(); });
 }
 
+function inventoryMoneyBouquetQuery(keyword) {
+  const match = normalizedSalesProductText(keyword).match(/^(\d[\d,]*)\s*(?:[x×]|\s)\s*(\d+)(?:\s+(.*))?$/);
+  if (!match) return null;
+  const denomination = Number(match[1].replaceAll(",", ""));
+  const noteCount = Number(match[2]);
+  if (!MONEY_BOUQUET_DENOMINATIONS.includes(denomination) || !Number.isSafeInteger(noteCount) || noteCount < 1) return null;
+  return { denomination, noteCount, remaining: match[3] || "" };
+}
+
+function inventoryMoneyBouquetGroups(stock, location) {
+  const available = new Map();
+  for (const item of stock) {
+    if (item.itemType === "sku" || item.status !== "available") continue;
+    if (location !== "all" && (item.inventoryLocation === "pending" ? "pending" : "shop") !== location) continue;
+    const denomination = Number(item.moneyBouquet?.denomination);
+    const noteCount = Number(item.moneyBouquet?.noteCount);
+    if (!MONEY_BOUQUET_DENOMINATIONS.includes(denomination) || !Number.isSafeInteger(noteCount) || noteCount < 1) continue;
+    if (!available.has(denomination)) available.set(denomination, new Map());
+    const groups = available.get(denomination);
+    groups.set(noteCount, (groups.get(noteCount) || 0) + 1);
+  }
+  return available;
+}
+
+function renderInventoryMoneyGroups(location) {
+  const groups = inventoryMoneyBouquetGroups(state.stock, location);
+  document.querySelector("#inventoryMoneyGroupList").innerHTML = groups.size
+    ? MONEY_BOUQUET_DENOMINATIONS.filter((value) => groups.has(value)).map((value) => `
+        <section class="inventory-money-group">
+          <h3>${value.toLocaleString("en-US")} ကျပ်တန်</h3>
+          <div>
+            ${[...groups.get(value)].sort(([a], [b]) => a - b).map(([count, total]) => `
+              <button class="button secondary" type="button" data-inventory-money-group="${value} ${count}">
+                <span>${count} ရွက်</span><strong>${total} စည်း</strong>
+              </button>
+            `).join("")}
+          </div>
+        </section>
+      `).join("")
+    : '<div class="empty compact-empty">ဒီ Inventory မှာ အုပ်စုဖွဲ့ပြလို့ရတဲ့ ငွေသားပန်းစည်း လက်ကျန်မရှိပါ</div>';
+}
+
 function renderInventory() {
+  const mobile = globalThis.matchMedia?.("(max-width: 700px)").matches ?? false;
+  const pageSize = mobile ? 20 : INVENTORY_PAGE_SIZE;
+  const cards = document.querySelector("#inventoryCards");
   const inventoryTimestampText = (item) => {
     const value = item?.productionStartedAt || item?.createdAt || "";
     if (!value) return "Time မမှတ်ထားပါ";
@@ -7803,12 +9677,26 @@ function renderInventory() {
     renderInventorySubcategoryFilter();
   }
   const keyword = els.inventorySearch.value.trim().toLowerCase();
+  const moneyQuery = inventoryMoneyBouquetQuery(keyword);
+  const remainingSearch = moneyQuery ? moneyQuery.remaining : keyword;
+  const searchTerms = remainingSearch ? remainingSearch.split(/\s+/) : [];
   const filter = els.inventoryFilter.value;
-  const typeFilter = els.inventoryTypeFilter.value;
   const locationFilter = els.inventoryLocationFilter.value;
+  if (document.querySelector("#inventoryMoneyGroups").open) renderInventoryMoneyGroups(locationFilter);
   const categoryFilter = els.inventoryCategoryFilter.value;
   const subCategoryFilter = els.inventorySubCategoryFilter.value;
-  const queryKey = JSON.stringify([keyword, filter, typeFilter, locationFilter, categoryFilter, subCategoryFilter]);
+  const moneyCategory = isMoneyBouquetCategory(categoryFilter) && !isCashInventoryItem({ category: categoryFilter });
+  els.inventoryTypeFilter.hidden = moneyCategory;
+  els.inventoryNoteCountFilter.hidden = !moneyCategory;
+  if (!moneyCategory) els.inventoryNoteCountFilter.value = "";
+  const typeFilter = moneyCategory ? "all" : els.inventoryTypeFilter.value;
+  const denominationFilter = moneyCategory ? subCategoryFilter : "";
+  const noteCountFilter = els.inventoryNoteCountFilter.value;
+  const filterCount = [filter !== "all", typeFilter !== "all", categoryFilter, subCategoryFilter, noteCountFilter].filter(Boolean).length;
+  const filterBadge = document.querySelector("#inventoryFilterCount");
+  filterBadge.hidden = !filterCount;
+  filterBadge.textContent = filterCount ? String(filterCount) : "";
+  const queryKey = JSON.stringify([keyword, filter, typeFilter, locationFilter, categoryFilter, subCategoryFilter, noteCountFilter, mobile]);
   if (queryKey !== inventoryQueryKey) {
     inventoryQueryKey = queryKey;
     inventoryPage = 1;
@@ -7825,14 +9713,26 @@ function renderInventory() {
     .filter((item) => typeFilter === "all" || (typeFilter === "sku" ? item.itemType === "sku" : item.itemType !== "sku"))
     .filter((item) => locationFilter === "all" || (item.inventoryLocation === "pending" ? "pending" : "shop") === locationFilter)
     .filter((item) => !categoryFilter || item.category === categoryFilter)
-    .filter((item) => !subCategoryFilter || item.subCategory === subCategoryFilter)
+    .filter((item) => !subCategoryFilter || (moneyCategory
+      ? Number(item.moneyBouquet?.denomination) === Number(denominationFilter)
+      : item.subCategory === subCategoryFilter))
+    .filter((item) => !noteCountFilter || Number(item.moneyBouquet?.noteCount) === Number(noteCountFilter))
+    .filter((item) => !moneyQuery || (
+      Number(item.moneyBouquet?.denomination) === moneyQuery.denomination &&
+      Number(item.moneyBouquet?.noteCount) === moneyQuery.noteCount
+    ))
     .filter((item) => {
-      if (!keyword) return true;
+      if (!searchTerms.length) return true;
       const voucher = inventorySale(item);
-      const text = `${item.productCode} ${item.description} ${item.category} ${item.subCategory} ${item.paperColor} ${item.florist} ${item.itemType} ${item.productionDate} ${item.productionStartedAt || ""} ${item.createdAt || ""} ${inventoryTimestampText(item)} ${inventoryLocationLabel(item.inventoryLocation)} ${voucher?.salePerson || "-"} ${voucher?.voucherNumber || ""}`.toLowerCase();
-      return text.includes(keyword);
+      const text = `${item.productCode} ${item.description} ${item.category} ${item.subCategory} ${stockSubcategoryLabel(item.subCategory || "")} ${item.paperColor} ${item.florist} ${item.itemType} ${item.productionDate} ${item.productionStartedAt || ""} ${item.createdAt || ""} ${inventoryTimestampText(item)} ${inventoryLocationLabel(item.inventoryLocation)} ${voucher?.salePerson || "-"} ${voucher?.voucherNumber || ""}`.toLowerCase();
+      return searchTerms.every((term) => text.includes(term));
     })
     .sort((a, b) => {
+      if (keyword) {
+        const exactA = String(a.productCode || "").toLowerCase() === keyword;
+        const exactB = String(b.productCode || "").toLowerCase() === keyword;
+        if (exactA !== exactB) return exactA ? -1 : 1;
+      }
       const aKey = a.createdAt || a.productionDate || "";
       const bKey = b.createdAt || b.productionDate || "";
       const dateCompare = String(bKey).localeCompare(String(aKey));
@@ -7840,25 +9740,42 @@ function renderInventory() {
       return String(b.productCode || "").localeCompare(String(a.productCode || ""));
     });
 
-  const pageCount = Math.max(1, Math.ceil(rows.length / INVENTORY_PAGE_SIZE));
+  const pageCount = Math.max(1, Math.ceil(rows.length / pageSize));
+  const availableTotal = document.querySelector("#inventoryAvailableTotal");
+  availableTotal.hidden = filter !== "available";
+  if (filter === "available") {
+    const quantity = rows.reduce((sum, item) => {
+      if (isCashInventoryItem(item)) return sum;
+      return sum + (item.itemType === "sku" ? Math.max(0, Number(item.quantityAvailable) || 0) : 1);
+    }, 0);
+    availableTotal.textContent = `လက်ကျန် စုစုပေါင်း ${quantity.toLocaleString("en-US")} ခု`;
+  }
+  document.querySelector("#inventoryPages").hidden = filter === "available" && pageCount === 1;
   inventoryPage = Math.max(1, Math.min(inventoryPage, pageCount));
-  const pageStart = (inventoryPage - 1) * INVENTORY_PAGE_SIZE;
+  const pageStart = (inventoryPage - 1) * pageSize;
   document.querySelector("#inventoryPageInfo").textContent = rows.length
-    ? `${pageStart + 1}–${Math.min(pageStart + INVENTORY_PAGE_SIZE, rows.length)} / ${rows.length} · Page ${inventoryPage} / ${pageCount}`
+    ? `${pageStart + 1}–${Math.min(pageStart + pageSize, rows.length)} / ${rows.length} · Page ${inventoryPage} / ${pageCount}`
     : "0 records";
   document.querySelector("#inventoryPreviousPage").disabled = inventoryPage <= 1;
   document.querySelector("#inventoryNextPage").disabled = inventoryPage >= pageCount;
+  const pageTarget = mobile ? cards : els.inventoryTable;
+  const otherTarget = mobile ? els.inventoryTable : cards;
+  otherTarget.innerHTML = "";
   if (!rows.length) {
-    els.inventoryTable.innerHTML = `<tr><td colspan="15"><div class="empty">Stock record မရှိသေးပါ</div></td></tr>`;
+    const empty = `<div class="empty">${keyword || filterCount ? "ရှာထားတဲ့ Stock မတွေ့ပါ" : "Stock record မရှိသေးပါ"}</div>`;
+    pageTarget.innerHTML = mobile ? empty : `<tr><td colspan="15">${empty}</td></tr>`;
     return;
   }
 
-  els.inventoryTable.innerHTML = rows
-    .slice(pageStart, pageStart + INVENTORY_PAGE_SIZE)
+  pageTarget.innerHTML = rows
+    .slice(pageStart, pageStart + pageSize)
     .map(
       (item) => {
         const isSku = item.itemType === "sku";
         const isCashDenomination = isCashInventoryItem(item);
+        const skuVoucherSales = isSku && !isCashDenomination ? inventorySkuVoucherSales(item) : [];
+        const skuVoucherQuantity = skuVoucherSales.reduce((sum, entry) => sum + entry.quantity, 0);
+        const skuSalePeople = [...new Set(skuVoucherSales.map((entry) => entry.sale.salePerson).filter(Boolean))];
         const qtyText = isCashDenomination ? "Non-stock" : isSku ? `${Number(item.quantityAvailable || 0)} / ${Number(item.quantityTotal || 0)}` : "1";
         const cashCost = stockUnitCost(item);
         const costText = isSku
@@ -7868,17 +9785,75 @@ function renderInventory() {
           : money(cashCost);
         const statusText = isCashDenomination ? "non-stock" : isSku ? (Number(item.quantityAvailable || 0) > 0 ? "available" : "sold") : item.status;
         const voucher = !isSku && item.status === "sold" ? inventorySale(item) : null;
-        const voucherCell =
-          voucher && hasPermission("vouchers")
+        const voucherCell = isSku
+          ? skuVoucherSales.length && hasPermission("sale")
+            ? `<button class="text-button" type="button" data-inventory-sku-sales="${escapeHtml(item.id)}">${skuVoucherSales.length} Voucher · ${skuVoucherQuantity} ခု</button>`
+            : escapeHtml(skuVoucherSales.length ? `${skuVoucherSales.length} Voucher · ${skuVoucherQuantity} ခု` : "-")
+          : voucher && hasPermission("vouchers")
             ? `<button class="text-button" type="button" data-inventory-voucher="${voucher.id}">${escapeHtml(voucher.voucherNumber)}</button>`
             : escapeHtml(voucher?.voucherNumber || "-");
+        const photo = item.photo?.key
+              ? `<button class="inventory-photo-button" type="button" data-action="photo" data-id="${escapeHtml(item.id)}" title="${escapeHtml(item.productCode)} ပုံကြည့်ရန်"><img src="${escapeHtml(stockPhotoUrl(item.photo))}" alt="${escapeHtml(item.productCode)} ပန်းစည်းပုံ" loading="lazy" /></button>`
+              : `<span class="inventory-photo-empty" title="Photo မရှိပါ" aria-label="Photo မရှိပါ">—</span>`;
+        const actions = `<div class="row-actions">
+              ${
+                hasPermission("stock")
+                  ? `<button class="icon-button" type="button" data-action="edit" data-id="${escapeHtml(item.id)}" title="Edit stock">E</button>`
+                  : ""
+              }
+              <button class="icon-button" type="button" data-action="print" data-id="${escapeHtml(item.id)}" title="Print sticker">P</button>
+              ${
+                !isSku && item.inventoryLocation !== "pending" && ["available", "reserved"].includes(item.status) && hasPermission("stock")
+                  ? `<button class="text-button inventory-reserve-button ${item.status === "reserved" ? "is-release" : ""}" type="button" data-action="reserve" data-id="${escapeHtml(item.id)}">${item.status === "reserved" ? "Available ပြန်ထား" : "Reserve"}</button>`
+                  : ""
+              }
+              ${
+                item.status === "available" && hasPermission("stock")
+                  ? `<button class="text-button inventory-move-button" type="button" data-action="move-inventory" data-id="${escapeHtml(item.id)}">${item.inventoryLocation === "pending" ? "ဆိုင်သို့ပို့" : "မရောက်သေးသို့ရွှေ့"}</button>`
+                  : ""
+              }
+              ${
+                item.status === "available" && hasPermission("stock")
+                  ? `<button class="icon-button danger" type="button" data-action="delete" data-id="${escapeHtml(item.id)}" title="Delete stock">${lucideMarkup("trash-2")}</button>`
+                  : ""
+              }
+            </div>`;
+        const status = `<span class="stock-badge ${statusText === "sold" ? "sold" : statusText === "reserved" ? "reserved" : ""}">${escapeHtml(statusText)}</span>`;
+        const bouquet = !isSku ? item.moneyBouquet : null;
+        const categoryDetails = bouquet
+          ? `${Number(bouquet.denomination).toLocaleString("en-US")} ကျပ်တန် · ${escapeHtml(bouquet.noteCount)} ရွက်`
+          : escapeHtml(stockSubcategoryLabel(item.subCategory || item.paperColor));
+        if (mobile) {
+          return `<article class="inventory-card">
+            <div class="inventory-card-main">
+              ${photo}
+              <div class="inventory-card-content">
+                <div class="inventory-card-heading"><strong>${escapeHtml(item.productCode)}</strong>${status}</div>
+                <p>${escapeHtml(item.description || "—")}</p>
+                <div class="inventory-card-meta"><span>${escapeHtml(item.category || "")}${isSku ? ` · Qty ${escapeHtml(qtyText)}` : ""}</span><strong>${money(item.salePrice)}</strong></div>
+              </div>
+            </div>
+            <details>
+              <summary>အသေးစိတ်</summary>
+              <dl class="inventory-card-details">
+                <div><dt>ထုတ်လုပ် / ဝယ်ယူချိန်</dt><dd>${escapeHtml(item.productionDate || "")} · ${escapeHtml(inventoryTimestampText(item))}</dd></div>
+                ${bouquet
+                  ? `<div><dt>ငွေစက္ကူတန်ဖိုး</dt><dd>${money(bouquet.denomination)}</dd></div>
+                     <div><dt>အရွက်ရေ</dt><dd>${escapeHtml(bouquet.noteCount)} ရွက်</dd></div>
+                     <div><dt>စက္ကူအရောင်</dt><dd>${escapeHtml(item.paperColor || "—")}</dd></div>`
+                  : `<div><dt>အမျိုးအစားခွဲ / စက္ကူ</dt><dd>${categoryDetails || "—"}</dd></div>`}
+                <div><dt>ကုန်ကျငွေ</dt><dd>${costText}</dd></div>
+                ${!isSku && item.florist ? `<div><dt>Florist</dt><dd>${escapeHtml(item.florist)}</dd></div>` : ""}
+                ${statusText === "reserved" ? `<div><dt>Reserve လုပ်သူ</dt><dd>${escapeHtml(item.reservedBy || "Staff")}</dd></div>` : ""}
+                ${voucher || skuVoucherSales.length ? `<div><dt>Voucher / ရောင်းသူ</dt><dd>${voucherCell} ${escapeHtml(isSku ? skuSalePeople.join(", ") : voucher?.salePerson || "")}</dd></div>` : ""}
+              </dl>
+              ${actions}
+            </details>
+          </article>`;
+        }
         return `
         <tr>
-          <td class="inventory-photo-cell">
-            ${item.photo?.key
-              ? `<button class="inventory-photo-button" type="button" data-action="photo" data-id="${escapeHtml(item.id)}" title="${escapeHtml(item.productCode)} ပုံကြည့်ရန်"><img src="${escapeHtml(stockPhotoUrl(item.photo))}" alt="${escapeHtml(item.productCode)} ပန်းစည်းပုံ" loading="lazy" /></button>`
-              : `<span class="inventory-photo-empty" title="Photo မရှိပါ" aria-label="Photo မရှိပါ">—</span>`}
-          </td>
+          <td class="inventory-photo-cell">${photo}</td>
           <td><strong>${escapeHtml(item.productCode)}</strong></td>
           <td><span class="stock-badge ${isSku ? "sku" : ""}">${isSku ? "SKU" : "Floral"}</span></td>
           <td class="inventory-production-time">
@@ -7886,40 +9861,71 @@ function renderInventory() {
             <span>${escapeHtml(inventoryTimestampText(item))}</span>
           </td>
           <td>${escapeHtml(item.description)}</td>
-          <td>${escapeHtml(item.category)}<br><span class="muted">${escapeHtml(item.subCategory || item.paperColor)}</span></td>
+          <td>${escapeHtml(item.category)}<br><span class="muted">${categoryDetails}</span></td>
           <td>${escapeHtml(qtyText)}</td>
           <td>${costText}</td>
           <td>${money(item.salePrice)}</td>
           <td>${escapeHtml(isSku ? "Purchase" : item.florist)}</td>
-          <td>${escapeHtml(!isSku && item.status === "sold" ? voucher?.salePerson || "-" : "-")}</td>
+          <td>${escapeHtml(isSku ? skuSalePeople.join(", ") || "-" : item.status === "sold" ? voucher?.salePerson || "-" : "-")}</td>
           <td>${voucherCell}</td>
           <td><span class="stock-badge inventory-location ${item.inventoryLocation === "pending" ? "pending" : "shop"}">${escapeHtml(inventoryLocationLabel(item.inventoryLocation))}</span></td>
-          <td><span class="stock-badge ${statusText === "sold" ? "sold" : ""}">${escapeHtml(statusText)}</span></td>
-          <td>
-            <div class="row-actions">
-              ${
-                hasPermission("stock")
-                  ? `<button class="icon-button" type="button" data-action="edit" data-id="${item.id}" title="Edit stock">E</button>`
-                  : ""
-              }
-              <button class="icon-button" type="button" data-action="print" data-id="${item.id}" title="Print sticker">P</button>
-              ${
-                item.status === "available" && hasPermission("stock")
-                  ? `<button class="text-button inventory-move-button" type="button" data-action="move-inventory" data-id="${item.id}">${item.inventoryLocation === "pending" ? "ဆိုင်သို့ပို့" : "မရောက်သေးသို့ရွှေ့"}</button>`
-                  : ""
-              }
-              ${
-                item.status === "available" && hasPermission("stock")
-                  ? `<button class="icon-button danger" type="button" data-action="delete" data-id="${item.id}" title="Delete stock">${lucideMarkup("trash-2")}</button>`
-                  : ""
-              }
-            </div>
-          </td>
+          <td><span class="stock-badge ${statusText === "sold" ? "sold" : statusText === "reserved" ? "reserved" : ""}">${escapeHtml(statusText)}</span>${statusText === "reserved" ? `<br><span class="muted">${escapeHtml(item.reservedBy || "Staff")}</span>` : ""}</td>
+          <td>${actions}</td>
         </tr>
       `;
       }
     )
     .join("");
+}
+
+function inventorySkuVoucherSales(stockItem, sales = state.sales) {
+  const stockId = String(stockItem?.id || "");
+  const productCode = normalizeCode(stockItem?.productCode);
+  return (sales || [])
+    .map((sale) => {
+      const matchingItems = (sale.items || []).filter((item) => {
+        if (item.stockId) return String(item.stockId) === stockId;
+        return productCode && normalizeCode(item.productCode) === productCode;
+      });
+      const quantity = matchingItems.reduce(
+        (sum, item) => sum + Math.max(1, Number(item.quantity || 1)),
+        0
+      );
+      return quantity > 0 ? { sale, quantity } : null;
+    })
+    .filter(Boolean)
+    .sort((left, right) =>
+      String(right.sale.saleDate || "").localeCompare(String(left.sale.saleDate || "")) ||
+      String(right.sale.voucherNumber || "").localeCompare(String(left.sale.voucherNumber || ""), undefined, { numeric: true })
+    );
+}
+
+function openInventorySkuSalesModal(stockId) {
+  const stockItem = state.stock.find((item) => item.id === stockId);
+  if (!stockItem || !isQuantityTrackedSku(stockItem)) return;
+  const voucherSales = inventorySkuVoucherSales(stockItem);
+  const soldQuantity = voucherSales.reduce((sum, entry) => sum + entry.quantity, 0);
+  els.inventorySkuSalesTitle.textContent = `${stockItem.productCode} ရောင်းထားသော Voucher များ`;
+  els.inventorySkuSalesBody.innerHTML = `
+    <div class="payment-history-summary">
+      <strong>${escapeHtml(stockItem.productCode)}</strong>
+      <span>${escapeHtml(stockItem.description || "Description မရှိပါ")}</span>
+      <small>အဝယ်စုစုပေါင်း ${Number(stockItem.quantityTotal || 0)} ခု · Voucher မှရောင်း ${soldQuantity} ခု · လက်ကျန် ${Number(stockItem.quantityAvailable || 0)} ခု</small>
+    </div>
+    <div class="payment-history-list">
+      ${voucherSales.length
+        ? voucherSales
+            .map(
+              ({ sale, quantity }) => `
+                <button class="mini-row payment-voucher-row" type="button" data-edit-inventory-voucher="${escapeHtml(sale.id)}">
+                  <span><b>${escapeHtml(sale.voucherNumber || "Voucher")}</b><br>${escapeHtml(sale.saleDate || "-")} · ${escapeHtml(sale.salePerson || "-")}<br><small>နှိပ်ပြီး Voucher ပြင်ရန်</small></span>
+                  <strong>${quantity} ခု</strong>
+                </button>`
+            )
+            .join("")
+        : `<div class="empty">ဒီ SKU ကိုရောင်းထားသော Voucher မှတ်တမ်းမတွေ့ပါ</div>`}
+    </div>`;
+  openModal(els.inventorySkuSalesModal);
 }
 function dailyTransferPaymentChannel(paymentType) {
   const normalized = String(paymentType || "").trim().toLowerCase().replace(/[\s_-]+/g, "");
@@ -8177,7 +10183,7 @@ function transferDailySummary() {
 }
 
 function renderSummary() {
-  const sales = state.sales.filter((sale) => isInPeriod(sale.saleDate));
+  const sales = state.sales.filter((sale) => isInPeriod(saleCostDate(sale)));
   const expenses = state.expenses.filter((expense) => isInPeriod(expense.expenseDate));
   const payments = periodPayments();
   const cashReceived = paymentTotal(payments);
@@ -8189,11 +10195,27 @@ function renderSummary() {
   els.summaryExpense.textContent = money(expenseTotal);
   els.summaryProfit.textContent = money(cashReceived - costTotal - expenseTotal);
 
+  const chocolate = chocolateSalesSummary(sales);
+  els.summaryChocolateSales.textContent = money(chocolate.sales);
+  els.summaryChocolateCost.textContent = money(chocolate.cost);
+  els.summaryChocolateProfit.textContent = money(chocolate.profit);
+  els.summaryChocolateProfit.closest("article")?.classList.toggle("is-negative", chocolate.profit < 0);
+
   renderPaymentSummary(payments);
   renderExpenseCategorySummary(expenses);
   renderExpensePaymentSummary(expenses);
   renderReportInsights();
   renderDailyTransferPanel();
+}
+
+function shiftSummaryDate(dayOffset) {
+  const value = els.summaryDate.value || today;
+  const parts = value.split("-").map(Number);
+  if (parts.length !== 3 || parts.some((part) => !Number.isFinite(part))) return;
+  const nextDate = new Date(Date.UTC(parts[0], parts[1] - 1, parts[2]));
+  nextDate.setUTCDate(nextDate.getUTCDate() + Number(dayOffset || 0));
+  els.summaryDate.value = nextDate.toISOString().slice(0, 10);
+  renderSummary();
 }
 
 function financeRowsAfterOpening(rows, account, dateKey) {
@@ -8237,14 +10259,17 @@ function financeAccountSnapshot(account) {
   return { opening, received, outgoing, balance: opening + received - outgoing };
 }
 
-function currentInventoryValue() {
-  return state.stock.reduce((sum, item) => {
-    if (isCashInventoryItem(item)) return sum;
+function currentInventoryValue(stockItems = state.stock) {
+  const totals = { bouquetCash: 0, skuCost: 0 };
+  for (const item of stockItems) {
+    if (isCashInventoryItem(item) || normalizeCode(item.productCode || "").startsWith("MM")) continue;
     if (item.itemType === "sku") {
-      return sum + Number(item.quantityAvailable || 0) * stockUnitCost(item);
+      totals.skuCost += Number(item.quantityAvailable || 0) * stockUnitCost(item);
+    } else if (item.status !== "sold") {
+      totals.bouquetCash += stockUnitCost(item);
     }
-    return item.status === "available" ? sum + stockUnitCost(item) : sum;
-  }, 0);
+  }
+  return totals;
 }
 
 function financePeriodLabel(monthValue) {
@@ -8385,10 +10410,11 @@ function renderFinance() {
   if (!els.financeMonth || !els.financeAccountRows) return;
   const month = els.financeMonth.value || currentMonth;
   const sales = state.sales.filter((sale) => String(sale.saleDate || "").slice(0, 7) === month);
+  const paidSalesForCogs = state.sales.filter((sale) => String(saleCostDate(sale)).slice(0, 7) === month);
   const expenses = state.expenses.filter((expense) => String(expense.expenseDate || "").slice(0, 7) === month);
   const payments = allPayments().filter((payment) => String(payment.paymentDate || "").slice(0, 7) === month);
   const revenue = sales.reduce((sum, sale) => sum + Number(sale.totalPrice || 0), 0);
-  const cogs = soldItemCostForSales(sales);
+  const cogs = soldItemCostForSales(paidSalesForCogs);
   const expenseTotal = expenses.reduce((sum, expense) => sum + Number(expense.amount || 0), 0);
   const grossProfit = revenue - cogs;
   const netProfit = grossProfit - expenseTotal;
@@ -8405,7 +10431,10 @@ function renderFinance() {
   els.financeReceivable.textContent = money(receivable);
   els.financePayable.textContent = money(payable);
   els.financeNetPosition.textContent = money(netPosition);
-  els.financeInventoryValue.textContent = money(currentInventoryValue());
+  const { bouquetCash, skuCost } = currentInventoryValue();
+  els.financeInventoryValue.textContent = money(bouquetCash + skuCost);
+  els.financeInventoryBouquetCash.textContent = money(bouquetCash);
+  els.financeInventorySkuCost.textContent = money(skuCost);
   els.pnlRevenue.textContent = money(revenue);
   els.pnlCogs.textContent = money(cogs);
   els.pnlGrossProfit.textContent = money(grossProfit);
@@ -8460,24 +10489,78 @@ function saveFinanceOpeningBalance(form) {
   renderFinance();
 }
 
-function openSoldCostDetails() {
-  const sales = state.sales
-    .filter((sale) => isInPeriod(saleCostDate(sale)))
-    .sort((a, b) => byDateDesc(a, b, "saleDate"));
-  const rows = sales.flatMap((sale) => {
-    const itemRows = (sale.items || [])
-      .map((item) => ({ sale, item, cost: saleItemCost(item) }))
-      .filter((row) => row.cost > 0);
-    if (itemRows.length) return itemRows;
-    const legacyCost = saleProductionCost(sale);
-    return legacyCost > 0 ? [{ sale, item: null, cost: legacyCost }] : [];
+function soldCostItemGroup(item, stockLookup = buildStockCostLookup(state.stock)) {
+  if (!item) return "bouquet";
+  const code = normalizeCode(item.productCode || "");
+  const stockItem =
+    (item.stockId && stockLookup.firstById.get(item.stockId)) || (code && stockLookup.firstByCode.get(code));
+  if (code.startsWith("MM") || isCashInventoryItem(stockItem)) return "bouquet-cash";
+  if (item.type === "sku_stock" || stockItem?.itemType === "sku") return "sku";
+  if (isChocolateSaleItem(item, stockItem ? [stockItem] : [])) return "sku";
+  if (Number(stockItem?.cashValue || 0) > 0 || isMoneyBouquetCategory(stockItem?.category) ||
+      (!stockItem && Number(item.pendingBouquetCash || 0) > 0)) return "bouquet-cash";
+  return "bouquet";
+}
+
+function isChocolateSaleItem(item, stockItems = state.stock) {
+  const code = normalizeCode(item?.productCode || "");
+  const stockItem =
+    (item?.stockId && stockItems.find((stock) => stock.id === item.stockId)) ||
+    stockItems.find((stock) => normalizeCode(stock.productCode) === code);
+  // A linked inventory item's category is authoritative. Floral bouquets can
+  // legitimately mention chocolate in their description (for example a
+  // chocolate bouquet), but they must not be reported as retail chocolate
+  // sales. Description matching is only a fallback for unlinked/manual items.
+  if (stockItem) return isChocolateCategory(stockItem) || normalizeCode(stockItem.productCode).startsWith("CT");
+
+  const productText = String(item?.description || "").toLowerCase();
+  return (
+    code.startsWith("CT") ||
+    ["chocolate", "ချောကလက်", "ချောကလပ်", "ချောကလတ်", "kitkat", "kit kat"].some((keyword) =>
+      productText.includes(keyword)
+    )
+  );
+}
+
+function chocolateSalesSummary(sales, stockItems = state.stock) {
+  const stockLookup = buildStockCostLookup(stockItems);
+  const totals = { sales: 0, cost: 0, profit: 0, quantity: 0 };
+  (sales || []).forEach((sale) => {
+    const items = sale.items || [];
+    const subtotal = Number(sale.subtotal ?? items.reduce((sum, item) => sum + Number(item.price || 0), 0));
+    const netTotal = Math.max(0, Number(sale.totalPrice ?? subtotal));
+    const discountFactor = subtotal > 0 ? Math.min(1, netTotal / subtotal) : 1;
+    items.filter((item) => isChocolateSaleItem(item, stockItems)).forEach((item) => {
+      const quantity = Math.max(1, Number(item.quantity || 1));
+      const grossRevenue = Number(item.price ?? Number(item.unitPrice || 0) * quantity);
+      const netRevenue = Math.round(Math.max(0, grossRevenue) * discountFactor);
+      totals.sales += netRevenue;
+      totals.cost += saleItemCost(item, stockItems, stockLookup);
+      totals.quantity += quantity;
+    });
   });
-  const total = rows.reduce((sum, row) => sum + Number(row.cost || 0), 0);
-  els.soldCostBody.innerHTML = rows.length
-    ? `<div class="table-wrap">
+  totals.profit = totals.sales - totals.cost;
+  return totals;
+}
+
+function soldCostGroupTable(group) {
+  const subtotal = group.rows.reduce((sum, row) => sum + Number(row.cost || 0), 0);
+  return `
+    <section class="sold-cost-group sold-cost-group--${group.key}" aria-labelledby="soldCostGroup-${group.key}">
+      <div class="sold-cost-group-heading">
+        <div>
+          <span class="sold-cost-group-icon" aria-hidden="true">${lucideMarkup(group.icon)}</span>
+          <div>
+            <h3 id="soldCostGroup-${group.key}">${escapeHtml(group.label)}</h3>
+            <p>${group.rows.length} item</p>
+          </div>
+        </div>
+        <strong>${money(subtotal)}</strong>
+      </div>
+      <div class="table-wrap">
         <table class="compact-record-table">
           <thead><tr><th>Voucher</th><th>Date</th><th>Product Code</th><th>Item</th><th>COGS</th></tr></thead>
-          <tbody>${rows.map(({ sale, item, cost }) => `
+          <tbody>${group.rows.map(({ sale, item, cost }) => `
             <tr>
               <td>${voucherPopupButton(sale)}</td>
               <td>${escapeHtml(saleCostDate(sale) || sale.saleDate || "-")}</td>
@@ -8485,8 +10568,57 @@ function openSoldCostDetails() {
               <td>${escapeHtml(item?.description || "Legacy voucher cost")}</td>
               <td><strong>${money(cost)}</strong></td>
             </tr>`).join("")}</tbody>
-          <tfoot><tr><th colspan="4">Total Cost of Goods Sold</th><th>${money(total)}</th></tr></tfoot>
+          <tfoot><tr><th colspan="4">${escapeHtml(group.label)} Subtotal</th><th>${money(subtotal)}</th></tr></tfoot>
         </table>
+      </div>
+    </section>`;
+}
+
+function openSoldCostDetails() {
+  const stockLookup = buildStockCostLookup(state.stock);
+  const sales = state.sales
+    .filter((sale) => isInPeriod(saleCostDate(sale)))
+    .sort((a, b) => byDateDesc(a, b, "saleDate"));
+  const rows = sales.flatMap((sale) => {
+    const itemRows = (sale.items || [])
+      .map((item) => ({ sale, item, cost: saleItemCost(item, state.stock, stockLookup) }))
+      .filter((row) => row.cost > 0);
+    if (itemRows.length) return itemRows;
+    const legacyCost = saleProductionCost(sale);
+    return legacyCost > 0 ? [{ sale, item: null, cost: legacyCost }] : [];
+  });
+  rows.sort((a, b) =>
+    String(a.sale.voucherNumber || "").localeCompare(String(b.sale.voucherNumber || ""), undefined, { numeric: true, sensitivity: "base" }) ||
+    String(a.sale.voucherNumber || "").localeCompare(String(b.sale.voucherNumber || "")) ||
+    String(a.item?.productCode || "").localeCompare(String(b.item?.productCode || ""), undefined, { numeric: true, sensitivity: "base" })
+  );
+  const total = rows.reduce((sum, row) => sum + Number(row.cost || 0), 0);
+  const rowsByGroup = { bouquet: [], "bouquet-cash": [], sku: [] };
+  rows.forEach((row) => rowsByGroup[soldCostItemGroup(row.item, stockLookup)].push(row));
+  const groups = [
+    {
+      key: "bouquet",
+      label: "ပန်းစည်း",
+      icon: "flower-2",
+      rows: rowsByGroup.bouquet,
+    },
+    {
+      key: "bouquet-cash",
+      label: "ပန်းစည်းထဲထည့်ငွေ",
+      icon: "banknote",
+      rows: rowsByGroup["bouquet-cash"],
+    },
+    {
+      key: "sku",
+      label: "SKU ပစ္စည်းများ",
+      icon: "package",
+      rows: rowsByGroup.sku,
+    },
+  ].filter((group) => group.rows.length);
+  els.soldCostBody.innerHTML = rows.length
+    ? `<div class="sold-cost-groups">
+        ${groups.map(soldCostGroupTable).join("")}
+        <div class="sold-cost-grand-total"><span>Total Cost of Goods Sold</span><strong>${money(total)}</strong></div>
       </div>`
     : `<div class="empty">ရွေးထားသောကာလအတွက် Cost of Goods Sold မရှိသေးပါ</div>`;
   openModal(els.soldCostModal);
@@ -8604,7 +10736,11 @@ function openPaymentHistoryModal(saleId, editPayments = false) {
     .join("");
 
   const itemRows = (sale.items || [])
-    .map((item) => `${escapeHtml(saleItemCodeText(item))} - ${escapeHtml(item.description)} (${escapeHtml(item.quantity || 1)})`)
+    .map((item) => {
+      const order = productionOrderForSaleItem(item, sale.voucherNumber, sale.id);
+      const description = `${escapeHtml(saleItemCodeText(item))} - ${escapeHtml(item.description)} (${escapeHtml(item.quantity || 1)})`;
+      return order ? `${description}<br>${productionOrderBadge(order)}` : description;
+    })
     .join("<br>");
 
   els.paymentHistoryBody.innerHTML = `
@@ -8615,6 +10751,7 @@ function openPaymentHistoryModal(saleId, editPayments = false) {
       ${sale.customerAddress ? `<span>Contact / Address: ${escapeHtml(sale.customerAddress)}</span>` : ""}
       <span>Pickup / Delivery: ${escapeHtml(fulfillmentDueDate(sale) || "-")} • ${escapeHtml(fulfillmentMethodLabel(sale.fulfillmentMethod))} • ${escapeHtml(fulfillmentStatusLabel(sale.fulfillmentStatus))}</span>
       <small>${itemRows || "-"}</small>
+      ${Number(sale.discountAmount || 0) > 0 ? `<small>Discount: ${money(sale.discountAmount)}${sale.discountReason ? ` • ${escapeHtml(sale.discountReason)}` : ""}</small>` : ""}
       ${sale.note ? `<small>Note: ${escapeHtml(sale.note)}</small>` : ""}
       ${
         hasPermission("sale")
@@ -8628,6 +10765,7 @@ function openPaymentHistoryModal(saleId, editPayments = false) {
       }
     </div>
     <div class="payment-history-totals">
+      ${Number(sale.discountAmount || 0) > 0 ? `<div><span>Subtotal</span><strong>${money(sale.subtotal)}</strong></div><div><span>Discount</span><strong>− ${money(sale.discountAmount)}</strong></div>` : ""}
       <div><span>Total</span><strong>${money(sale.totalPrice)}</strong></div>
       <div><span>Paid</span><strong>${money(salePaid(sale))}</strong></div>
       <div><span>Balance</span><strong>${money(saleBalance(sale))}</strong></div>
@@ -8673,11 +10811,19 @@ function renderSettings() {
       (staff) => `
         <div class="mini-row">
           <span>${escapeHtml(staff.name)}<br>${escapeHtml(roleLabels[staff.role])}</span>
-          <select data-staff-role="${staff.id}" ${staff.locked && staff.id === "staff-admin" ? "disabled" : ""}>
-            ${Object.entries(roleLabels)
-              .map(([role, label]) => `<option value="${role}" ${staff.role === role ? "selected" : ""}>${label}</option>`)
-              .join("")}
-          </select>
+          <div class="staff-role-controls">
+            <select data-staff-role="${staff.id}" ${staff.locked && staff.id === "staff-admin" ? "disabled" : ""}>
+              ${Object.entries(roleLabels)
+                .map(([role, label]) => `<option value="${role}" ${staff.role === role ? "selected" : ""}>${label}</option>`)
+                .join("")}
+            </select>
+            ${roleHasPermission(staff.role, "sale") ? `
+              <select data-staff-sale-person-mode="${escapeHtml(staff.id)}" aria-label="Sale Person setting for ${escapeHtml(staff.name)}">
+                <option value="login" ${staffSalePersonMode(staff) === "login" ? "selected" : ""}>Login Name အလိုအလျောက်</option>
+                <option value="choose" ${staffSalePersonMode(staff) === "choose" ? "selected" : ""}>Shop Sale — ရောင်းသူရွေးရန်</option>
+              </select>
+            ` : ""}
+          </div>
           <input type="password" data-staff-password="${staff.id}" placeholder="${staff.password || staff.passwordHash ? "Password set" : "No password"}" />
           <button class="button secondary tiny-button" type="button" data-save-staff-password="${staff.id}">Save Password</button>
           ${
@@ -8803,9 +10949,15 @@ function previousDate(dateValue) {
   return date.toISOString().slice(0, 10);
 }
 
+function isChocolateCategory(item) {
+  const category = String(item?.category || "").trim().toLowerCase();
+  return category.includes("chocolate") || category.includes("ချောကလက်");
+}
+
 function stockValueAt(dateValue) {
   return state.stock
     .filter((item) => !isCashInventoryItem(item))
+    .filter((item) => !isChocolateCategory(item))
     .filter((item) => item.productionDate <= dateValue)
     .filter((item) => !item.soldAt || item.soldAt > dateValue)
     .reduce((sum, item) => sum + stockUnitCost(item), 0);
@@ -8859,6 +11011,7 @@ const importFieldSets = {
     ["category", "Category"],
     ["subCategory", "Sub Category"],
     ["quantity", "Quantity"],
+    ["unitCost", "Purchase Price / Unit Cost"],
     ["salePrice", "Sale Price"],
   ],
   sales: [
@@ -8900,6 +11053,7 @@ const importAliases = {
   subCategory: ["sub category", "subcategory", "sub", "အမျိုးအစားခွဲ"],
   paperColor: ["paper color", "color", "paper", "စက္ကူအရောင်", "အရောင်"],
   cashValue: ["bouquet cash amount", "cash value", "bouquet cash", "ပန်းစည်းထဲထည့်သည့် ငွေသား", "ပန်းစည်းငွေသား"],
+  unitCost: ["purchase price", "purchase cost", "unit cost", "cost price", "ဝယ်ရင်းစျေး", "ဝယ်ရင်းဈေး", "ဝယ်စျေး", "ဝယ်ဈေး"],
   salePrice: ["sale price", "price", "amount", "စျေး", "ရောင်းစျေး"],
   florist: ["florist", "producer", "ထုတ်လုပ်သူ", "ပန်းစည်းသူ"],
   voucherNumber: ["voucher", "voucher number", "voucher no", "ဘောက်ချာ", "ဘောက်ချာနံပါတ်"],
@@ -9245,10 +11399,19 @@ function bestSellingProductGroup(item, stockLookup) {
   const stockItem =
     (item.stockId && stockLookup.firstById.get(item.stockId)) ||
     stockLookup.firstByCode.get(code);
-  const text = normalizedSalesProductText(item.description || stockItem?.description || code);
+  const baseDescription = stockItem?.bouquetAddOns?.length ? stockDescriptionWithoutAddOns(stockItem) : "";
+  const text = normalizedSalesProductText(baseDescription || item.description || stockItem?.description || code);
   const category = stockItem?.category || "";
 
   if (!text || code.startsWith("MM") || isCashInventoryItem(stockItem)) return "";
+  if (stockItem?.giftProduct?.kind === "gift") {
+    return `Gift Set — ${stockItem.giftProduct.otherName || stockSubcategoryLabel(stockItem.giftProduct.type)}`;
+  }
+  if (stockItem?.moneyBouquet && isMoneyBouquetCategory(category)) {
+    const { denomination, noteCount, shape } = stockItem.moneyBouquet;
+    const details = moneyBouquetDetails(denomination, noteCount, shape);
+    if (details) return `ငွေသားပန်းစည်း ${details.description}`;
+  }
   if (
     ["deli", "delivery", "ကျန်ငွေ", "ပိုငွေ", "ပိုလွှဲ", "ဆွဲထုတ်", "လဲခ", "ဂိတ်တင်ခ", "ထည့်ခ"].some(
       (keyword) => text.includes(keyword)
@@ -9351,7 +11514,7 @@ function exportRows({ exportType, startDate, endDate, stockStatus, salePerson = 
   if (exportType === "sales") {
     return {
       title: "Sale Voucher Export",
-      headers: ["Date", "Voucher", "Sale Person", "Customer Name", "Customer Phone", "Customer Address", "Description", "Fulfillment Date", "Method", "Status", "Total", "Paid", "Balance"],
+      headers: ["Date", "Voucher", "Sale Person", "Customer Name", "Customer Phone", "Customer Address", "Description", "Fulfillment Date", "Method", "Status", "Subtotal", "Discount", "Discount Reason", "Net Total", "Paid", "Balance"],
       rows: state.sales
         .filter((sale) => (salePerson === "all" || sale.salePerson === salePerson) && inDateRange(sale.saleDate, startDate, endDate))
         .map((sale) => [
@@ -9365,6 +11528,9 @@ function exportRows({ exportType, startDate, endDate, stockStatus, salePerson = 
           sale.fulfillmentDate || sale.saleDate || "",
           fulfillmentMethodLabel(sale.fulfillmentMethod),
           fulfillmentStatusLabel(sale.fulfillmentStatus),
+          sale.subtotal,
+          sale.discountAmount || 0,
+          sale.discountReason || "",
           sale.totalPrice,
           salePaid(sale),
           saleBalance(sale),
@@ -9399,6 +11565,9 @@ function exportRows({ exportType, startDate, endDate, stockStatus, salePerson = 
         "Sold By",
         "Voucher",
         "Inventory Location",
+        "Note Denomination",
+        "Note Count",
+        "Bouquet Shape",
       ],
       rows: state.stock
         .filter((item) => inDateRange(item.productionDate, startDate, endDate))
@@ -9420,6 +11589,9 @@ function exportRows({ exportType, startDate, endDate, stockStatus, salePerson = 
             !isSku && item.status === "sold" ? soldByForStock(item.id) : "",
             voucher?.voucherNumber || "",
             inventoryLocationLabel(item.inventoryLocation),
+            item.moneyBouquet?.denomination ?? "",
+            item.moneyBouquet?.noteCount ?? "",
+            bouquetShapeLabel(item.moneyBouquet?.shape ?? item.flowerBouquet?.shape),
           ];
         }),
     };
@@ -9752,6 +11924,8 @@ function importStockRows(rows, forcedItemType = "") {
     const isSku = itemType === "sku";
     const quantity = isSku ? Math.max(1, Number(row.quantity || 1)) : 1;
     const importedCashValue = Number(row.cashValue || 0);
+    const hasImportedUnitCost = String(row.unitCost ?? "").trim() !== "";
+    const importedUnitCost = Math.max(0, Number(row.unitCost || 0));
     const existingItem = state.stock.find((item) => item.productCode === productCode);
     if (existingItem) {
       if (!isSku || existingItem.itemType !== "sku") return;
@@ -9762,8 +11936,10 @@ function importStockRows(rows, forcedItemType = "") {
       existingItem.subCategory = row.subCategory || existingItem.subCategory || "";
       existingItem.paperColor = "-";
       existingItem.cashValue = 0;
-      existingItem.unitCost = 0;
-      existingItem.productionCost = 0;
+      if (hasImportedUnitCost) {
+        existingItem.unitCost = importedUnitCost;
+        existingItem.productionCost = importedUnitCost;
+      }
       existingItem.salePrice = Number(row.salePrice || existingItem.salePrice || 0);
       existingItem.florist = "";
       const isCashDenomination = isCashInventoryItem(existingItem);
@@ -9787,8 +11963,8 @@ function importStockRows(rows, forcedItemType = "") {
       category,
       subCategory: row.subCategory || "",
       paperColor: isSku ? "-" : row.paperColor || "-",
-      productionCost: cashValue,
-      unitCost: cashValue,
+      productionCost: isSku ? importedUnitCost : cashValue,
+      unitCost: isSku ? importedUnitCost : cashValue,
       cashValue,
       salePrice: Number(row.salePrice || 0),
       florist: isSku ? "" : row.florist || stockFloristNames[0] || "Imported",
@@ -9873,6 +12049,11 @@ function applyImport() {
     state.staff = importedState.staff;
     state.salePersons = importedState.salePersons;
     state.categories = importedState.categories;
+    for (const entry of importedState.customBouquetShapes) {
+      const name = normalizeBouquetShapeName(entry?.name);
+      if (name) rememberBouquetShape(`custom:${name}`);
+    }
+    for (const item of importedState.stock) rememberBouquetShape(item.moneyBouquet?.shape ?? item.flowerBouquet?.shape);
     selectedStockId = "";
   } else {
     const rows = mappedImportRows();
@@ -9918,16 +12099,16 @@ function renderActiveView() {
   // Release read-only generated rows when leaving a view. Never clear entry
   // forms, the current sale workspace, modal editors, or their input values.
   const viewContent = {
-    inventory: ["inventoryTable"],
+    inventory: ["inventoryTable", "inventoryCards"],
     vouchers: ["voucherHistoryTable"],
     receivables: ["receivablesTable"],
-    "girlfriend-day": ["girlfriendDayPendingTable", "girlfriendDayCompletedTable"],
+    thadingyut: ["thadingyutPendingTable", "thadingyutCompletedTable"],
     fulfillment: ["fulfillmentTable"],
     codecheck: ["codeCheckTable"],
     expense: ["expenseTable", "expensePaymentSummary"],
     finance: ["financeAccountRows", "financePayableRows", "financeAccountantReceivableRows", "financeAccountantPayableRows", "financeExpenseBreakdown"],
     cashfloat: ["cashFloatLedger"],
-    production: ["productionOrderList", "productionOrderTable"],
+    production: ["productionOrderList"],
     reports: ["paymentSummary", "paymentDetailList", "reportExpensePaymentSummary", "reportExpenseCategorySummary"],
     dashboard: ["salesHistory", "expenseHistory", "adminProductionCashUsage", "adminProductionDailyTotals"],
   };
@@ -9953,7 +12134,7 @@ function renderActiveView() {
     case "expense": renderExpenseTable(); break;
     case "vouchers": renderVoucherHistory(); break;
     case "receivables": renderReceivables(); break;
-    case "girlfriend-day": renderGirlfriendDayOrders(); break;
+    case "thadingyut": renderThadingyutOrders(); break;
     case "fulfillment": renderFulfillmentTable(); break;
     case "codecheck": renderCodeCheckTable(); break;
     case "production": renderProductionOrders(); break;
@@ -9971,34 +12152,59 @@ function renderAll() {
 
 els.loginForm.addEventListener("submit", async (event) => {
   event.preventDefault();
+  if (els.loginSubmit.disabled) return;
   els.loginStatus.textContent = "";
   if (location.protocol.startsWith("http") && !sharedSyncInitialSettled) {
     els.loginStatus.textContent = "Cloud စာရင်းရယူနေပါသည် — ခဏစောင့်ပြီး ထပ်ဝင်ပါ";
     return;
   }
   const selectedStaffId = els.loginStaff.value;
-  const staff = state.staff.find((item) => item.id === selectedStaffId);
-  const enteredPassword = els.loginPassword.value;
-  if (!(await verifyStaffPassword(staff, enteredPassword))) {
-    els.loginStatus.textContent = "Wrong password";
-    els.loginPassword.value = "";
-    els.loginPassword.focus();
+  const staff = activeStaff().find((item) => item.id === selectedStaffId);
+  if (!staff) {
+    els.loginStatus.textContent = "Staff account ရွေးပါ";
+    els.loginStaff.focus();
     return;
   }
-  state.currentStaffId = selectedStaffId;
-  saveDeviceSession(staff);
-  const migrateLegacyPassword = Boolean(staff?.password);
-  if (migrateLegacyPassword) await setStaffPassword(staff, enteredPassword);
-  els.loginPassword.value = "";
-  activeHomeGroup = "";
-  history.replaceState(null, "", "#home");
-  if (migrateLegacyPassword) saveState();
-  else saveLocalState();
-  renderAll();
+  const enteredPassword = els.loginPassword.value;
+  els.loginSubmit.disabled = true;
+  els.loginStaff.disabled = true;
+  els.loginPassword.readOnly = true;
+  els.loginStatus.textContent = "Password စစ်နေပါတယ်…";
+  try {
+    const verified = await verifyStaffPassword(staff, enteredPassword);
+    const current = activeStaff().find((item) => item.id === selectedStaffId);
+    if (!current || current.password !== staff.password || current.passwordHash !== staff.passwordHash ||
+      current.passwordSalt !== staff.passwordSalt || current.passwordIterations !== staff.passwordIterations) {
+      els.loginStatus.textContent = "Staff အချက်အလက် ပြောင်းသွားပါတယ်။ တစ်ခါထပ်ဝင်ပါ";
+      return;
+    }
+    if (!verified) {
+      els.loginStatus.textContent = `${current.name} account ရဲ့ password မကိုက်ပါ`;
+      return;
+    }
+    const migrateLegacyPassword = Boolean(current.password);
+    if (migrateLegacyPassword) await setStaffPassword(current, enteredPassword);
+    state.currentStaffId = selectedStaffId;
+    saveDeviceSession(current);
+    els.loginPassword.value = "";
+    els.loginStatus.textContent = "";
+    activeHomeGroup = "";
+    history.replaceState(null, "", "#home");
+    if (migrateLegacyPassword) saveState();
+    else saveLocalState();
+    renderAll();
+  } catch {
+    els.loginStatus.textContent = "Password စစ်တဲ့အဆင့်မှာ အဆင်မပြေပါ။ ပြန်နှိပ်ကြည့်ပါ။ ဆက်မရရင် Refresh လုပ်ပါ";
+  } finally {
+    els.loginSubmit.disabled = false;
+    els.loginStaff.disabled = false;
+    els.loginPassword.readOnly = false;
+  }
 });
 
 els.logoutButton.addEventListener("click", () => {
   state.currentStaffId = "";
+  els.salePerson.value = "";
   saveDeviceSession(null);
   saveLocalState();
   renderAll();
@@ -10120,6 +12326,10 @@ function returnToHomeGroup() {
     if (activeHomeGroup) openHomeRoot();
     return;
   }
+  if (isPersonalSaleAccount() && ["sale", "vouchers"].includes(currentView)) {
+    openHomeRoot();
+    return;
+  }
   activeHomeGroup = homeGroupForView(currentView);
   goToView("home");
   renderHome();
@@ -10154,6 +12364,7 @@ function handleQuickActionClick(event) {
 }
 
 els.quickActionGrid.addEventListener("click", handleQuickActionClick);
+els.personalSaleActions.addEventListener("click", handleQuickActionClick);
 els.saleAccountActions?.addEventListener("click", handleQuickActionClick);
 els.adminDirectActions?.addEventListener("click", handleQuickActionClick);
 
@@ -10181,6 +12392,11 @@ document.addEventListener("change", (event) => {
   if (event.target.classList?.contains("field-error")) event.target.classList.remove("field-error");
 });
 
+initializeMoneyBouquetFields(els.stockForm, renderStockCashValueField);
+initializeMoneyBouquetFields(els.stockEditForm, renderEditStockCashValueField);
+initializeBouquetAddOns(els.stockForm);
+initializeBouquetAddOns(els.stockEditForm);
+
 els.stockCategory.addEventListener("change", () => {
   renderSubcategories();
   if ((els.stockMode.value || "floral") === "floral") forceAutoProductCode();
@@ -10192,10 +12408,20 @@ els.stockCategory.addEventListener("input", () => {
   renderStockCashValueField();
 });
 els.stockForm.productionDate.addEventListener("change", renderStockCashValueField);
+els.stockForm.addEventListener("input", ({ target, currentTarget }) => {
+  if (target === currentTarget.wholesaleCashPerUnit || target === currentTarget.quantity) {
+    renderWholesaleCashTotal(currentTarget);
+  }
+});
 els.stockModeSwitch.addEventListener("click", (event) => {
   const button = event.target.closest("[data-stock-entry-mode]");
   if (!button) return;
+  if (linkingProductionOrderId && button.dataset.stockEntryMode !== "floral") {
+    alert("Production order code ကို အရင်ပန်းစည်း Stock ပုံစံနဲ့ ထုတ်ပေးပါ");
+    return;
+  }
   els.stockMode.value = button.dataset.stockEntryMode;
+  renderSubcategories();
   if (els.stockMode.value === "sku") {
     els.stockForm.productCode.value = "";
     els.stockForm.paperColor.value = "";
@@ -10230,6 +12456,7 @@ els.stockForm.addEventListener("submit", (event) => {
   event.preventDefault();
   addStock(event.currentTarget);
 });
+els.productionCodeEntryCancelButton?.addEventListener("click", () => cancelProductionCodeEntry());
 
 els.saleForm.saleDate.addEventListener("change", () => {
   if (els.fulfillmentMethod.value === "walkin") {
@@ -10242,7 +12469,10 @@ els.saleForm.saleDate.addEventListener("change", () => {
 els.fulfillmentDate.addEventListener("change", () => {
   els.productionOrderDate.value = els.fulfillmentDate.value || today;
 });
-els.fulfillmentMethod.addEventListener("change", applyFulfillmentMethodPreset);
+els.fulfillmentMethod.addEventListener("change", () => {
+  applyFulfillmentMethodPreset();
+  syncSaleOrderFields();
+});
 els.saleItemType.addEventListener("change", renderSaleItemMode);
 els.saleItemModeSwitch.addEventListener("click", (event) => {
   const button = event.target.closest("[data-sale-item-mode]");
@@ -10261,8 +12491,10 @@ els.stockLookupDetails.addEventListener("click", (event) => {
   els.saleItemQty.focus();
 });
 els.receivedAmount.addEventListener("input", renderSaleItems);
+els.saleDiscountAmount.addEventListener("input", renderSaleItems);
 els.salePaymentType.addEventListener("change", renderSalePaymentLines);
 els.paymentDate.addEventListener("change", renderSalePaymentLines);
+document.querySelector("#saleCashExactButton").addEventListener("click", fillExactCashPayment);
 els.addSalePaymentLineButton.addEventListener("click", addSalePaymentLine);
 els.addSaleItemButton.addEventListener("click", addSaleItem);
 els.cancelSaleItemEditButton?.addEventListener("click", () => {
@@ -10272,6 +12504,7 @@ els.cancelSaleItemEditButton?.addEventListener("click", () => {
 els.openProductionOrderButton.addEventListener("click", openProductionOrderFromSale);
 els.saveSaleButton.addEventListener("click", saveSale);
 els.productionOrderPhotos.addEventListener("change", handleProductionPhotos);
+els.saleProductionPhotos.addEventListener("change", handleSaleProductionPhotos);
 els.sendProductionOrderButton.addEventListener("click", sendProductionOrder);
 els.cancelProductionEditButton.addEventListener("click", () => {
   clearProductionCompose();
@@ -10321,16 +12554,39 @@ els.fulfillmentFilterDate.addEventListener("change", renderFulfillmentTable);
 els.fulfillmentSearch.addEventListener("input", renderFulfillmentTable);
 els.fulfillmentFilterStatus.addEventListener("change", renderFulfillmentTable);
 els.fulfillmentFilterMethod.addEventListener("change", renderFulfillmentTable);
-els.girlfriendDaySearch?.addEventListener("input", renderGirlfriendDayOrders);
+els.thadingyutSearch?.addEventListener("input", renderThadingyutOrders);
 els.codeCheckSearch?.addEventListener("input", renderCodeCheckTable);
 els.productionOrderSearch.addEventListener("input", renderProductionOrders);
 els.productionOrderDateFilter.addEventListener("change", renderProductionOrders);
+document.querySelector("#clearProductionOrderDate").addEventListener("click", () => {
+  els.productionOrderDateFilter.value = "";
+  els.productionDateOptions.open = false;
+  renderProductionOrders();
+});
+els.productionOrderFilters.addEventListener("click", (event) => {
+  const button = event.target.closest("[data-production-filter]");
+  if (!button) return;
+  els.productionOrderFilters.querySelectorAll("[data-production-filter]").forEach((option) => {
+    option.setAttribute("aria-pressed", String(option === button));
+  });
+  if (button.dataset.productionFilter === "overdue") {
+    els.productionOrderDateFilter.value = "";
+    els.productionDateOptions.open = false;
+  }
+  renderProductionOrders();
+});
 
 els.productionOrderList.addEventListener("click", (event) => {
   const photoButton = event.target.closest("[data-view-production-photo]");
   if (photoButton) {
     const [orderId, photoIndex] = photoButton.dataset.viewProductionPhoto.split("|");
     openProductionPhoto(orderId, photoIndex);
+    return;
+  }
+
+  const openStockButton = event.target.closest("[data-production-open-stock]");
+  if (openStockButton) {
+    startProductionCodeEntry(openStockButton.dataset.productionOpenStock);
     return;
   }
 
@@ -10350,17 +12606,6 @@ els.productionOrderList.addEventListener("click", (event) => {
   if (!button) return;
   const [id, status] = button.dataset.productionStatus.split("|");
   updateProductionOrderStatus(id, status);
-});
-
-els.productionOrderTable.addEventListener("click", (event) => {
-  const editButton = event.target.closest("[data-edit-production-order]");
-  if (editButton) {
-    editProductionOrder(editButton.dataset.editProductionOrder);
-    return;
-  }
-
-  const deleteButton = event.target.closest("[data-delete-production-order]");
-  if (deleteButton) deleteProductionOrder(deleteButton.dataset.deleteProductionOrder);
 });
 
 els.voucherHistoryTable.addEventListener("click", (event) => {
@@ -10386,17 +12631,8 @@ els.fulfillmentTable.addEventListener("click", (event) => {
   loadVoucherById(editButton.dataset.editVoucher);
 });
 
-[els.girlfriendDayPendingTable, els.girlfriendDayCompletedTable].forEach((table) => {
+[els.thadingyutPendingTable, els.thadingyutCompletedTable].forEach((table) => {
   table?.addEventListener("click", (event) => {
-    const codeCheckButton = event.target.closest("[data-open-girlfriend-code-check]");
-    if (codeCheckButton) {
-      const sale = state.sales.find((item) => item.id === codeCheckButton.dataset.openGirlfriendCodeCheck);
-      if (!sale) return;
-      els.codeCheckSearch.value = sale.voucherNumber || "";
-      renderCodeCheckTable();
-      goToView("codecheck");
-      return;
-    }
     const editButton = event.target.closest("[data-edit-voucher]");
     if (!editButton) return;
     loadVoucherById(editButton.dataset.editVoucher);
@@ -10445,6 +12681,23 @@ els.voucherPaymentDetails.addEventListener("click", (event) => {
 });
 
 els.saleItemList.addEventListener("click", (event) => {
+  const photoButton = event.target.closest("[data-sale-production-photos]");
+  if (photoButton) {
+    els.saleProductionPhotos.dataset.itemId = photoButton.dataset.saleProductionPhotos;
+    els.saleProductionPhotos.click();
+    return;
+  }
+
+  const clearPhotos = event.target.closest("[data-clear-sale-production-photos]");
+  if (clearPhotos) {
+    const item = saleItems.find((entry) => entry.id === clearPhotos.dataset.clearSaleProductionPhotos);
+    if (item && !loadingSaleProductionPhotos.has(item)) {
+      item.productionPhotos = [];
+      renderSaleItems();
+    }
+    return;
+  }
+
   const editButton = event.target.closest("[data-edit-sale-item]");
   if (editButton) {
     editSaleItem(editButton.dataset.editSaleItem);
@@ -10543,17 +12796,17 @@ els.adminCashAccountsForm?.addEventListener("submit", (event) => {
   event.preventDefault();
   saveAdminCashAccounts(event.currentTarget);
 });
-els.adminCashMonth?.addEventListener("change", () => {
-  if (!els.adminCashMonth.value) els.adminCashMonth.value = currentMonth;
+function setAdminCashMonth(month) {
+  const validMonth = /^\d{4}-(0[1-9]|1[0-2])$/.test(month) ? month : currentMonth;
+  els.adminCashMonth.value = validMonth < ADMIN_CASH_FIRST_MONTH ? ADMIN_CASH_FIRST_MONTH : validMonth;
   renderAdminCashManager();
-});
+}
+els.adminCashMonth?.addEventListener("change", (event) => setAdminCashMonth(event.currentTarget.value));
 function moveAdminCashMonth(offset) {
   const current = new Date(`${cashMonthStart(selectedAdminCashMonth())}T00:00:00Z`);
   current.setUTCMonth(current.getUTCMonth() + offset);
   const nextMonth = current.toISOString().slice(0, 7);
-  const minimum = ADMIN_CASH_FIRST_MONTH;
-  els.adminCashMonth.value = nextMonth < minimum ? minimum : nextMonth > currentMonth ? currentMonth : nextMonth;
-  renderAdminCashManager();
+  setAdminCashMonth(nextMonth);
 }
 els.adminCashPreviousMonth?.addEventListener("click", () => moveAdminCashMonth(-1));
 els.adminCashNextMonth?.addEventListener("click", () => moveAdminCashMonth(1));
@@ -10564,7 +12817,7 @@ document.querySelector("#adminCashStepper")?.addEventListener("click", (event) =
 document.querySelector("#adminCashStepper")?.addEventListener("keydown", (event) => {
   if (!['ArrowLeft', 'ArrowRight'].includes(event.key)) return;
   event.preventDefault();
-  const steps = ["accounts", "ledger", "usage", "daily"];
+  const steps = ["accounts", "production-transfer", "summary-imports", "business-added", "shortfall", "ledger", "usage", "daily"];
   const direction = event.key === 'ArrowRight' ? 1 : -1;
   const currentIndex = steps.indexOf(activeAdminCashStep);
   setAdminCashStep(steps[(currentIndex + direction + steps.length) % steps.length], true);
@@ -10579,7 +12832,18 @@ els.adminDailyCashSaleForm?.addEventListener("submit", (event) => {
   event.preventDefault();
   saveAdminDailyCashSale(event.currentTarget);
 });
-els.adminCashLedger?.addEventListener("click", (event) => {
+const handleAdminCashLedgerClick = (event) => {
+  const toggleButton = event.target.closest("[data-toggle-admin-cash-card]");
+  if (toggleButton) {
+    const card = toggleButton.closest(".admin-cash-daily-card");
+    const details = card?.querySelector(".admin-cash-daily-list");
+    if (!details) return;
+    const willOpen = details.hidden;
+    details.hidden = !willOpen;
+    card.classList.toggle("is-open", willOpen);
+    toggleButton.setAttribute("aria-expanded", String(willOpen));
+    return;
+  }
   const legacyButton = event.target.closest("[data-delete-admin-cash-float]");
   if (legacyButton) {
     deleteCashFloatAllocation(legacyButton.dataset.deleteAdminCashFloat);
@@ -10587,7 +12851,9 @@ els.adminCashLedger?.addEventListener("click", (event) => {
   }
   const recordButton = event.target.closest("[data-delete-admin-cash-record]");
   if (recordButton) deleteAdminCashRecord(recordButton.dataset.recordType, recordButton.dataset.deleteAdminCashRecord);
-});
+};
+[els.adminBusinessTransferLedger, els.adminCashSummaryImports, els.adminCashBusinessAdded, els.adminCashShortfall, els.adminCashLedger]
+  .forEach((ledger) => ledger?.addEventListener("click", handleAdminCashLedgerClick));
 els.adminProductionDailyTotals?.addEventListener("click", (event) => {
   const card = event.target.closest("[data-production-cash-date]");
   if (card) openProductionCashDailyModal(card.dataset.productionCashDate);
@@ -10595,7 +12861,7 @@ els.adminProductionDailyTotals?.addEventListener("click", (event) => {
 
 document.querySelectorAll("[data-close-modal]").forEach((button) => {
   button.addEventListener("click", () => {
-    closeModal(document.querySelector(`#${button.dataset.closeModal}`));
+    closeModal(document.querySelector(`#${button.dataset.closeModal}`), { confirmed: true });
   });
 });
 
@@ -10617,7 +12883,7 @@ document.addEventListener("click", (event) => {
   openPaymentHistoryModal(button.dataset.viewVoucher);
 });
 
-els.inventoryTable.addEventListener("click", (event) => {
+document.querySelector("#inventoryResults").addEventListener("click", (event) => {
   const button = event.target.closest("[data-action]");
   if (!button) return;
 
@@ -10642,12 +12908,29 @@ els.inventoryTable.addEventListener("click", (event) => {
   if (button.dataset.action === "move-inventory") {
     moveStockInventory(button.dataset.id);
   }
+
+  if (button.dataset.action === "reserve") {
+    toggleStockReservation(button.dataset.id);
+  }
 });
 
-els.inventoryTable.addEventListener("click", (event) => {
+document.querySelector("#inventoryResults").addEventListener("click", (event) => {
+  const skuSalesButton = event.target.closest("[data-inventory-sku-sales]");
+  if (skuSalesButton) {
+    openInventorySkuSalesModal(skuSalesButton.dataset.inventorySkuSales);
+    return;
+  }
+
   const button = event.target.closest("[data-inventory-voucher]");
   if (!button) return;
   openPaymentHistoryModal(button.dataset.inventoryVoucher);
+});
+
+els.inventorySkuSalesBody.addEventListener("click", (event) => {
+  const button = event.target.closest("[data-edit-inventory-voucher]");
+  if (!button) return;
+  closeModal(els.inventorySkuSalesModal);
+  loadVoucherById(button.dataset.editInventoryVoucher);
 });
 
 els.staffForm.addEventListener("submit", async (event) => {
@@ -10661,9 +12944,10 @@ els.salePersonForm.addEventListener("submit", (event) => {
 });
 
 els.staffList.addEventListener("change", (event) => {
-  const select = event.target.closest("[data-staff-role]");
+  const select = event.target.closest("[data-staff-role], [data-staff-sale-person-mode]");
   if (!select) return;
-  updateStaff(select.dataset.staffRole, select.value);
+  if (select.dataset.staffSalePersonMode) updateStaffSalePersonMode(select.dataset.staffSalePersonMode, select.value);
+  else updateStaff(select.dataset.staffRole, select.value);
 });
 
 els.staffList.addEventListener("click", async (event) => {
@@ -10736,8 +13020,10 @@ document.querySelector("#auditStart").addEventListener("click", () => {
     const audit = { id: uid("audit"), location, startedAt: new Date().toISOString(), startedBy: currentStaff()?.name || "", expected };
     state.stockAudits.push(audit);
     selectedStockAuditId = audit.id;
-    saveState();
-    document.querySelector("#auditFeedback").textContent = "Stock အသစ် စစ်ဆေးမှု စပါပြီ။";
+    const savedOnDevice = saveState({ stockAudit: true });
+    document.querySelector("#auditFeedback").textContent = savedOnDevice
+      ? "Stock အသစ် စစ်ဆေးမှု စပါပြီ။"
+      : "ဖုန်းထဲ စစ်ဆေးမှု မသိမ်းနိုင်ပါ။ Cloud သိမ်းပြီးကြောင်း ပေါ်သည်အထိ စောင့်ပါ။";
   }
   renderStockAudit();
   document.querySelector("#auditBarcode").focus();
@@ -10777,9 +13063,11 @@ document.querySelector("#auditScanForm").addEventListener("submit", (event) => {
   {
     state.stockAuditScans.push({ id: uid("audit-scan"), auditId: audit.id, productCode: code, ...(sku ? {itemType:"sku", countedQuantity} : {}), scannedAt: new Date().toISOString(), staffName: currentStaff()?.name || "" });
     resetAuditQuantity();
-    saveState();
+    const savedOnDevice = saveState({ stockAudit: true });
     const needsReview = audit.expected.filter((item) => normalizeCode(item.productCode) === normalizeCode(code)).length !== 1;
-    document.querySelector("#auditFeedback").textContent = !needsReview
+    document.querySelector("#auditFeedback").textContent = !savedOnDevice
+      ? `⚠ ${code} — ဖုန်းထဲ မသိမ်းနိုင်ပါ။ Cloud သိမ်းပြီးကြောင်း ပေါ်သည်အထိ စောင့်ပါ။`
+      : !needsReview
       ? addedDuringAudit
         ? `✓ ${code} — စာရင်းစစ်နေစဉ် စစ်သည့်နေရာသို့ ရောက်လာသောပစ္စည်းအဖြစ် မှန်ကန်စွာ Scan ပြီးပါပြီ။`
         : `✓ ${code} — Scan ပြီးပါပြီ။ မစစ်ရသေးစာရင်းမှ အလိုအလျောက် ဖယ်ထားသည်။`
@@ -10804,7 +13092,7 @@ document.querySelector("#auditEdit").addEventListener("click", () => {
   audit.saleEditingEnabled = true;
   audit.updatedAt = new Date().toISOString();
   audit.updatedBy = currentStaff()?.name || "";
-  saveState();
+  saveState({ stockAudit: true });
   document.querySelector("#auditFeedback").textContent = "မှတ်တမ်း ပြန်ပြင်နိုင်ပါပြီ။ Sale account များလည်း Code / Qty ပြင်နိုင်ပါပြီ။";
   renderStockAudit();
   document.querySelector("#auditBarcode").focus();
@@ -10834,7 +13122,7 @@ document.querySelector("#auditSplitPending").addEventListener("click", () => {
   source.updatedBy = staff;
   state.stockAudits.push(audit);
   selectedStockAuditId = audit.id;
-  saveState();
+  saveState({ stockAudit: true });
   document.querySelector("#auditFilter").value = "all";
   document.querySelector("#auditFeedback").textContent = plan.selected.length + " Scan ကို သီးခြားခွဲပြီး တိုက်စစ်ပြီးပါပြီ။";
   renderStockAudit();
@@ -10849,7 +13137,7 @@ document.querySelector("#auditDelete").addEventListener("click", () => {
   state.stockAudits = state.stockAudits.filter((row) => row.id !== audit.id);
   state.stockAuditScans = state.stockAuditScans.filter((row) => row.auditId !== audit.id);
   selectedStockAuditId = "";
-  saveState();
+  saveState({ stockAudit: true });
   document.querySelector("#auditFeedback").textContent = "စစ်ဆေးမှုမှတ်တမ်း ဖျက်ပြီးပါပြီ။";
   renderStockAudit();
 });
@@ -10902,7 +13190,7 @@ document.querySelector("#auditRows").addEventListener("click", (event) => {
     if (!confirm("ဤ Scan မှတ်တမ်းကို ဖယ်မည်လား?")) return;
     state.stockAuditScans = state.stockAuditScans.filter((row) => row !== scan);
   }
-  saveState();
+  saveState({ stockAudit: true });
   document.querySelector("#auditFeedback").textContent = "မှတ်တမ်း ပြင်ဆင်ပြီးပါပြီ။";
   renderStockAudit();
 });
@@ -10922,7 +13210,8 @@ document.querySelector("#auditFinish").addEventListener("click", () => {
   audit.completedAt = new Date().toISOString();
   audit.completedBy = currentStaff()?.name || "";
   audit.saleEditingEnabled = false;
-  saveState();
+  audit.updatedAt = audit.completedAt;
+  saveState({ stockAudit: true });
   document.querySelector("#auditFeedback").textContent = "Code အားလုံး တိုက်စစ်ပြီး ရလဒ်သိမ်းထားပါပြီ။";
   document.querySelector("#auditFilter").value = "all";
   renderStockAudit();
@@ -10958,19 +13247,58 @@ document.querySelector("#stock-audit").addEventListener("click", (event) => {
   renderStockAudit();
 });
 
+const inventoryViewport = window.matchMedia("(max-width: 700px)");
+const inventoryFilters = document.querySelector("#inventoryFilters");
+const inventoryFilterToggle = document.querySelector("#inventoryFilterToggle");
+function setInventoryFiltersOpen(open) {
+  inventoryFilters.hidden = !open;
+  inventoryFilterToggle.setAttribute("aria-expanded", String(open));
+}
+setInventoryFiltersOpen(!inventoryViewport.matches);
+inventoryViewport.addEventListener("change", () => {
+  setInventoryFiltersOpen(!inventoryViewport.matches);
+  if (["inventory", "shop-inventory", "stock-inventory"].includes(activeRenderView)) renderInventory();
+});
+inventoryFilterToggle.addEventListener("click", () => setInventoryFiltersOpen(inventoryFilters.hidden));
+const inventoryMoneyGroups = document.querySelector("#inventoryMoneyGroups");
+inventoryMoneyGroups.addEventListener("toggle", () => {
+  if (inventoryMoneyGroups.open) renderInventoryMoneyGroups(els.inventoryLocationFilter.value);
+});
+inventoryMoneyGroups.addEventListener("click", (event) => {
+  const button = event.target.closest("[data-inventory-money-group]");
+  if (!button) return;
+  els.inventoryCategoryFilter.value = "";
+  renderInventorySubcategoryFilter();
+  els.inventoryTypeFilter.value = "all";
+  els.inventoryFilter.value = "available";
+  els.inventorySearch.value = button.dataset.inventoryMoneyGroup;
+  inventoryMoneyGroups.open = false;
+  renderInventory();
+  document.querySelector("#inventoryAvailableTotal").scrollIntoView({ block: "nearest" });
+});
+document.querySelector("#inventoryClearFilters").addEventListener("click", () => {
+  els.inventoryCategoryFilter.value = "";
+  els.inventoryNoteCountFilter.value = "";
+  renderInventorySubcategoryFilter();
+  els.inventoryFilter.value = "all";
+  els.inventoryTypeFilter.value = "all";
+  renderInventory();
+});
 els.inventorySearch.addEventListener("input", () => {
   clearTimeout(inventorySearchTimer);
   inventorySearchTimer = setTimeout(() => {
-    if (["shop-inventory", "stock-inventory"].includes(activeRenderView)) renderInventory();
+    if (["inventory", "shop-inventory", "stock-inventory"].includes(activeRenderView)) renderInventory();
   }, 120);
 });
 document.querySelector("#inventoryPreviousPage").addEventListener("click", () => {
   inventoryPage -= 1;
   renderInventory();
+  if (inventoryViewport.matches) document.querySelector("#inventoryResults").scrollIntoView({ block: "start" });
 });
 document.querySelector("#inventoryNextPage").addEventListener("click", () => {
   inventoryPage += 1;
   renderInventory();
+  if (inventoryViewport.matches) document.querySelector("#inventoryResults").scrollIntoView({ block: "start" });
 });
 els.inventoryFilter.addEventListener("change", renderInventory);
 els.inventoryTypeFilter.addEventListener("change", renderInventory);
@@ -10980,6 +13308,7 @@ els.inventoryCategoryFilter.addEventListener("change", () => {
   renderInventory();
 });
 els.inventorySubCategoryFilter.addEventListener("change", renderInventory);
+els.inventoryNoteCountFilter.addEventListener("input", renderInventory);
 
 els.stickerStockSelect.addEventListener("change", () => {
   setSelectedStock(els.stickerStockSelect.value);
@@ -11030,10 +13359,14 @@ els.stickerQueue.addEventListener("click", (event) => {
 
 if (els.printLatestButton) {
   els.printLatestButton.addEventListener("click", () => {
-    if (getSelectedStock()) {
-      applyStickerSettings();
-      window.print();
+    const item = latestStockForSticker(state.stock, latestStockEntryId);
+    if (!item) {
+      els.stockStatus.textContent = "Sticker ထုတ်ရန် Stock မရှိသေးပါ";
+      return;
     }
+    applyStickerSettings();
+    renderPrintArea([item]);
+    window.print();
   });
 }
 
@@ -11046,6 +13379,7 @@ if (els.openStickerButton) {
 els.printStickerButton.addEventListener("click", () => {
   if (stickerItemsToPrint().length) {
     applyStickerSettings();
+    renderPrintArea();
     window.print();
   } else {
     els.stickerStatus.textContent = "Product Code ရွေးပြီးမှ Print နှိပ်ပါ";
@@ -11055,19 +13389,22 @@ els.printStickerButton.addEventListener("click", () => {
 if (els.shareStickerButton) {
   els.shareStickerButton.addEventListener("click", shareStickerPng);
 }
+els.actionNoticeStickerButton.addEventListener("click", exportSavedStockSticker);
 
 document.querySelectorAll("[data-report-mode]").forEach((button) => {
   button.addEventListener("click", () => {
     reportMode = button.dataset.reportMode;
     document.querySelectorAll("[data-report-mode]").forEach((item) => item.classList.remove("active"));
     button.classList.add("active");
-    els.summaryDate.hidden = reportMode === "month";
+    els.summaryDateNav.hidden = reportMode === "month";
     els.summaryMonth.hidden = reportMode === "day";
     renderSummary();
   });
 });
 
 els.summaryDate.addEventListener("change", renderSummary);
+els.summaryPrevDate.addEventListener("click", () => shiftSummaryDate(-1));
+els.summaryNextDate.addEventListener("click", () => shiftSummaryDate(1));
 els.summaryMonth.addEventListener("change", renderSummary);
 els.dailyTransferButton?.addEventListener("click", transferDailySummary);
 els.financeMonth?.addEventListener("change", renderFinance);
@@ -11167,6 +13504,7 @@ els.resetButton.addEventListener("click", () => {
   state.productionOrders = [];
   state.saleDrafts = [];
   state.cashFloatAllocations = [];
+  state.wholesaleCashPurchases = [];
   state.cashFloatOpeningUnsold = {
     effectiveDate: CASH_FLOAT_START_DATE,
     amount: 0,
@@ -11206,6 +13544,7 @@ initializeLucideIcons();
 renderStockEntryMode();
 renderStockPhotoDraft();
 renderSaleItemMode();
+syncSaleOrderFields();
 renderAll();
 startSharedSync();
 

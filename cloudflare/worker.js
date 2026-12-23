@@ -3,9 +3,43 @@ const SYNC_PAGE_SIZE_DEFAULT = 2000;
 const SYNC_PAGE_SIZE_MAX = 5000;
 const NOTION_API_VERSION = "2026-03-11";
 const NOTION_TEXT_LIMIT = 1900;
+const NOTION_SYNC_ENABLED = false;
 const CLOUD_APP_URL = "https://b3-floral-ebs.laomainelove.workers.dev";
 const MAX_STOCK_PHOTO_BYTES = 750 * 1024;
 const MAX_JSON_REQUEST_BYTES = 8 * 1024 * 1024;
+
+const SECURITY_HEADERS = {
+  "Content-Security-Policy": "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self'; object-src 'none'; base-uri 'self'; frame-ancestors 'none'; form-action 'self'; upgrade-insecure-requests",
+  "Cross-Origin-Opener-Policy": "same-origin",
+  "Cross-Origin-Resource-Policy": "same-origin",
+  "Origin-Agent-Cluster": "?1",
+  "Permissions-Policy": "camera=(self), microphone=(), geolocation=()",
+  "Referrer-Policy": "same-origin",
+  "Strict-Transport-Security": "max-age=31536000; includeSubDomains",
+  "X-Content-Type-Options": "nosniff",
+  "X-Frame-Options": "DENY",
+};
+
+function securityHeaders(initialHeaders = {}) {
+  const headers = new Headers(initialHeaders);
+  Object.entries(SECURITY_HEADERS).forEach(([name, value]) => headers.set(name, value));
+  return headers;
+}
+
+function redirectToHttps(request) {
+  const url = new URL(request.url);
+  const isLocalDevelopment = url.hostname === "localhost" || url.hostname === "127.0.0.1";
+  if (url.protocol !== "http:" || isLocalDevelopment) return null;
+  url.protocol = "https:";
+  if (url.port === "80") url.port = "";
+  return new Response(null, {
+    status: 308,
+    headers: securityHeaders({
+      Location: url.toString(),
+      "Cache-Control": "no-store",
+    }),
+  });
+}
 
 function logWorkerEvent(level, event, details = {}) {
   const entry = JSON.stringify({ event, timestamp: new Date().toISOString(), ...details });
@@ -17,10 +51,10 @@ function logWorkerEvent(level, event, details = {}) {
 function unauthorized() {
   return new Response("B3 Floral EBS - password required", {
     status: 401,
-    headers: {
+    headers: securityHeaders({
       "WWW-Authenticate": 'Basic realm="B3 Floral EBS", charset="UTF-8"',
       "Cache-Control": "no-store",
-    },
+    }),
   });
 }
 
@@ -56,10 +90,9 @@ function isAuthorized(request, env) {
 function json(payload, status = 200) {
   return Response.json(payload, {
     status,
-    headers: {
+    headers: securityHeaders({
       "Cache-Control": "no-store",
-      "X-Content-Type-Options": "nosniff",
-    },
+    }),
   });
 }
 
@@ -177,28 +210,29 @@ async function patchState(request, env) {
   return json({ error: "Concurrent update; retry" }, 409);
 }
 
-async function nextSyncVersion(env) {
-  const proposed = Date.now();
-  const row = await env.DB.prepare(
-    `INSERT INTO sync_meta (id, version) VALUES (1, ?1)
+function advanceSyncVersion(env) {
+  return env.DB.prepare(
+    `INSERT INTO sync_meta (id, version) VALUES (1, MAX(
+       ?1,
+       COALESCE((SELECT MAX(updated_at) FROM app_entities), 0) + 1,
+       COALESCE((SELECT MAX(updated_at) FROM app_values), 0) + 1
+     ))
      ON CONFLICT(id) DO UPDATE SET version = MAX(sync_meta.version + 1, excluded.version)
      RETURNING version`
-  ).bind(proposed).first();
-  return Number(row?.version || proposed);
+  ).bind(Date.now());
 }
 
-async function currentSyncVersion(env) {
-  const row = await env.DB.prepare("SELECT version FROM sync_meta WHERE id = 1").first();
-  return Number(row?.version || 0);
-}
-
-async function currentDataVersion(env) {
-  const row = await env.DB.prepare(
+function dataVersionQuery(env) {
+  return env.DB.prepare(
     `SELECT MAX(
        COALESCE((SELECT MAX(updated_at) FROM app_entities), 0),
        COALESCE((SELECT MAX(updated_at) FROM app_values), 0)
      ) AS version`
-  ).first();
+  );
+}
+
+async function currentDataVersion(env) {
+  const row = await dataVersionQuery(env).first();
   return Number(row?.version || 0);
 }
 
@@ -211,22 +245,23 @@ function parseStoredJson(value, fallback = null) {
 }
 
 async function readEntityState(env) {
-  const [entityResult, valueResult, version] = await Promise.all([
+  const [entityResult, valueResult, versionResult] = await env.DB.batch([
     env.DB.prepare(
       `SELECT section, entity_key AS entityKey, sort_order AS sortOrder,
               updated_at AS updatedAt, data
        FROM app_entities
        WHERE deleted = 0
        ORDER BY section, sort_order, updated_at DESC`
-    ).all(),
+    ),
     env.DB.prepare(
       `SELECT key, updated_at AS updatedAt, data
        FROM app_values
        WHERE deleted = 0
        ORDER BY key`
-    ).all(),
-    currentDataVersion(env),
+    ),
+    dataVersionQuery(env),
   ]);
+  const version = Number(versionResult.results?.[0]?.version || 0);
   const state = {};
   for (const row of entityResult.results || []) {
     if (!state[row.section]) state[row.section] = [];
@@ -315,13 +350,7 @@ async function readSyncChanges(request, env) {
   });
 }
 
-async function runStatementsInChunks(env, statements, chunkSize = 40) {
-  for (let index = 0; index < statements.length; index += chunkSize) {
-    await env.DB.batch(statements.slice(index, index + chunkSize));
-  }
-}
-
-async function writeEntityPatchData(patch, env, audit = {}) {
+async function writeEntityPatchData(patch, env, audit = {}, baseCursor = null) {
   const arrays = patch?.arrays && typeof patch.arrays === "object" && !Array.isArray(patch.arrays) ? patch.arrays : {};
   const values = patch?.values && typeof patch.values === "object" && !Array.isArray(patch.values) ? patch.values : {};
   const changeCount = Object.values(arrays).reduce(
@@ -331,36 +360,53 @@ async function writeEntityPatchData(patch, env, audit = {}) {
   if (!changeCount) return { cursor: await currentDataVersion(env), applied: 0 };
   if (changeCount > 5000) throw new Error("Too many changes in one sync request");
 
-  const version = await nextSyncVersion(env);
   const statements = [];
+  const entityKeys = [];
   Object.entries(arrays).forEach(([section, change]) => {
     const upserts = Array.isArray(change?.upserts) ? change.upserts : [];
     const deletes = Array.isArray(change?.deletes) ? change.deletes : [];
     upserts.forEach((item, sortOrder) => {
       const entityKey = patchEntityKey(item, section);
       if (!entityKey || !item || typeof item !== "object") return;
+      entityKeys.push([section, entityKey]);
       statements.push(env.DB.prepare(
         `INSERT INTO app_entities (section, entity_key, sort_order, updated_at, deleted, data)
-         VALUES (?1, ?2, ?3, ?4, 0, ?5)
+         VALUES (?1, ?2, ?3, (SELECT version FROM sync_meta WHERE id = 1), 0, ?4)
          ON CONFLICT(section, entity_key) DO UPDATE SET
            sort_order = excluded.sort_order,
            updated_at = excluded.updated_at,
            deleted = 0,
            data = excluded.data
-         WHERE app_entities.updated_at <= excluded.updated_at`
-      ).bind(section, entityKey, sortOrder, version, JSON.stringify(item)));
+         WHERE app_entities.updated_at <= excluded.updated_at
+           AND (
+             excluded.section <> 'sales'
+             OR (
+               app_entities.deleted = 0
+               AND (?5 = 1 OR COALESCE(
+                 unixepoch(json_extract(excluded.data, '$.updatedAt')),
+                 unixepoch(json_extract(excluded.data, '$.createdAt')),
+                 0
+               ) >= COALESCE(
+                 unixepoch(json_extract(app_entities.data, '$.updatedAt')),
+                 unixepoch(json_extract(app_entities.data, '$.createdAt')),
+                 0
+               ))
+             )
+           )`
+      ).bind(section, entityKey, sortOrder, JSON.stringify(item), baseCursor === null ? 0 : 1));
     });
     deletes.forEach((entityKey) => {
       if (!entityKey) return;
+      entityKeys.push([section, String(entityKey)]);
       statements.push(env.DB.prepare(
         `INSERT INTO app_entities (section, entity_key, sort_order, updated_at, deleted, data)
-         VALUES (?1, ?2, 0, ?3, 1, NULL)
+         VALUES (?1, ?2, 0, (SELECT version FROM sync_meta WHERE id = 1), 1, NULL)
          ON CONFLICT(section, entity_key) DO UPDATE SET
            updated_at = excluded.updated_at,
            deleted = 1,
            data = NULL
          WHERE app_entities.updated_at <= excluded.updated_at`
-      ).bind(section, String(entityKey), version));
+      ).bind(section, String(entityKey)));
     });
   });
 
@@ -368,24 +414,47 @@ async function writeEntityPatchData(patch, env, audit = {}) {
     const deleted = value === null;
     statements.push(env.DB.prepare(
       `INSERT INTO app_values (key, updated_at, deleted, data)
-       VALUES (?1, ?2, ?3, ?4)
+       VALUES (?1, (SELECT version FROM sync_meta WHERE id = 1), ?2, ?3)
        ON CONFLICT(key) DO UPDATE SET
          updated_at = excluded.updated_at,
          deleted = excluded.deleted,
          data = excluded.data
        WHERE app_values.updated_at <= excluded.updated_at`
-    ).bind(key, version, deleted ? 1 : 0, deleted ? null : JSON.stringify(value)));
+    ).bind(key, deleted ? 1 : 0, deleted ? null : JSON.stringify(value)));
   });
 
-  await runStatementsInChunks(env, statements);
+  const transaction = [advanceSyncVersion(env)];
+  if (baseCursor !== null) {
+    // sync_meta permits only id 1. A stale record aborts the D1 transaction,
+    // including all writes associated with this voucher or stock movement.
+    transaction.push(env.DB.prepare(
+      `INSERT INTO sync_meta (id, version)
+       SELECT 0, 0
+       WHERE EXISTS (
+         SELECT 1 FROM json_each(?1) AS changed
+         JOIN app_entities AS row ON row.section = json_extract(changed.value, '$[0]')
+           AND row.entity_key = json_extract(changed.value, '$[1]')
+         WHERE row.updated_at > ?3
+       ) OR EXISTS (
+         SELECT 1 FROM json_each(?2) AS changed
+         JOIN app_values AS row ON row.key = changed.value
+         WHERE row.updated_at > ?3
+       )`
+    ).bind(JSON.stringify(entityKeys), JSON.stringify(Object.keys(values)), baseCursor));
+  }
+  transaction.push(...statements);
+  const results = await env.DB.batch(transaction);
+  const version = Number(results[0].results?.[0]?.version || 0);
+  const applied = results.slice(transaction.length - statements.length)
+    .reduce((total, result) => total + Number(result.meta?.changes || 0), 0);
   logWorkerEvent("info", "sync_write", {
     version,
-    applied: statements.length,
+    applied,
     sections: [...new Set([...Object.keys(arrays), ...Object.keys(values)])],
     actorId: String(audit.actorId || "").slice(0, 120),
     actorName: String(audit.actorName || "").slice(0, 120),
   });
-  return { cursor: version, applied: statements.length };
+  return { cursor: version, applied, skipped: statements.length - applied };
 }
 
 async function writeSyncChanges(request, env) {
@@ -399,9 +468,16 @@ async function writeSyncChanges(request, env) {
   if (!patch || typeof patch !== "object" || Array.isArray(patch)) {
     return json({ error: "Patch must be an object" }, 400);
   }
+  const baseCursor = payload.baseCursor ?? null;
+  if (baseCursor !== null && (!Number.isSafeInteger(baseCursor) || baseCursor < 0)) {
+    return json({ error: "Invalid sync base cursor" }, 400);
+  }
   try {
-    return json(await writeEntityPatchData(patch, env, payload?.actor || {}));
+    return json(await writeEntityPatchData(patch, env, payload?.actor || {}, baseCursor));
   } catch (error) {
+    if (baseCursor !== null && /CHECK constraint failed: id = 1/.test(error?.message || "")) {
+      return json({ error: "Cloud records changed on another device. Refreshing before retry." }, 409);
+    }
     logWorkerEvent("error", "sync_write_failed", { message: error?.message || "Sync write failed" });
     return json({ error: error?.message || "Sync write failed" }, 500);
   }
@@ -849,6 +925,8 @@ async function syncProductionToNotion(env) {
 
 export default {
   async fetch(request, env, ctx) {
+    const httpsRedirect = redirectToHttps(request);
+    if (httpsRedirect) return httpsRedirect;
     if (!isAuthorized(request, env)) return unauthorized();
 
     const url = new URL(request.url);
@@ -878,7 +956,7 @@ export default {
           const result = await writeEntityPatchData(payload?.patch, env, payload?.actor || {});
           const changedArrays = Object.keys(payload?.patch?.arrays || {});
           const dashboardChanged = changedArrays.some((name) => ["sales", "expenses", "stock", "productionOrders"].includes(name));
-          if (env.NOTION_TOKEN && (payload?.patch?.arrays?.productionOrders || dashboardChanged)) {
+          if (NOTION_SYNC_ENABLED && env.NOTION_TOKEN && (payload?.patch?.arrays?.productionOrders || dashboardChanged)) {
             ctx.waitUntil(syncNotionOperations(env));
           }
           return json({ updatedAt: result.cursor, applied: result.applied });
@@ -925,6 +1003,7 @@ export default {
 
     if (url.pathname === "/api/notion/sync") {
       if (request.method !== "POST") return json({ error: "Method not allowed" }, 405);
+      if (!NOTION_SYNC_ENABLED) return json({ ok: false, disabled: true, error: "Notion sync is disabled" }, 503);
       try {
         return json(await syncNotionOperations(env));
       } catch (error) {
@@ -934,17 +1013,12 @@ export default {
     }
 
     const response = await env.ASSETS.fetch(request);
-    const headers = new Headers(response.headers);
-    headers.set("X-Content-Type-Options", "nosniff");
-    headers.set("X-Frame-Options", "DENY");
-    headers.set("Referrer-Policy", "same-origin");
-    headers.set("Strict-Transport-Security", "max-age=31536000; includeSubDomains");
-    headers.set("Permissions-Policy", "camera=(self), microphone=(), geolocation=()");
-    headers.set("Content-Security-Policy", "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self'; object-src 'none'; base-uri 'self'; frame-ancestors 'none'; form-action 'self'");
+    const headers = securityHeaders(response.headers);
     headers.set("Cache-Control", url.pathname.match(/\.(png|jpg|jpeg|webp)$/i) ? "public, max-age=86400" : "no-cache");
     return new Response(response.body, { status: response.status, statusText: response.statusText, headers });
   },
   async scheduled(_controller, env, ctx) {
+    if (!NOTION_SYNC_ENABLED) return;
     ctx.waitUntil(syncNotionOperations(env));
   },
 };

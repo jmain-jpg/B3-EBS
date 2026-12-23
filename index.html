@@ -6,12 +6,12 @@
     <title>B3 Floral EBS</title>
     <meta name="description" content="Floral shop stock, sale, expense, staff, permission, and report dashboard." />
     <link rel="icon" href="assets/b3-logo.png" />
-    <link rel="stylesheet" href="styles.css?v=20261006-business-transfer" />
+    <link rel="stylesheet" href="styles.css?v=20261213-money-stock-groups" />
   </head>
   <body>
     <div class="login-screen" id="loginScreen">
       <form class="login-card" id="loginForm">
-        <button class="login-theme-toggle" type="button" id="loginThemeToggle" aria-pressed="false" aria-label="Switch to dark mode" title="Switch to dark mode" onclick="toggleThemeMode()">
+        <button class="login-theme-toggle" type="button" id="loginThemeToggle" aria-pressed="false" aria-label="Switch to dark mode" title="Switch to dark mode">
           <i data-lucide="moon" aria-hidden="true"></i>
         </button>
         <img class="login-logo" src="assets/b3-logo.png" alt="B3 Floral Shop logo" />
@@ -26,16 +26,16 @@
         </label>
         <label>
           Password
-          <input name="password" id="loginPassword" type="password" placeholder="Password မရှိသေးရင် blank" />
+          <input name="password" id="loginPassword" type="password" autocomplete="current-password" placeholder="Password မရှိသေးရင် blank" />
         </label>
         <p class="login-status" id="loginStatus" aria-live="polite"></p>
-        <button class="button primary full-width" type="submit">Log In</button>
+        <button class="button primary full-width" id="loginSubmit" type="submit">Log In</button>
       </form>
     </div>
 
     <div class="cloud-sync-guard" id="cloudSyncGuard" role="status" aria-live="assertive" hidden>
       <div class="cloud-sync-guard-card">
-        <button class="login-theme-toggle cloud-theme-toggle" type="button" id="cloudThemeToggle" aria-pressed="false" aria-label="Switch to dark mode" title="Switch to dark mode" onclick="toggleThemeMode()">
+        <button class="login-theme-toggle cloud-theme-toggle" type="button" id="cloudThemeToggle" aria-pressed="false" aria-label="Switch to dark mode" title="Switch to dark mode">
           <i data-lucide="moon" aria-hidden="true"></i>
         </button>
         <span class="cloud-sync-spinner" aria-hidden="true"></span>
@@ -78,6 +78,7 @@
           <a href="#expense" data-nav="expense"><span class="nav-icon" aria-hidden="true"><i data-lucide="wallet-cards"></i></span><span class="nav-label"><strong>Daily Expense</strong><small>နေ့စဉ်အသုံးစရိတ်</small></span></a>
           <a href="#finance" data-nav="finance"><span class="nav-icon" aria-hidden="true"><i data-lucide="landmark"></i></span><span class="nav-label"><strong>Finance</strong><small>ငွေစာရင်း</small></span></a>
           <a href="#fulfillment" data-nav="fulfillment"><span class="nav-icon" aria-hidden="true"><i data-lucide="truck"></i></span><span class="nav-label"><strong>Pickup</strong><small>ပစ္စည်းပေးရန်</small></span><span class="nav-badge" data-nav-badge="fulfillment" hidden>0</span></a>
+          <a href="#thadingyut" data-nav="thadingyut"><span class="nav-icon" aria-hidden="true"><i data-lucide="sparkles"></i></span><span class="nav-label"><strong>သီတင်းကျွတ် Orders</strong><small>Oct 26 · Special Day</small></span><span class="nav-badge" data-nav-badge="thadingyut" hidden>0</span></a>
           <a href="#stock-inventory" data-nav="stock-inventory"><span class="nav-icon" aria-hidden="true"><i data-lucide="warehouse"></i></span><span class="nav-label"><strong>Stock Inventory</strong><small>ဆိုင်ထဲမရောက်သေး</small></span></a>
           <a href="#shop-inventory" data-nav="shop-inventory"><span class="nav-icon" aria-hidden="true"><i data-lucide="store"></i></span><span class="nav-label"><strong>Shop Inventory</strong><small>ဆိုင်အရောင်းလက်ကျန်</small></span></a>
           <a href="#stock-audit" data-nav="stock-audit"><span class="nav-icon" aria-hidden="true"><i data-lucide="scan-line"></i></span><span class="nav-label"><strong>Stock စာရင်းစစ်</strong><small>Barcode ဖြင့် စစ်ရန်</small></span></a>
@@ -90,7 +91,7 @@
           <div class="cloud-sync-control">
             <span id="cloudSyncStatus" data-state="connecting">Cloud ချိတ်ဆက်နေသည်…</span>
           </div>
-          <button class="theme-toggle" type="button" id="themeToggle" aria-pressed="false" aria-label="Switch to dark mode" title="Switch to dark mode" onclick="toggleThemeMode()">
+          <button class="theme-toggle" type="button" id="themeToggle" aria-pressed="false" aria-label="Switch to dark mode" title="Switch to dark mode">
             <span class="theme-toggle-icon" aria-hidden="true"><i data-lucide="moon"></i></span>
             <span id="themeToggleLabel">Dark Mode</span>
           </button>
@@ -112,6 +113,16 @@
             </div>
           </header>
 
+          <section class="personal-sale-actions" id="personalSaleActions" hidden aria-label="Voucher လုပ်ငန်းများ">
+            <button class="button primary" type="button" data-quick-view="sale" data-quick-action="newSale"><i data-lucide="plus" aria-hidden="true"></i> Voucher အသစ်ထည့်ရန်</button>
+            <button class="button secondary" type="button" data-quick-view="vouchers"><i data-lucide="receipt-text" aria-hidden="true"></i> ကိုယ့် Voucher ပြန်စစ်ရန်</button>
+          </section>
+          <section class="sale-account-home admin-direct-home" id="adminDirectHome" hidden aria-labelledby="adminDirectHomeTitle">
+            <div class="sale-account-home-heading">
+              <h2 id="adminDirectHomeTitle">နေ့စဉ် စစ်ရန်</h2>
+            </div>
+            <div class="quick-action-grid" id="adminDirectActions" aria-labelledby="adminDirectHomeTitle"></div>
+          </section>
           <div class="home-group-grid" id="homeGroupGrid" aria-label="လုပ်ငန်းအပိုင်းများ"></div>
           <section class="sale-account-home" id="saleAccountHome" hidden aria-labelledby="saleAccountHomeTitle">
             <div class="sale-account-home-heading">
@@ -122,7 +133,7 @@
               <span>လိုအပ်တာကို တိုက်ရိုက်ရွေးပါ</span>
             </div>
             <div class="quick-action-grid" id="saleAccountActions" aria-label="Sale လုပ်ငန်းများ"></div>
-            <article class="production-compose sale-home-production-compose" id="saleHomeProductionOrder">
+            <article class="production-compose sale-home-production-compose" id="saleHomeProductionOrder" hidden>
               <div class="panel-subhead">
                 <h3>Production Order တင်ရန်</h3>
                 <span class="status-pill" id="productionComposeStatus">Ready</span>
@@ -156,16 +167,6 @@
               </div>
             </article>
           </section>
-          <section class="sale-account-home admin-direct-home" id="adminDirectHome" hidden aria-labelledby="adminDirectHomeTitle">
-            <div class="sale-account-home-heading">
-              <div>
-                <p class="eyebrow">Quick Access</p>
-                <h2 id="adminDirectHomeTitle">Finance, Reports & Settings</h2>
-              </div>
-              <span>Home မှ တိုက်ရိုက်ရွေးပါ</span>
-            </div>
-            <div class="quick-action-grid" id="adminDirectActions" aria-label="Finance, Reports နှင့် Settings"></div>
-          </section>
           <div class="quick-action-grid" id="quickActionGrid" aria-label="ရွေးထားသောလုပ်ငန်းများ" hidden></div>
 
           <div class="work-queue-grid" id="homeWorkQueues" aria-label="Today work queue">
@@ -194,7 +195,6 @@
             </div>
             <div class="top-actions" data-dashboard-permission="reports" data-report-sensitive>
               <button class="button ghost" type="button" id="exportButton">Export</button>
-              <button class="button ghost" type="button" id="importButton">Import</button>
               <button class="button ghost danger-text" type="button" id="resetButton" data-dashboard-permission="settings">Reset Data</button>
             </div>
           </header>
@@ -258,14 +258,26 @@
               <button class="admin-cash-step is-active" type="button" role="tab" aria-selected="true" data-admin-cash-step="accounts">
                 <span>1</span><strong>Cash Accounts</strong><small>လက်ကျန်နှင့် အသွင်း/အထုတ်</small>
               </button>
+              <button class="admin-cash-step" type="button" role="tab" aria-selected="false" data-admin-cash-step="production-transfer">
+                <span>2</span><strong>Business → Production</strong><small>Production Cash အဝင်</small>
+              </button>
+              <button class="admin-cash-step" type="button" role="tab" aria-selected="false" data-admin-cash-step="summary-imports">
+                <span>3</span><strong>စာရင်းချုပ်မှဝင်ငွေ</strong><small>Summary မှဝင်လာသောစာရင်း</small>
+              </button>
+              <button class="admin-cash-step" type="button" role="tab" aria-selected="false" data-admin-cash-step="business-added">
+                <span>4</span><strong>Business ပေါင်း</strong><small>Business Cash ထဲဝင်ငွေ</small>
+              </button>
+              <button class="admin-cash-step" type="button" role="tab" aria-selected="false" data-admin-cash-step="shortfall">
+                <span>5</span><strong>Shortfall</strong><small>Business Cash မှနုတ်ငွေ</small>
+              </button>
               <button class="admin-cash-step" type="button" role="tab" aria-selected="false" data-admin-cash-step="ledger">
-                <span>2</span><strong>Ledger</strong><small>Cash movement စာရင်း</small>
+                <span>6</span><strong>Other Movements</strong><small>ကျန် Cash movement များ</small>
               </button>
               <button class="admin-cash-step" type="button" role="tab" aria-selected="false" data-admin-cash-step="usage">
-                <span>3</span><strong>Production Usage</strong><small>Code / Voucher အသုံး</small>
+                <span>7</span><strong>Production Usage</strong><small>Code / Voucher အသုံး</small>
               </button>
               <button class="admin-cash-step" type="button" role="tab" aria-selected="false" data-admin-cash-step="daily">
-                <span>4</span><strong>Daily Reconciliation</strong><small>ရက်အလိုက် စာရင်းချုပ်</small>
+                <span>8</span><strong>Daily Reconciliation</strong><small>ရက်အလိုက် စာရင်းချုပ်</small>
               </button>
             </div>
 
@@ -288,11 +300,15 @@
                 <span>ငွေသားပန်းစည်းသုံးငွေ</span>
                 <strong id="adminCashUsed">0 MMK</strong>
               </article>
+              <article class="shortfall">
+                <span>Expense Shortfall စုစုပေါင်း</span>
+                <strong id="adminExpenseShortfall">0 MMK</strong>
+              </article>
             </div>
             <div class="business-cash-breakdown" id="adminBusinessCashBreakdown" aria-label="Business Cash account breakdown"></div>
 
             <div class="admin-cash-forms">
-              <details class="admin-opening-balance" id="adminCashAccountsSection" open>
+              <details class="admin-opening-balance" id="adminCashAccountsSection">
                 <summary>Opening Balance ပြန်ပြင်ရန်</summary>
               <form class="form-grid compact-form" id="adminCashAccountsForm" autocomplete="off">
                 <div class="wide panel-subhead">
@@ -428,16 +444,42 @@
             </div>
             </section>
 
+            <section class="admin-cash-step-panel" data-admin-cash-panel="production-transfer" role="tabpanel" hidden>
+              <div class="panel-subhead admin-cash-step-heading">
+                <div><p class="eyebrow">Production Cash In</p><h3>Business → Production Cash</h3></div>
+              </div>
+              <div class="admin-cash-daily-grid" id="adminBusinessTransferLedger"></div>
+            </section>
+
+            <section class="admin-cash-step-panel" data-admin-cash-panel="summary-imports" role="tabpanel" hidden>
+              <div class="panel-subhead admin-cash-step-heading">
+                <div><p class="eyebrow">စာရင်းချုပ်မှ အလိုအလျောက်ဝင်လာသောစာရင်း</p><h3>Daily Summary မှ Cash Management သို့</h3></div>
+              </div>
+              <div class="admin-cash-daily-grid" id="adminCashSummaryImports"></div>
+            </section>
+
+            <section class="admin-cash-step-panel" data-admin-cash-panel="business-added" role="tabpanel" hidden>
+              <div class="panel-subhead admin-cash-step-heading">
+                <div><p class="eyebrow">Business Cash ဝင်ငွေ</p><h3>Business ပေါင်းစာရင်း</h3></div>
+              </div>
+              <div class="admin-cash-daily-grid" id="adminCashBusinessAdded"></div>
+            </section>
+
+            <section class="admin-cash-step-panel" data-admin-cash-panel="shortfall" role="tabpanel" hidden>
+              <div class="panel-subhead admin-cash-step-heading">
+                <div><p class="eyebrow">Business Cash မှနုတ်ငွေ</p><h3>Expense Shortfall စာရင်း</h3></div>
+              </div>
+              <div class="admin-cash-daily-grid" id="adminCashShortfall"></div>
+            </section>
+
             <section class="admin-cash-step-panel" data-admin-cash-panel="ledger" role="tabpanel" hidden>
               <div class="panel-subhead admin-cash-step-heading">
-                <div><p class="eyebrow">Cash Ledger</p><h3>Cash Movement စာရင်း</h3></div>
+                <div>
+                  <p class="eyebrow">Other Cash Movements</p>
+                  <h3>အခြား Cash အလွှဲအပြောင်းများ</h3>
+                </div>
               </div>
-              <div class="table-wrap admin-cash-ledger-wrap">
-                <table class="compact-record-table">
-                  <thead><tr><th>Date</th><th>Movement</th><th>Amount</th><th>မှတ်ချက်</th><th>Action</th></tr></thead>
-                  <tbody id="adminCashLedger"></tbody>
-                </table>
-              </div>
+              <div class="admin-cash-daily-grid" id="adminCashLedger"></div>
             </section>
 
             <section class="admin-cash-step-panel" data-admin-cash-panel="usage" role="tabpanel" hidden>
@@ -488,25 +530,56 @@
 
         <section class="panel protected view-section" id="stock" data-view="stock" data-permission="stock">
             <div class="panel-heading">
-              <div>
+              <div class="stock-heading-title">
                 <p class="eyebrow">Stock Team</p>
                 <h2>Stock ပစ္စည်းအသစ်ထည့်ရန်</h2>
+                <span class="status-pill" id="stockStatus">အသင့်</span>
               </div>
-              <span class="status-pill" id="stockStatus">အသင့်</span>
+              <div class="top-actions stock-header-actions">
+                <button class="button ghost" type="button" id="importButton" data-dashboard-permission="settings">SKU Import</button>
+                <div class="stock-sticker-actions">
+                  <button class="button secondary" type="button" id="printLatestButton" aria-label="နောက်ဆုံး Sticker ထုတ်မယ်">နောက်ဆုံး Sticker</button>
+                  <button class="button ghost" type="button" id="openStickerButton" aria-label="Sticker ထုတ်ဖို့ Stock ရွေးမယ်">Stock ရွေးမယ်</button>
+                </div>
+              </div>
             </div>
 
             <form class="form-grid" id="stockForm" autocomplete="off">
+              <div class="production-code-entry-banner wide" id="productionCodeEntryBanner" hidden>
+                <div>
+                  <strong id="productionCodeEntryTitle">Production Order အတွက် Code ထုတ်နေသည်</strong>
+                  <div class="production-code-reference">
+                    <span>Voucher ထဲက Description</span>
+                    <p id="productionCodeEntryDescription"></p>
+                    <p id="productionCodeEntryRequirement" hidden></p>
+                  </div>
+                  <small id="productionCodeEntryMessage"></small>
+                </div>
+                <button class="button ghost tiny-button" type="button" id="productionCodeEntryCancelButton">မချိတ်တော့ပါ</button>
+              </div>
               <input type="hidden" name="stockMode" id="stockMode" value="floral" />
               <div class="stock-mode-switch wide" id="stockModeSwitch" aria-label="Stock ထည့်သည့်ပုံစံ">
-                <button class="segmented stock-mode-button is-active" type="button" data-stock-entry-mode="floral">ပန်းစည်းတစ်ခုချင်းထည့်ရန်</button>
-                <button class="segmented stock-mode-button" type="button" data-stock-entry-mode="sku">SKU ပစ္စည်းအရေအတွက်လိုက်ထည့်ရန်</button>
+                <button class="segmented stock-mode-button is-active" type="button" data-stock-entry-mode="floral" aria-label="ပန်းစည်း တစ်ခုချင်းထည့်ရန်">ပန်းစည်း</button>
+                <button class="segmented stock-mode-button" type="button" data-stock-entry-mode="sku" aria-label="SKU ပစ္စည်း အရေအတွက်လိုက်ထည့်ရန်">SKU</button>
               </div>
               <label>
                 <span class="label-title">ပစ္စည်းအမျိုးအစား <span class="req">*</span></span>
                 <select name="category" id="stockCategory" required></select>
               </label>
+              <fieldset class="stock-category-fields" data-stock-category-fields hidden disabled>
+              <div class="form-grid wide stock-money-bouquet-fields" data-money-bouquet-fields hidden></div>
+              <div class="form-grid wide stock-sku-fields" data-stock-sku-fields hidden></div>
+              <div class="form-grid wide stock-flower-bouquet-fields" data-stock-flower-fields hidden>
+                <label data-flower-bloom-count hidden>
+                  <span class="label-title"><span data-flower-count-label>အပွင့်အရေအတွက်</span> <span class="req">*</span></span>
+                  <input name="bloomCount" type="number" min="1" step="1" inputmode="numeric" disabled />
+                </label>
+                <div class="form-grid wide" data-gift-product-fields hidden></div>
+                <small class="wide" aria-live="polite" data-flower-bouquet-preview hidden></small>
+              </div>
+              <template data-stock-field-home="subCategory"></template>
               <label>
-                <span class="label-title">အမျိုးအစားခွဲ</span>
+                <span class="label-title" data-stock-subcategory-title>အမျိုးအစားခွဲ</span>
                 <select name="subCategory" id="stockSubCategory"></select>
               </label>
               <label>
@@ -518,6 +591,7 @@
                 <span class="label-title" id="stockDateLabel">ထုတ်လုပ်သည့်ရက် <span class="req">*</span></span>
                 <input name="productionDate" type="date" required />
               </label>
+              <template data-stock-field-home="inventoryLocation"></template>
               <label>
                 <span class="label-title">Inventory နေရာ <span class="req">*</span></span>
                 <select name="inventoryLocation" required>
@@ -527,23 +601,41 @@
                 <small>ပစ္စည်းလက်ရှိရှိနေသည့်နေရာကို ရွေးပါ</small>
               </label>
               <div class="stock-restock-hint wide" id="stockSkuRestockHint" hidden></div>
-              <label class="wide">
+              <template data-stock-field-home="description"></template>
+              <label class="wide" data-stock-description-field>
                 <span class="label-title">ပစ္စည်းအကြောင်းအရာ <span class="req">*</span></span>
                 <input name="description" placeholder="ဥပမာ - နှင်းဆီပန်းစည်း အနီရောင် အလတ်စား" required />
               </label>
+              <template data-stock-field-home="paperColor"></template>
               <label data-stock-mode="floral">
-                <span class="label-title">စက္ကူအရောင် <span class="req">*</span></span>
-                <input name="paperColor" placeholder="ဥပမာ - ပန်းရောင် / အဖြူ / Kraft" required />
+                <span class="label-title">စက္ကူအရောင် <span class="req" data-paper-color-required>*</span></span>
+                <input name="paperColor" placeholder="ဥပမာ - ပန်းရောင်" required />
               </label>
+              <template data-stock-add-on-home></template>
+              <fieldset class="stock-bouquet-add-ons wide" data-bouquet-add-ons data-stock-mode="floral"></fieldset>
+              <template data-stock-field-home="quantity"></template>
               <label data-stock-mode="sku" hidden>
                 <span class="label-title">အရေအတွက် <span class="req">*</span></span>
                 <input name="quantity" type="number" min="1" step="1" value="1" />
               </label>
+              <template data-stock-field-home="unitCost"></template>
+              <label data-stock-mode="sku" hidden>
+                <span class="label-title">တစ်ခုချင်း ဝယ်ရင်းဈေး</span>
+                <input name="unitCost" type="number" min="0" step="1" placeholder="Optional" />
+                <small>မထည့်လည်း SKU ကို သိမ်းနိုင်ပါသည်</small>
+              </label>
+              <template data-stock-field-home="cashValue"></template>
+              <label id="stockWholesaleCashField" hidden>
+                <span class="label-title">တစ်စည်းမှာပါသည့် ငွေသား (ရှိလျှင်)</span>
+                <input id="stockWholesaleCashPerUnit" name="wholesaleCashPerUnit" type="number" min="0" step="1" placeholder="50000" disabled />
+                <small>Cash Float မှ နှုတ်မည့် စုစုပေါင်း <output name="wholesaleCashTotal" for="stockWholesaleCashPerUnit">—</output></small>
+              </label>
               <label class="cash-value-field" id="stockCashValueField" hidden>
-                <span class="label-title">ပန်းစည်းထဲထည့်သည့် ငွေသား <span class="req">*</span></span>
-                <input name="cashValue" type="number" min="1" step="1" placeholder="500000" />
+                <span class="label-title">ပန်းစည်းထဲထည့်သည့် ငွေသား</span>
+                <output name="cashValue" for="stockSubCategory stockBouquetNoteCount">—</output>
                 <small id="stockCashFloatHint">Production Cash Float လက်ကျန်စစ်ရန်</small>
               </label>
+              <template data-stock-field-home="salePrice"></template>
               <label>
                 <span class="label-title">ရောင်းဈေး</span>
                 <input name="salePrice" type="number" min="0" step="1" placeholder="65000" />
@@ -556,7 +648,6 @@
                 <div class="stock-photo-heading">
                   <div>
                     <span class="label-title">ပန်းစည်းဓာတ်ပုံ <span class="req">*</span></span>
-                    <small>Product Code နဲ့တွဲသိမ်းရန် ပုံရိုက်ပါ။ ပုံကို upload မတင်ခင် အလိုအလျောက်ချုံ့ပေးပါမယ်။</small>
                   </div>
                   <label class="button secondary stock-photo-picker">
                     <i data-lucide="camera" aria-hidden="true"></i>
@@ -570,9 +661,8 @@
               </div>
               <div class="form-actions wide">
                 <button class="button primary" type="submit"><i data-lucide="plus" aria-hidden="true"></i> Stock ထည့်ပြီး သိမ်းမယ်</button>
-                <button class="button secondary" type="button" id="printLatestButton">နောက်ဆုံးထည့်ထားသည့် Stock Sticker ထုတ်မယ်</button>
-                <button class="button ghost" type="button" id="openStickerButton">အရင် Stock / အများကြီး Sticker ထုတ်မယ်</button>
               </div>
+              </fieldset>
             </form>
         </section>
 
@@ -615,14 +705,14 @@
                 <input id="stickerCodeSize" type="number" min="16" max="48" step="1" value="30" />
               </label>
               <label>
-                Price Size
+                Price Code Size
                 <input id="stickerPriceSize" type="number" min="10" max="28" step="1" value="18" />
               </label>
               <label>
-                Sale Price
+                ဝန်ထမ်း Price Code
                 <select id="stickerShowPrice">
-                  <option value="yes">ထည့်မယ်</option>
-                  <option value="no">မထည့်ဘူး</option>
+                  <option value="yes">88…66 Code ထည့်မယ်</option>
+                  <option value="no">Code မထည့်ဘူး</option>
                 </select>
               </label>
               <label>
@@ -644,7 +734,7 @@
               <strong id="labelCode">No stock selected</strong>
               <div class="label-barcode" id="labelBarcode" aria-label="Product barcode"></div>
               <small id="labelDescription">Stock ထည့်ပြီး sticker ထုတ်ပါ</small>
-              <b id="labelPrice">Sale Price</b>
+              <b id="labelPrice">88…66</b>
             </div>
             <div class="sticker-print-actions">
               <button class="button secondary" type="button" id="addOldDesignAvailableStickersButton"><i data-lucide="layers" aria-hidden="true"></i> Design အဟောင်း Available အားလုံးထည့်</button>
@@ -661,7 +751,7 @@
               <h2>Voucher Sale ထည့်ရန်</h2>
             </div>
             <div class="sale-heading-actions">
-              <span class="status-pill" id="saleStatus">Item ထည့်ပြီး voucher သိမ်းပါ</span>
+              <span class="status-pill" id="saleStatus" role="status">Item ထည့်ပြီး voucher သိမ်းပါ</span>
               <button class="button ghost danger-text" type="button" id="deleteDraftButton">Delete Draft</button>
             </div>
           </div>
@@ -675,15 +765,15 @@
           <div class="sale-layout">
             <div class="sale-main">
               <div class="sale-stepper" id="saleStepper" aria-label="Cashier steps">
-                <button class="sale-step is-active" type="button" data-sale-step="info" onclick="setSaleStep('info')">
+                <button class="sale-step is-active" type="button" data-sale-step="info" aria-current="step">
                   <strong>1</strong>
                   <span>Voucher</span>
                 </button>
-                <button class="sale-step" type="button" data-sale-step="items" onclick="setSaleStep('items')">
+                <button class="sale-step" type="button" data-sale-step="items">
                   <strong>2</strong>
                   <span>Items</span>
                 </button>
-                <button class="sale-step" type="button" data-sale-step="payment" onclick="setSaleStep('payment')">
+                <button class="sale-step" type="button" data-sale-step="payment">
                   <strong>3</strong>
                   <span>Payment</span>
                 </button>
@@ -712,9 +802,33 @@
                 </section>
                 <section class="cashier-field-group cashier-field-group--secondary">
                   <div class="cashier-group-heading">
-                    <strong>Customer Information</strong>
-                    <span>Customer ကို ပြန်ဆက်သွယ်နိုင်ရန် မှတ်ထားပါ</span>
+                    <strong>Pickup / Delivery</strong>
+                    <span>Customer ကိုပစ္စည်းပေးမည့်အချက်အလက်</span>
                   </div>
+                  <div class="cashier-field-grid cashier-field-grid--three">
+                <label>
+                  ပေးပို့ပုံစံ
+                  <select name="fulfillmentMethod">
+                    <option value="walkin">တခါတည်းယူသွား</option>
+                    <option value="pickup">Customer လာယူမယ်</option>
+                    <option value="delivery">ဆိုင်ကပို့ပေးမယ်</option>
+                  </select>
+                </label>
+                <label data-cashier-order-field hidden>
+                  ပစ္စည်းပေးရမည့်ရက်
+                  <input name="fulfillmentDate" type="date" />
+                </label>
+                <label data-cashier-order-field hidden>
+                  ပစ္စည်းအခြေအနေ
+                  <select name="fulfillmentStatus">
+                    <option value="pending">မပေးရသေး</option>
+                    <option value="delivered">ပေးပြီး</option>
+                  </select>
+                </label>
+                  </div>
+                </section>
+                <details class="cashier-more-options" id="saleCustomerDetails">
+                  <summary>Customer အချက်အလက် <span>Optional</span></summary>
                   <div class="cashier-field-grid cashier-field-grid--three">
                     <label>
                       <span class="cashier-label">Customer Name <b>Optional</b></span>
@@ -729,34 +843,7 @@
                       <input name="customerAddress" placeholder="ပို့ရမည့်လိပ်စာ / Facebook name" />
                     </label>
                   </div>
-                </section>
-                <section class="cashier-field-group cashier-field-group--secondary">
-                  <div class="cashier-group-heading">
-                    <strong>Pickup / Delivery</strong>
-                    <span>Customer ကိုပစ္စည်းပေးမည့်အချက်အလက်</span>
-                  </div>
-                  <div class="cashier-field-grid cashier-field-grid--three">
-                <label>
-                  ပစ္စည်းပေးရမည့်ရက်
-                  <input name="fulfillmentDate" type="date" />
-                </label>
-                <label>
-                  ပေးပို့ပုံစံ
-                  <select name="fulfillmentMethod">
-                    <option value="walkin">တခါတည်းယူသွား</option>
-                    <option value="pickup">Customer လာယူမယ်</option>
-                    <option value="delivery">ဆိုင်ကပို့ပေးမယ်</option>
-                  </select>
-                </label>
-                <label>
-                  ပစ္စည်းအခြေအနေ
-                  <select name="fulfillmentStatus">
-                    <option value="pending">မပေးရသေး</option>
-                    <option value="delivered">ပေးပြီး</option>
-                  </select>
-                </label>
-                  </div>
-                </section>
+                </details>
               </form>
 
               <div class="item-builder sale-step-panel" data-step-panel="items">
@@ -792,6 +879,10 @@
                   <div class="lookup-card wide" id="stockLookupDetails" data-item-mode="stock sku">
                     <span>Product code ထည့်လိုက်ရင် stock description, category, paper color တွေဒီမှာပြမယ်။</span>
                   </div>
+                  <label class="checkbox-label pending-stock-sale-option wide" id="saleMovePendingToShopOption" hidden>
+                    <input id="saleMovePendingToShop" type="checkbox" />
+                    <span><strong>ဆိုင်ထဲမရောက်သေးပါ — ဆိုင်ထဲသို့ရွှေ့မည်</strong><small>Voucher သိမ်းချိန်တွင် Shop Inventory သို့ အလိုအလျောက်ရွှေ့ပြီး ရောင်းပြီးအဖြစ် မှတ်တမ်းတင်မည်</small></span>
+                  </label>
                     </div>
                   </section>
                   <section class="cashier-field-group wide">
@@ -844,49 +935,68 @@
                     <tbody id="saleItemList"></tbody>
                     <tfoot>
                       <tr>
-                        <td colspan="4">Total</td>
+                        <td colspan="4">Subtotal</td>
                         <td id="saleTableTotal">0 MMK</td>
                         <td id="saleCostTotal">0 MMK</td>
-                        <td></td>
-                      </tr>
-                      <tr>
-                        <td colspan="4">Balance</td>
-                        <td id="saleBalancePreview">0 MMK</td>
-                        <td></td>
                         <td></td>
                       </tr>
                     </tfoot>
                   </table>
                 </div>
+                <input type="file" id="saleProductionPhotos" accept="image/*" multiple hidden />
               </div>
 
               <div class="sale-step-panel payment-step-panel" data-step-panel="payment">
-                <div class="payment-summary-card" id="cashierPaymentSummary" aria-label="Payment amount summary">
+                <dl class="payment-summary-card" id="cashierPaymentSummary" aria-label="Payment amount summary">
                   <div>
-                    <span>Total Amount</span>
-                    <strong id="cashierTotalDue">0 MMK</strong>
+                    <dt>Net Total</dt>
+                    <dd id="cashierTotalDue">0 MMK</dd>
                   </div>
                   <div>
-                    <span>Already Paid</span>
-                    <strong id="cashierAlreadyPaid">0 MMK</strong>
+                    <dt>Balance After</dt>
+                    <dd id="cashierBalanceAfter">0 MMK</dd>
                   </div>
-                  <div>
-                    <span>This Payment</span>
-                    <strong id="cashierThisPayment">0 MMK</strong>
+                  <div class="payment-summary-detail" hidden>
+                    <dt>Subtotal</dt>
+                    <dd id="cashierSubtotal">0 MMK</dd>
                   </div>
-                  <div>
-                    <span>Balance After</span>
-                    <strong id="cashierBalanceAfter">0 MMK</strong>
+                  <div class="payment-summary-detail discount-summary-value" hidden>
+                    <dt>Discount</dt>
+                    <dd id="cashierDiscount">0 MMK</dd>
                   </div>
-                </div>
+                  <div class="payment-summary-detail" hidden>
+                    <dt>Already Paid</dt>
+                    <dd id="cashierAlreadyPaid">0 MMK</dd>
+                  </div>
+                  <div class="payment-summary-detail" hidden>
+                    <dt>This Payment</dt>
+                    <dd id="cashierThisPayment">0 MMK</dd>
+                  </div>
+                </dl>
+                <details class="cashier-more-options cashier-discount-entry" id="saleDiscountDetails">
+                  <summary>Discount / လျှော့ငွေ</summary>
+                  <div class="cashier-field-grid cashier-field-grid--two">
+                    <label class="cashier-money-field">
+                      <span class="cashier-label">Discount Amount</span>
+                      <input id="saleDiscountAmount" name="discountAmount" form="saleForm" type="number" min="0" step="1" value="0" placeholder="0" />
+                    </label>
+                    <label>
+                      <span class="cashier-label">Discount Reason</span>
+                      <input id="saleDiscountReason" name="discountReason" form="saleForm" placeholder="Optional" />
+                    </label>
+                  </div>
+                </details>
                 <section class="cashier-field-group cashier-field-group--primary cashier-payment-entry">
                   <div class="cashier-group-heading">
                     <strong>Payment လက်ခံရန်</strong>
-                    <span>ငွေလက်ခံသည့်နည်းလမ်း၊ ပမာဏနဲ့ရက်စွဲ</span>
+                  </div>
+                  <div class="payment-line-actions">
+                    <button class="button secondary" type="button" id="saleCashExactButton">Cash အတိအကျ</button>
+                    <small id="saleCashExactFeedback" role="status" hidden></small>
                   </div>
                 <div class="form-grid payment-after-table cashier-field-grid cashier-field-grid--three">
                   <label>
-                    <span class="cashier-label">Payment Type <b>နည်းလမ်း</b></span>
+                    <span class="cashier-label">Payment Type</span>
                     <select name="paymentType" form="saleForm" required>
                       <option>Cash</option>
                       <option>KBZPay</option>
@@ -896,27 +1006,19 @@
                     </select>
                   </label>
                   <label class="cashier-money-field cashier-money-field--received">
-                    <span class="cashier-label">Received Amount <b>အဓိကထည့်ရန်</b></span>
-                <input name="receivedAmount" form="saleForm" type="number" min="0" step="1" placeholder="ငွေရမှထည့်ပါ / မရသေးရင် blank" />
+                    <span class="cashier-label">Received Amount</span>
+                    <input name="receivedAmount" form="saleForm" type="number" min="0" step="1" placeholder="မရသေးရင် ချန်ထားပါ" />
                   </label>
                   <label>
-                    <span class="cashier-label">Payment Date <b>ရက်စွဲ</b></span>
+                    <span class="cashier-label">Payment Date</span>
                     <input name="paymentDate" form="saleForm" type="date" required />
                   </label>
                 </div>
                 </section>
                 <div class="payment-line-actions">
                   <button class="button secondary" type="button" id="addSalePaymentLineButton"><i data-lucide="plus" aria-hidden="true"></i> Payment Line ထပ်ထည့်မယ်</button>
-                  <span>Cash + KBZPay လို payment ၂ မျိုးပေးရင် တစ်ကြောင်းချင်းထည့်ပါ</span>
                 </div>
-                <div class="payment-line-list" id="salePaymentLineList"></div>
-                <details class="cashier-more-options cashier-note-options">
-                  <summary>Note ထည့်ရန် <span>Optional</span></summary>
-                  <label class="sale-note">
-                    Customer Note
-                    <textarea name="note" rows="2" form="saleForm" placeholder="Customer note / discount / delivery"></textarea>
-                  </label>
-                </details>
+                <div class="payment-line-list" id="salePaymentLineList" hidden></div>
               </div>
 
               <div class="form-actions sale-bottom-actions">
@@ -932,43 +1034,21 @@
         </section>
 
         <section class="panel protected view-section" id="production" data-view="production" data-permission="production">
-          <div class="panel-heading table-heading">
-            <div>
-              <p class="eyebrow">Order Team</p>
-              <h2>Production Order Inbox</h2>
-            </div>
-            <div class="table-tools">
-              <input id="productionOrderSearch" placeholder="Search voucher, requirement, item" />
-              <input id="productionOrderDateFilter" type="date" aria-label="Production order date filter" />
-            </div>
+          <h2 class="production-inbox-title">Production Orders</h2>
+          <div class="production-order-filters" id="productionOrderFilters" role="group" aria-label="Production Order စာရင်း ရွေးရန်">
+            <button class="button secondary" type="button" data-production-filter="open" aria-pressed="true">လုပ်ရန် <strong>0</strong></button>
+            <button class="button secondary" type="button" data-production-filter="overdue" aria-pressed="false">ရက်ကျော် <strong>0</strong></button>
+            <button class="button secondary" type="button" data-production-filter="done" aria-pressed="false">ပြီးပြီ <strong>0</strong></button>
           </div>
-          <div class="production-alert-panel">
-            <div>
-              <span>New Orders</span>
-              <strong id="productionNewOrderCount">0</strong>
-              <small>Accepted မနှိပ်ရသေးတဲ့ order အရေအတွက်</small>
-            </div>
+          <div class="production-search-tools">
+            <input id="productionOrderSearch" type="search" aria-label="Production Order ရှာရန်" placeholder="Voucher / ပန်းစည်း ရှာရန်" />
+            <details class="production-date-options" id="productionDateOptions">
+              <summary>ရက်စွဲ</summary>
+              <input id="productionOrderDateFilter" type="date" aria-label="ပေးရမည့်ရက် ရွေးရန်" />
+              <button class="text-button" type="button" id="clearProductionOrderDate">ရက်စွဲ ရှင်းမယ်</button>
+            </details>
           </div>
           <div class="production-order-list" id="productionOrderList"></div>
-          <div class="panel-subhead production-table-title">
-            <h3>နောက်နေ့ Order စာရင်း</h3>
-            <span class="status-pill">Date အစဉ်လိုက်</span>
-          </div>
-          <div class="table-wrap production-status-table-wrap">
-            <table class="compact-record-table">
-              <thead>
-                <tr>
-                  <th>Date</th>
-                  <th>Voucher</th>
-                  <th>Items / Requirement</th>
-                  <th>Urgency</th>
-                  <th>Status</th>
-                  <th>Action</th>
-                </tr>
-              </thead>
-              <tbody id="productionOrderTable"></tbody>
-            </table>
-          </div>
         </section>
 
         <section class="protected view-section cash-float-view" id="cashfloat" data-view="cashfloat" data-permission="cashfloat">
@@ -1099,11 +1179,11 @@
           <div class="panel-heading table-heading">
             <div>
               <p class="eyebrow">Voucher Record</p>
-              <h2>ရှိပြီးသား Voucher</h2>
+              <h2 id="voucherHistoryTitle">ရှိပြီးသား Voucher</h2>
             </div>
             <div class="table-tools">
-              <input id="voucherHistorySearch" placeholder="Search voucher, description, staff" />
-              <input id="voucherHistoryDate" type="date" />
+              <input id="voucherHistorySearch" aria-label="Voucher ရှာရန်" placeholder="Search voucher, description, staff" />
+              <input id="voucherHistoryDate" type="date" aria-label="Voucher date filter" />
               <select id="voucherHistoryPaymentType" aria-label="Voucher payment method filter">
                 <option value="all">All Payment</option>
                 <option>Cash</option>
@@ -1125,7 +1205,8 @@
             </div>
           </div>
 
-          <div class="voucher-view-grid">
+          <ul class="personal-voucher-list" id="personalVoucherList" hidden aria-label="ကိုယ့် Voucher များ"></ul>
+          <div class="voucher-view-grid" id="voucherHistoryWorkspace">
             <article class="voucher-payment-panel">
               <div class="panel-subhead">
                 <h3>Voucher ပြန်ရှာ / Payment ထပ်သွင်း</h3>
@@ -1244,30 +1325,30 @@
           </div>
         </section>
 
-        <section class="panel protected view-section girlfriend-day-workflow" id="girlfriend-day" data-view="girlfriend-day" data-permission="girlfriend-day">
+        <section class="panel protected view-section girlfriend-day-workflow" id="thadingyut" data-view="thadingyut" data-permission="thadingyut">
           <div class="panel-heading table-heading">
             <div>
-              <p class="eyebrow">August 1 · Special Orders</p>
-              <h2>National Girlfriend Day Orders</h2>
-              <p class="workflow-hint">2026-08-01 တွင် ပေးရမည့် Voucher များကို ပုံမှန် order များနှင့် မရောဘဲ သီးသန့်စီထားပါသည်။</p>
+              <p class="eyebrow">October 26 · Special Orders</p>
+              <h2>သီတင်းကျွတ် Orders</h2>
+              <p class="workflow-hint">2026-10-26 တွင် ပေးရမည့် Voucher များကို ပုံမှန် order များနှင့် မရောဘဲ သီးသန့်စီထားပါသည်။</p>
             </div>
             <div class="table-tools girlfriend-day-tools">
-              <input id="girlfriendDaySearch" placeholder="Search voucher, staff, description" />
+              <input id="thadingyutSearch" placeholder="Search voucher, staff, description" />
             </div>
           </div>
 
-          <div class="girlfriend-day-summary" aria-label="National Girlfriend Day order summary">
+          <div class="girlfriend-day-summary" aria-label="သီတင်းကျွတ် order summary">
             <article>
               <span>စုစုပေါင်း Order</span>
-              <strong id="girlfriendDayTotalCount">0</strong>
+              <strong id="thadingyutTotalCount">0</strong>
             </article>
             <article class="pending">
-              <span>လုပ်ရန်ကျန် (Code Pending)</span>
-              <strong id="girlfriendDayPendingCount">0</strong>
+              <span>မပြီးသေးသော Order</span>
+              <strong id="thadingyutPendingCount">0</strong>
             </article>
             <article class="completed">
-              <span>ပြီးစီး (Code ပြည့်စုံ)</span>
-              <strong id="girlfriendDayCompletedCount">0</strong>
+              <span>ပြီးစီးသော Order</span>
+              <strong id="thadingyutCompletedCount">0</strong>
             </article>
           </div>
 
@@ -1276,9 +1357,9 @@
               <div class="girlfriend-order-group-heading">
                 <div>
                   <p class="eyebrow">To Do</p>
-                  <h3>Code Pending ရှိသော Order များ</h3>
+                  <h3>မပြီးသေးသော Order များ</h3>
                 </div>
-                <span class="fulfillment-badge" id="girlfriendDayPendingPill">0 Order</span>
+                <span class="fulfillment-badge" id="thadingyutPendingPill">0 Order</span>
               </div>
               <div class="table-wrap">
                 <table class="compact-record-table">
@@ -1286,11 +1367,11 @@
                     <tr>
                       <th>Voucher</th>
                       <th>Order Details</th>
-                      <th>Method</th>
+                      <th>Production Status</th>
                       <th>Action</th>
                     </tr>
                   </thead>
-                  <tbody id="girlfriendDayPendingTable"></tbody>
+                  <tbody id="thadingyutPendingTable"></tbody>
                 </table>
               </div>
             </article>
@@ -1299,9 +1380,9 @@
               <div class="girlfriend-order-group-heading">
                 <div>
                   <p class="eyebrow">Completed</p>
-                  <h3>Code ပြည့်စုံသော Order များ</h3>
+                  <h3>ပြီးစီးသော Order များ</h3>
                 </div>
-                <span class="fulfillment-badge delivered" id="girlfriendDayCompletedPill">0 Order</span>
+                <span class="fulfillment-badge delivered" id="thadingyutCompletedPill">0 Order</span>
               </div>
               <div class="table-wrap">
                 <table class="compact-record-table">
@@ -1309,11 +1390,11 @@
                     <tr>
                       <th>Voucher</th>
                       <th>Order Details</th>
-                      <th>Method</th>
+                      <th>Production Status</th>
                       <th>Action</th>
                     </tr>
                   </thead>
-                  <tbody id="girlfriendDayCompletedTable"></tbody>
+                  <tbody id="thadingyutCompletedTable"></tbody>
                 </table>
               </div>
             </article>
@@ -1428,6 +1509,7 @@
             <div class="form-actions wide">
               <button class="button primary" type="submit"><i data-lucide="plus" aria-hidden="true"></i> Expense ထည့်မယ်</button>
             </div>
+            <p class="wide" id="expenseSyncStatus" role="status" hidden></p>
           </form>
           <div class="table-wrap expense-table-wrap">
             <table class="compact-record-table">
@@ -1516,7 +1598,16 @@
             <article class="finance-metric">
               <span>Inventory Value</span>
               <strong id="financeInventoryValue">0 MMK</strong>
-              <small>လက်ရှိ available stock cost</small>
+              <dl class="finance-inventory-breakdown">
+                <div>
+                  <dt>ပန်းစည်းထဲရှိ ငွေသား</dt>
+                  <dd id="financeInventoryBouquetCash">0 MMK</dd>
+                </div>
+                <div>
+                  <dt>SKU လက်ကျန်အရင်း</dt>
+                  <dd id="financeInventorySkuCost">0 MMK</dd>
+                </div>
+              </dl>
             </article>
           </div>
 
@@ -1675,7 +1766,15 @@
             <div class="report-controls">
               <button class="segmented active" type="button" data-report-mode="day">1 ရက်</button>
               <button class="segmented" type="button" data-report-mode="month">1 လ</button>
-              <input id="summaryDate" type="date" />
+              <div class="summary-date-nav" id="summaryDateNav">
+                <button class="icon-button summary-date-arrow" type="button" id="summaryPrevDate" aria-label="ယခင်ရက်ကြည့်ရန်" title="ယခင်ရက်">
+                  <i data-lucide="chevron-left" aria-hidden="true"></i>
+                </button>
+                <input id="summaryDate" type="date" aria-label="စာရင်းချုပ်ရက်" />
+                <button class="icon-button summary-date-arrow" type="button" id="summaryNextDate" aria-label="နောက်ရက်ကြည့်ရန်" title="နောက်ရက်">
+                  <i data-lucide="chevron-right" aria-hidden="true"></i>
+                </button>
+              </div>
               <input id="summaryMonth" type="month" hidden />
               <button class="button primary" type="button" id="reportExportButton">Excel Export</button>
             </div>
@@ -1699,6 +1798,31 @@
               <strong id="summaryProfit">0 MMK</strong>
             </article>
           </div>
+
+          <section class="chocolate-profit-summary" aria-labelledby="chocolateProfitTitle" data-report-sensitive>
+            <div class="chocolate-profit-heading">
+              <div class="chocolate-profit-icon" aria-hidden="true"><i data-lucide="candy"></i></div>
+              <div>
+                <p class="eyebrow">Chocolate Sales</p>
+                <h3 id="chocolateProfitTitle">ချောကလက် အရောင်းအမြတ်</h3>
+                <small>ရွေးထားသောကာလအတွင်း Voucher item များ · Discount ရှိပါက အချိုးကျနုတ်ထားသည်</small>
+              </div>
+            </div>
+            <div class="chocolate-profit-grid">
+              <article>
+                <span>ချောကလက် ရောင်းရငွေ</span>
+                <strong id="summaryChocolateSales">0 MMK</strong>
+              </article>
+              <article>
+                <span>ချောကလက် အရင်းငွေ</span>
+                <strong id="summaryChocolateCost">0 MMK</strong>
+              </article>
+              <article class="chocolate-profit-result">
+                <span>ချောကလက် အမြတ်ငွေ</span>
+                <strong id="summaryChocolateProfit">0 MMK</strong>
+              </article>
+            </div>
+          </section>
 
           <details class="daily-transfer-panel" id="dailyTransferPanel" hidden>
             <summary class="daily-transfer-summary">
@@ -1847,7 +1971,7 @@
                   <input id="settingStickerCodeSize" type="number" min="16" max="48" step="1" value="30" />
                 </label>
                 <label>
-                  Price Size
+                  Price Code Size
                   <input id="settingStickerPriceSize" type="number" min="10" max="28" step="1" value="18" />
                 </label>
                 <label>
@@ -1874,12 +1998,14 @@
             <div>
               <p class="eyebrow">Inventory</p>
               <h2 id="inventoryTitle">Shop Inventory</h2>
-              <a class="button secondary" href="#stock-audit">Stock စာရင်းစစ်</a>
             </div>
-            <div class="table-tools">
-              <input id="inventorySearch" placeholder="Search code, voucher, SKU, description, category" />
+            <div class="inventory-search-tools">
+              <input id="inventorySearch" type="search" aria-label="Stock ရှာရန်" placeholder="Code / ပစ္စည်းအမည် / Voucher ရှာရန်" />
+              <button class="button ghost inventory-filter-toggle" id="inventoryFilterToggle" type="button" aria-expanded="false" aria-controls="inventoryFilters">စစ်ထုတ်ရန် <span id="inventoryFilterCount" hidden></span></button>
+              <div class="table-tools inventory-filter-fields" id="inventoryFilters">
               <select id="inventoryCategoryFilter" aria-label="Inventory category filter"></select>
               <select id="inventorySubCategoryFilter" aria-label="Inventory sub category filter"></select>
+              <input id="inventoryNoteCountFilter" type="number" min="1" step="1" inputmode="numeric" aria-label="အရွက်ရေ အတိအကျ" placeholder="အရွက်ရေ" hidden />
               <select id="inventoryTypeFilter" aria-label="Inventory type filter">
                 <option value="all">All Type</option>
                 <option value="floral">Floral</option>
@@ -1891,13 +2017,23 @@
                 <option value="pending">ဆိုင်ထဲမရောက်သေး</option>
               </select>
               <select id="inventoryFilter" aria-label="Inventory status filter">
-                <option value="all">All</option>
+                <option value="all">All Status</option>
                 <option value="available">Available</option>
+                <option value="reserved">Reserved</option>
                 <option value="sold">Sold</option>
               </select>
+              <button class="button ghost inventory-clear-filters" id="inventoryClearFilters" type="button">Filter ရှင်းမယ်</button>
+              </div>
             </div>
           </div>
-          <div class="table-wrap">
+          <details class="inventory-money-groups" id="inventoryMoneyGroups">
+            <summary>ငွေသားပန်းစည်း လက်ကျန်အုပ်စု</summary>
+            <div class="inventory-money-group-list" id="inventoryMoneyGroupList"></div>
+          </details>
+          <p class="inventory-available-total" id="inventoryAvailableTotal" role="status" hidden></p>
+          <div class="inventory-results" id="inventoryResults">
+          <div class="inventory-cards" id="inventoryCards" aria-label="Stock results"></div>
+          <div class="table-wrap inventory-desktop-table">
             <table>
               <thead>
                 <tr>
@@ -1908,7 +2044,7 @@
                   <th>Description</th>
                   <th>Category</th>
                   <th>Qty</th>
-                  <th>Bouquet Cash Cost</th>
+                  <th>Unit Cost / Bouquet Cash</th>
                   <th>Sale Price</th>
                   <th>Florist</th>
                   <th>Sold By</th>
@@ -1921,7 +2057,8 @@
               <tbody id="inventoryTable"></tbody>
             </table>
           </div>
-          <div class="table-tools" aria-label="Inventory pages">
+          </div>
+          <div class="table-tools inventory-pages" id="inventoryPages" aria-label="Inventory pages">
             <button class="button secondary" id="inventoryPreviousPage" type="button">Previous</button>
             <span id="inventoryPageInfo" role="status" aria-live="polite"></span>
             <button class="button secondary" id="inventoryNextPage" type="button">Next</button>
@@ -1992,7 +2129,8 @@
               <option value="shop">ဆိုင်အရောင်း Inventory</option>
             </select>
           </label>
-          <label class="wide">
+          <div class="form-grid wide" data-money-bouquet-fields hidden></div>
+          <label class="wide" data-stock-description-field>
             <span class="label-title">Description <span class="req">*</span></span>
             <input name="description" required />
           </label>
@@ -2001,17 +2139,34 @@
             <select name="category" id="editStockCategory" required></select>
           </label>
           <label>
-            <span class="label-title">Sub Category</span>
+            <span class="label-title" data-stock-subcategory-title>အမျိုးအစားခွဲ</span>
             <select name="subCategory" id="editStockSubCategory"></select>
           </label>
+          <label data-flower-bloom-count hidden>
+            <span class="label-title"><span data-flower-count-label>အပွင့်အရေအတွက်</span> <span class="req">*</span></span>
+            <input name="bloomCount" type="number" min="1" step="1" inputmode="numeric" disabled />
+          </label>
+          <div class="form-grid wide" data-gift-product-fields hidden></div>
           <label>
-            <span class="label-title">Paper Color <span class="req">*</span></span>
+            <span class="label-title">Paper Color <span class="req" data-paper-color-required>*</span></span>
             <input name="paperColor" required />
           </label>
+          <small class="wide" aria-live="polite" data-flower-bouquet-preview hidden></small>
+          <fieldset class="stock-bouquet-add-ons wide" data-bouquet-add-ons></fieldset>
           <label id="editStockCashValueField" hidden>
             <span class="label-title">ပန်းစည်းထဲထည့်သည့် ငွေသား <span class="req">*</span></span>
             <input name="cashValue" type="number" min="1" step="1" />
             <small id="editStockCashFloatHint"></small>
+          </label>
+          <label id="editStockUnitCostField" hidden>
+            <span class="label-title">တစ်ခုချင်း ဝယ်ရင်းဈေး</span>
+            <input name="unitCost" type="number" min="0" step="1" placeholder="Optional" />
+            <small>SKU အတွက်သာ အသုံးပြုပါသည်</small>
+          </label>
+          <label id="editStockQuantityField" hidden>
+            <span class="label-title">စုစုပေါင်းအဝယ်အရေအတွက် <span class="req">*</span></span>
+            <input name="quantity" type="number" min="0" step="1" inputmode="numeric" />
+            <small id="editStockQuantityHint">ရောင်းပြီးသားအရေအတွက်ထက် မနည်းရပါ</small>
           </label>
           <label>
             <span class="label-title">Sale Price</span>
@@ -2176,6 +2331,19 @@
       </section>
     </div>
 
+    <div class="modal-backdrop" id="inventorySkuSalesModal" hidden>
+      <section class="modal-panel" role="dialog" aria-modal="true" aria-labelledby="inventorySkuSalesTitle">
+        <div class="modal-heading">
+          <div>
+            <p class="eyebrow">SKU Sales</p>
+            <h2 id="inventorySkuSalesTitle">ရောင်းထားသော Voucher များ</h2>
+          </div>
+          <button class="icon-button" type="button" data-close-modal="inventorySkuSalesModal" aria-label="Close"><i data-lucide="x" aria-hidden="true"></i></button>
+        </div>
+        <div class="payment-history-body" id="inventorySkuSalesBody"></div>
+      </section>
+    </div>
+
     <div class="modal-backdrop" id="productionCashDailyModal" hidden>
       <section class="modal-panel wide-modal" role="dialog" aria-modal="true" aria-labelledby="productionCashDailyModalTitle">
         <div class="modal-heading">
@@ -2265,8 +2433,8 @@
       <section class="modal-panel wide-modal" role="dialog" aria-modal="true" aria-labelledby="soldCostTitle">
         <div class="modal-heading">
           <div>
-            <p class="eyebrow">Cash Bouquet Detail</p>
-            <h2 id="soldCostTitle">Voucher / Code ငွေသားစာရင်း</h2>
+            <p class="eyebrow">COGS Category Detail</p>
+            <h2 id="soldCostTitle">ပန်းစည်း / ချောကလက် ငွေသားစာရင်း</h2>
           </div>
           <button class="icon-button" type="button" data-close-modal="soldCostModal" aria-label="Close"><i data-lucide="x" aria-hidden="true"></i></button>
         </div>
@@ -2283,13 +2451,65 @@
           <p class="action-notice-message" id="actionNoticeMessage">လုပ်ဆောင်ပြီးပါပြီ</p>
           <div class="action-notice-details" id="actionNoticeDetails" hidden></div>
         </div>
-        <div class="form-actions">
+        <p class="action-notice-sticker-status" id="actionNoticeStickerStatus" role="status" hidden></p>
+        <div class="form-actions action-notice-actions">
+          <button class="button secondary full-width" type="button" id="actionNoticeStickerButton" hidden>XPrinter Sticker (PNG) သိမ်းမယ်</button>
           <button class="button primary full-width" type="button" data-close-modal="actionNoticeModal">OK</button>
         </div>
       </section>
     </div>
 
     <script src="assets/vendor/lucide.min.js?v=1.55.0"></script>
-    <script src="app.js?v=20261006-business-transfer"></script>
+    <template id="moneyBouquetFieldsTemplate">
+      <label>
+        <span class="label-title">အရွက်ရေ <span class="req">*</span></span>
+        <input name="bouquetNoteCount" type="number" min="1" step="1" inputmode="numeric" />
+      </label>
+      <label>
+        <span class="label-title">ပန်းစည်းပုံစံ <span class="req">*</span></span>
+        <select name="bouquetShape"></select>
+      </label>
+      <label data-custom-bouquet-shape hidden>
+        <span class="label-title">ပုံစံအသစ်နာမည် <span class="req">*</span></span>
+        <input name="customBouquetShape" maxlength="60" disabled />
+      </label>
+      <small class="wide" aria-live="polite" data-money-bouquet-preview></small>
+    </template>
+    <template id="bouquetAddOnsTemplate">
+      <div data-bouquet-add-on-list></div>
+      <button class="button ghost stock-add-on-button" type="button" data-add-bouquet-add-on>+ Add-on</button>
+    </template>
+    <template id="bouquetAddOnRowTemplate">
+      <div class="stock-bouquet-add-on-row" data-bouquet-add-on-row>
+        <button class="button ghost stock-add-on-summary" type="button" data-edit-bouquet-add-on hidden></button>
+        <div class="stock-add-on-editor" data-bouquet-add-on-editor>
+          <label>
+            <span class="label-title">Add-on ပစ္စည်း <span class="req">*</span></span>
+            <select data-bouquet-add-on-type required></select>
+          </label>
+          <label>
+            <span class="label-title"><span data-bouquet-add-on-unit>အရေအတွက်</span> <span class="req">*</span></span>
+            <input data-bouquet-add-on-count type="number" min="1" max="9007199254740991" step="1" inputmode="numeric" required />
+          </label>
+          <button class="button secondary stock-add-on-button" type="button" data-confirm-bouquet-add-on>ထည့်မယ်</button>
+        </div>
+        <button class="button ghost stock-add-on-remove" type="button" data-remove-bouquet-add-on aria-label="Add-on ဖယ်မယ်" title="Add-on ဖယ်မယ်">×</button>
+      </div>
+    </template>
+    <template id="giftProductFieldsTemplate">
+      <label data-gift-toy-field hidden>
+        <span class="label-title">အရုပ်ပါဝင်မှု <span class="req">*</span></span>
+        <select name="giftToyPresence" disabled>
+          <option value="">ရွေးပါ</option>
+          <option value="included">အရုပ်ပါ</option>
+          <option value="not-included">အရုပ်မပါ</option>
+        </select>
+      </label>
+      <label data-gift-other-field hidden>
+        <span class="label-title">အမျိုးအစားနာမည် <span class="req">*</span></span>
+        <input name="giftOtherName" maxlength="80" disabled />
+      </label>
+    </template>
+    <script src="app.js?v=20261221-stock-audit-recovery"></script>
   </body>
 </html>

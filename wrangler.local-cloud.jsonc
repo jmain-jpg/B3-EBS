@@ -1,0 +1,27 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "b3-floral-ebs-local",
+  "main": "cloudflare/worker.js",
+  "compatibility_date": "2026-07-11",
+  "workers_dev": true,
+  "preview_urls": false,
+  "assets": {
+    "directory": "./public",
+    "binding": "ASSETS",
+    "run_worker_first": true
+  },
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "b3-floral-ebs-local",
+      "database_id": "e86b26dd-9dcd-475b-9ee2-a1f79bf29923",
+      "migrations_dir": "cloudflare/migrations"
+    }
+  ],
+  "r2_buckets": [
+    {
+      "binding": "STOCK_PHOTOS",
+      "bucket_name": "b3-floral-local-stock-photos"
+    }
+  ]
+}

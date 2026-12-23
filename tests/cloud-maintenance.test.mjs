@@ -1,20 +1,32 @@
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
+import { DatabaseSync } from "node:sqlite";
 import test from "node:test";
 import vm from "node:vm";
 
 const root = new URL("../", import.meta.url);
 const read = (name) => readFile(new URL(name, root), "utf8");
 
-test("retired Girlfriend Day navigation is absent", async () => {
-  const html = await read("index.html");
+test("Thadingyut has a dedicated October 26 order workspace", async () => {
+  const [html, app] = await Promise.all([read("index.html"), read("app.js")]);
   assert.equal(html.includes('data-nav="girlfriend-day"'), false);
-  assert.match(html, /app\.js\?v=20261006-business-transfer/);
+  assert.match(html, /data-nav="thadingyut"/);
+  assert.match(html, /id="thadingyut" data-view="thadingyut" data-permission="thadingyut"/);
+  assert.match(html, /October 26 · Special Orders/);
+  assert.match(app, /const THADINGYUT_ORDER_DATE = "2026-10-26"/);
+  assert.match(app, /fulfillmentDueDate\(sale\) === THADINGYUT_ORDER_DATE/);
+  assert.match(app, /function renderThadingyutOrders\(\)/);
+  assert.match(app, /function isThadingyutOrderComplete\(sale\)/);
+  assert.match(app, /productionOrders\.length > 0 && productionOrders\.every\(\(order\) => order\.status === "done"\)/);
+  assert.match(html, /မပြီးသေးသော Order/);
+  assert.match(html, /ပြီးစီးသော Order/);
+  assert.doesNotMatch(html.match(/id="thadingyut"[\s\S]*?<section class="panel protected view-section workflow-panel fulfillment-workflow"/)[0], /<th>Method<\/th>/);
+  assert.match(html, /app\.js\?v=\d{8}-[\w-]+/);
 });
 
 test("default theme uses the modern plum, rose, and semantic support palette", async () => {
   const [html, styles] = await Promise.all([read("index.html"), read("styles.css")]);
-  assert.match(html, /styles\.css\?v=20261006-business-transfer/);
+  assert.match(html, /styles\.css\?v=\d{8}-[\w-]+/);
   assert.match(html, /id="loginThemeToggle"/);
   assert.match(html, /id="cloudThemeToggle"/);
   assert.match(styles, /--plum: #4a1d3f;/);
@@ -32,6 +44,18 @@ test("default theme uses the modern plum, rose, and semantic support palette", a
   assert.match(styles, /Mobile theme control must remain available/);
   assert.match(styles, /\.login-theme-toggle/);
   assert.match(styles, /Header order: Back → Home → Brand → Theme → Logout/);
+});
+
+test("voucher loading, confirmed cloud save, and report date arrows are exposed", async () => {
+  const [html, app, styles] = await Promise.all([read("index.html"), read("app.js"), read("styles.css")]);
+  assert.match(html, /id="summaryPrevDate"/);
+  assert.match(html, /id="summaryNextDate"/);
+  assert.match(app, /function shiftSummaryDate\(dayOffset\)/);
+  assert.match(app, /Cloud မှ Voucher စာရင်းရယူနေသည်/);
+  assert.match(app, /const cloudSaved = await flushSharedStateSave\(\)/);
+  assert.match(app, /Voucher Cloud ထဲသိမ်းပြီးပါပြီ/);
+  assert.match(styles, /\.summary-date-nav/);
+  assert.match(styles, /\.voucher-history-loading/);
 });
 
 test("Production account opens its work area without a group chooser", async () => {
@@ -106,10 +130,10 @@ test("Sale Team production orders include compressed reference photos", async ()
   assert.match(app, /productionOrderUrgencyLabel\(order\.urgency\)/);
   assert.match(app, /class="production-urgency-badge"/);
   assert.match(app, /requirementDuplicatesItem/);
-  assert.match(app, /<span>\$\{escapeHtml\(order\.fulfillmentDate \|\| order\.orderDate \|\| "-"\)\}<\/span>/);
+  assert.match(app, /<time datetime="\$\{escapeHtml\(dueDate\)\}">/);
   assert.doesNotMatch(app, /escapeHtml\(fulfillmentMethodLabel\(order\.fulfillmentMethod\)\).*escapeHtml\(order\.salePerson/);
-  assert.match(styles, /data-theme="dark"\] #production \.production-column:nth-child\(1\)/);
-  assert.match(styles, /data-theme="dark"\] #production \.production-order-card/);
+  assert.match(styles, /data-theme="dark"\] #production :is\(\s*\.production-column\[data-due-group="overdue"\]/);
+  assert.match(styles, /\.production-order-card \+ \.production-order-card/);
   assert.match(app, /MAX_PRODUCTION_PHOTOS = 4/);
   assert.match(app, /MAX_PRODUCTION_PHOTO_EDGE = 1600/);
   assert.match(app, /canvasToDataUrl\(canvas, "image\/jpeg", PRODUCTION_PHOTO_QUALITY\)/);
@@ -141,27 +165,28 @@ test("floral stock requires an R2-backed compressed bouquet photo", async () => 
   assert.match(styles, /\.stock-photo-preview-card/);
 });
 
-test("Admin Home flattens Finance, Reports, and Settings without an Admin group", async () => {
+test("Admin Home shows daily shortcuts ahead of the full work menus", async () => {
   const [html, app] = await Promise.all([read("index.html"), read("app.js")]);
   assert.match(html, /id="adminDirectHome"/);
   assert.match(html, /id="adminDirectActions"/);
   assert.match(app, /const adminAccount = staff\?\.role === "admin";/);
-  assert.match(app, /adminAccount && \["finance", "admin"\]\.includes\(group\.id\)/);
-  assert.match(app, /action\.group === "finance" \|\| action\.view === "settings" \|\| action\.action === "adminCash"/);
+  assert.ok(html.indexOf('id="adminDirectHome"') < html.indexOf('id="homeGroupGrid"'));
+  assert.match(app, /els\.adminDirectHome\.hidden = !adminAccount \|\| Boolean\(selectedGroup\)/);
+  assert.match(app, /allowedActions\.find\(\(action\) => \(action\.action \|\| action\.view\) === key\)/);
   assert.match(app, /title: "Cash Management", detail: "Business \/ Personal \/ Production Float"/);
   assert.match(app, /button\.dataset\.quickAction === "adminCash"/);
   assert.match(app, /els\.adminCashManager\?\.scrollIntoView/);
   assert.match(app, /els\.adminDirectActions\?\.addEventListener\("click", handleQuickActionClick\)/);
 });
 
-test("National Girlfriend Day vouchers return to pickup and delivery workflows", async () => {
+test("Thadingyut vouchers remain available in pickup and delivery workflows", async () => {
   const app = await read("app.js");
-  const fulfillmentTable = app.match(/function renderFulfillmentTable\(\)[\s\S]*?function girlfriendDayOrderRowHtml/)[0];
-  const dueCount = app.match(/function todayFulfillmentDueCount\(\)[\s\S]*?function girlfriendDayPendingCount/)[0];
+  const fulfillmentTable = app.match(/function renderFulfillmentTable\(\)[\s\S]*?function thadingyutOrderRowHtml/)[0];
+  const dueCount = app.match(/function todayFulfillmentDueCount\(\)[\s\S]*?function thadingyutPendingCount/)[0];
   const homeQueue = app.match(/function renderHome\(\)[\s\S]*?function openQueueTarget/)[0];
-  assert.doesNotMatch(fulfillmentTable, /fulfillmentDueDate\(sale\) !== NATIONAL_GIRLFRIEND_DAY_DATE/);
-  assert.doesNotMatch(dueCount, /fulfillmentDueDate\(sale\) !== NATIONAL_GIRLFRIEND_DAY_DATE/);
-  assert.doesNotMatch(homeQueue, /fulfillmentDueDate\(sale\) !== NATIONAL_GIRLFRIEND_DAY_DATE/);
+  assert.doesNotMatch(fulfillmentTable, /fulfillmentDueDate\(sale\) !== THADINGYUT_ORDER_DATE/);
+  assert.doesNotMatch(dueCount, /fulfillmentDueDate\(sale\) !== THADINGYUT_ORDER_DATE/);
+  assert.doesNotMatch(homeQueue, /fulfillmentDueDate\(sale\) !== THADINGYUT_ORDER_DATE/);
   assert.match(fulfillmentTable, /data-fulfillment-status="\$\{sale\.id\}"/);
 });
 
@@ -211,7 +236,7 @@ test("cash denomination stock is excluded from every inventory valuation", async
   const app = await read("app.js");
   assert.match(app, /function isCashInventoryItem\(item\)/);
   assert.match(app, /String\(item\?\.category \|\| ""\)\.trim\(\) === "ငွေသား"/);
-  assert.match(app, /function currentInventoryValue\(\)[\s\S]*?if \(isCashInventoryItem\(item\)\) return sum;/);
+  assert.match(app, /function currentInventoryValue\(stockItems = state\.stock\)[\s\S]*?if \(isCashInventoryItem\(item\).*?\) continue;/);
   assert.match(app, /function stockValueAt\(dateValue\)[\s\S]*?\.filter\(\(item\) => !isCashInventoryItem\(item\)\)/);
   assert.match(app, /function stockPurchaseValueInRange\(startDate, endDate\)[\s\S]*?\.filter\(\(item\) => !isCashInventoryItem\(item\)\)/);
 });
@@ -271,11 +296,12 @@ test("cash bouquet money becomes the linked voucher item cost", async () => {
   assert.match(app, /const isLegacyMoneyBouquet = stockItem\?\.itemType !== "sku" && isMoneyBouquetCategory\(stockItem\?\.category\);/);
   assert.match(app, /return isLegacyMoneyBouquet \? Number\(stockItem\?\.productionCost \|\| stockItem\?\.unitCost \|\| 0\) : 0;/);
   assert.match(app, /productionCost: Number\(item\.productionCost \|\| 0\)/);
-  assert.match(app, /const unitCost = cashValue;/);
-  assert.match(app, /productionCost: cashValue,[\s\S]*?unitCost: cashValue/);
+  assert.match(app, /const unitCost = mode === "sku" \? Math\.max\(0, Number\(form\.unitCost\.value \|\| 0\)\) : cashValue;/);
+  assert.match(app, /productionCost: unitCost,[\s\S]*?unitCost,/);
   assert.match(app, /CASH_FLOAT_START_DATE = "2026-09-16"/);
   assert.match(app, /ADMIN_CASH_START_DATE = "2026-10-01"/);
   assert.match(app, /ADMIN_CASH_FIRST_MONTH = CASH_FLOAT_START_DATE\.slice/);
+  assert.match(app, /ADMIN_CASH_RESET_MONTH = "2026-12"/);
   assert.match(html, /cashFloatOpeningForm/);
 });
 
@@ -290,7 +316,7 @@ test("cash float restarts on September 16 and deducts money bouquet items", asyn
   assert.match(app, /function cashFloatVoucherValue\(sale, stockItems = state\.stock, asOfDate = today\)/);
   assert.match(app, /sale\?\.fulfillmentDate \|\| sale\?\.saleDate/);
   assert.match(app, /const bouquetCashUsed = bouquetUsed \+ voucherMmUsed;/);
-  assert.match(app, /const used = bouquetCashUsed \+ transfersOut;/);
+  assert.match(app, /const used = bouquetCashUsed \+ wholesaleUsed \+ transfersOut;/);
   assert.match(app, /voucherMmValue > availableCashFloat/);
   assert.match(app, /type: "voucher-mm"/);
   assert.doesNotMatch(app, /status: isPrevious \? "အရင်စာရင်း" : "ငွေထုတ်ပေး"/);
@@ -305,10 +331,12 @@ test("cash float restarts on September 16 and deducts money bouquet items", asyn
   assert.match(html, /id="adminCashNextMonth"/);
   assert.match(html, /id="adminCashStepper"/);
   assert.match(html, /data-admin-cash-step="accounts"/);
+  assert.match(html, /data-admin-cash-step="production-transfer"/);
   assert.match(html, /data-admin-cash-step="ledger"/);
   assert.match(html, /data-admin-cash-step="usage"/);
   assert.match(html, /data-admin-cash-step="daily"/);
   assert.match(html, /data-admin-cash-panel="ledger"/);
+  assert.match(html, /data-admin-cash-panel="production-transfer"/);
   assert.match(html, /name="productionOpening"/);
   assert.doesNotMatch(html, /name="productionOpening"[^>]*readonly/);
   assert.match(html, /name="transferDate" type="date" min="2026-10-01"/);
@@ -329,6 +357,7 @@ test("cash float restarts on September 16 and deducts money bouquet items", asyn
   assert.match(html, /id="adminDailyCashSaleForm"/);
   assert.match(html, /name="settlementType"/);
   assert.match(html, /Expense Shortfall — Business Cash က လျှော့မယ်/);
+  assert.match(html, /id="adminExpenseShortfall"/);
   assert.match(html, /id="adminProductionCashUsage"/);
   assert.match(html, /Product Code \/ Voucher SKU MM/);
   assert.match(html, /id="dashboardHistoryPanel"/);
@@ -339,7 +368,7 @@ test("cash float restarts on September 16 and deducts money bouquet items", asyn
   assert.match(app, /adminCashPeriods: normalizeAdminCashPeriods/);
   assert.match(app, /function selectedAdminCashMonth\(\)/);
   assert.match(app, /function adminCashPeriodStart\(/);
-  assert.match(app, /adminCashTotals\(previousMonth\)\.productionAvailable/);
+  assert.match(app, /previousTotals\.productionAvailable/);
   assert.match(app, /Closing Balance ကို အလိုအလျောက်ယူထားသည်/);
   assert.match(app, /2026-09-16 မှ စတင်သော မူလ Production Cash စာရင်း/);
   assert.match(app, /function setAdminCashStep\(/);
@@ -362,10 +391,12 @@ test("cash float restarts on September 16 and deducts money bouquet items", asyn
   assert.match(app, /els\.dashboardLegacyHeader\.hidden = isAdminDashboard/);
   assert.match(app, /els\.dashboardMetricGrid\.hidden = isAdminDashboard/);
   assert.match(app, /els\.dashboardHistoryPanel\.hidden = isAdminDashboard/);
-  assert.match(app, /els\.adminCashAccountsSection\.open = !accounts\.updatedAt/);
+  assert.match(app, /els\.adminCashAccountsSection\.open = false/);
+  assert.match(app, /els\.adminCashAccountsSection\.dataset\.month !== month/);
   assert.match(app, /`Daily Sales → \$\{businessCashAccountLabel\(item\.businessChannel\)\}`/);
   assert.match(app, /`\$\{businessCashAccountLabel\(item\.businessChannel\)\} → Expense Shortfall`/);
   assert.match(app, /item\.settlementType === "expense_shortfall" \? -1 : 1/);
+  assert.match(app, /const expenseShortfall = cashClosings[\s\S]*?item\.settlementType === "expense_shortfall"[\s\S]*?els\.adminExpenseShortfall\.textContent = money\(accountTotals\.expenseShortfall\);/);
   assert.match(app, /state\.adminDailyCashSales\.unshift\(record\);/);
   assert.match(html, /id="dailyTransferPanel"/);
   assert.match(html, /id="dailyTransferButton"/);
@@ -397,12 +428,13 @@ test("money bouquet amount remains editable before Cash Float tracking starts", 
   assert.match(app, /if \(isCashFloatTracked && cashValue > availableCashFloat\)/);
 });
 
-test("stock edit derives cost only from bouquet cash", async () => {
+test("stock edit keeps bouquet cash cost and accepts optional SKU unit cost", async () => {
   const [html, app] = await Promise.all([read("index.html"), read("app.js")]);
   const saveStockEdit = app.match(/function saveStockEdit\(form\) \{[\s\S]*?function renderSaleItemMode/)[0];
   assert.doesNotMatch(html, /editStockProductionCostField/);
   assert.doesNotMatch(saveStockEdit, /form\.productionCost/);
-  assert.match(saveStockEdit, /productionCost: cashValue,[\s\S]*?unitCost: cashValue/);
+  assert.match(saveStockEdit, /const unitCost = item\.itemType === "sku" \? Math\.max\(0, Number\(form\.unitCost\.value \|\| 0\)\) : cashValue;/);
+  assert.match(saveStockEdit, /productionCost: unitCost,[\s\S]*?unitCost,/);
 });
 
 test("dashboard and report COGS preserve pending bouquet cash before and after code linking", async () => {
@@ -419,15 +451,83 @@ test("dashboard and report COGS preserve pending bouquet cash before and after c
   assert.match(app, /function saleProductionCost\(sale\) \{\s*return \(sale\.items \|\| \[\]\)\.reduce\(\(sum, item\) => sum \+ saleItemCost\(item\), 0\);\s*\}/);
 });
 
+test("COGS starts only when a voucher receives its first positive payment", async () => {
+  const app = await read("app.js");
+  assert.match(app, /function saleCostDate\(sale\) \{\s*return firstPaymentDate\(sale\) \|\| "";\s*\}/);
+  assert.match(app, /function soldItemCostForSales\(sales\) \{[\s\S]*?if \(!firstPaymentDate\(sale\)\) return sum;[\s\S]*?saleProductionCost\(sale\)/);
+  assert.match(app, /const paidSalesForCogs = state\.sales\.filter\(\(sale\) => String\(saleCostDate\(sale\)\)\.slice\(0, 7\) === month\);/);
+  assert.match(app, /const cogs = soldItemCostForSales\(paidSalesForCogs\);/);
+
+  const firstPaymentDateSource = app.match(/function firstPaymentDate\(sale\) \{[\s\S]*?\n\}/)?.[0];
+  const saleCostDateSource = app.match(/function saleCostDate\(sale\) \{[\s\S]*?\n\}/)?.[0];
+  assert.ok(firstPaymentDateSource && saleCostDateSource);
+  const context = {};
+  vm.createContext(context);
+  vm.runInContext(`${firstPaymentDateSource}\n${saleCostDateSource}\nthis.saleCostDate = saleCostDate;`, context);
+
+  assert.equal(context.saleCostDate({ saleDate: "2026-10-20", payments: [] }), "");
+  assert.equal(
+    context.saleCostDate({
+      saleDate: "2026-10-20",
+      payments: [
+        { paymentDate: "2026-10-23", amount: 0 },
+        { paymentDate: "2026-10-22", amount: 100000 },
+        { paymentDate: "2026-10-21", amount: 50000 },
+      ],
+    }),
+    "2026-10-21"
+  );
+});
+
+test("cash movement tabs separate summary imports, business additions, shortfalls, and other records", async () => {
+  const [html, app, styles] = await Promise.all([read("index.html"), read("app.js"), read("styles.css")]);
+  assert.match(html, /data-admin-cash-step="production-transfer"[\s\S]*?Business → Production/);
+  assert.match(html, /data-admin-cash-panel="production-transfer"[\s\S]*?id="adminBusinessTransferLedger"/);
+  assert.match(html, /data-admin-cash-step="summary-imports"[\s\S]*?စာရင်းချုပ်မှဝင်ငွေ/);
+  assert.match(html, /data-admin-cash-panel="summary-imports"[\s\S]*?id="adminCashSummaryImports"/);
+  assert.match(html, /data-admin-cash-panel="business-added"[\s\S]*?id="adminCashBusinessAdded"/);
+  assert.match(html, /data-admin-cash-panel="shortfall"[\s\S]*?id="adminCashShortfall"/);
+  assert.match(html, /data-admin-cash-panel="ledger"[\s\S]*?id="adminCashLedger"/);
+  assert.match(app, /isBusinessToProduction: item\.fromAccount === "business" && item\.toAccount === "production"/);
+  assert.match(app, /const businessTransferRows = rows\.filter\(\(item\) => item\.isBusinessToProduction\);/);
+  assert.match(app, /const summaryImportRows = rows\.filter\(\(item\) => item\.isDailySummary\);/);
+  assert.match(app, /const businessAddedRows = rows\.filter\(\(item\) => item\.type === "sale" && item\.settlementType === "deposit"\);/);
+  assert.match(app, /const shortfallRows = rows\.filter\(\(item\) => item\.type === "sale" && item\.settlementType === "expense_shortfall"\);/);
+  assert.match(app, /const otherCashRows = rows\.filter\(\(item\) => !item\.isBusinessToProduction && item\.type !== "sale"\);/);
+  assert.match(app, /const rowsByDate = new Map\(\);/);
+  assert.match(app, /<article class="admin-cash-daily-card/);
+  assert.match(app, /data-toggle-admin-cash-card aria-expanded="false"/);
+  assert.match(app, /class="admin-cash-daily-list" hidden/);
+  assert.match(app, /details\.hidden = !willOpen;/);
+  assert.match(app, /els\.adminBusinessTransferLedger, els\.adminCashSummaryImports, els\.adminCashBusinessAdded, els\.adminCashShortfall, els\.adminCashLedger/);
+  assert.match(styles, /\.admin-cash-daily-grid \{[\s\S]*?grid-template-columns: 1fr;/);
+  assert.match(styles, /\.admin-cash-daily-card \{/);
+});
+
+test("other cash movements separate summary imports, business additions, and shortfalls", async () => {
+  const [html, app, styles] = await Promise.all([read("index.html"), read("app.js"), read("styles.css")]);
+  assert.match(html, /data-admin-cash-panel="summary-imports"[\s\S]*?Daily Summary မှ Cash Management သို့/);
+  assert.match(html, /data-admin-cash-panel="business-added"[\s\S]*?Business ပေါင်းစာရင်း/);
+  assert.match(html, /data-admin-cash-panel="shortfall"[\s\S]*?Expense Shortfall စာရင်း/);
+  assert.match(app, /isDailySummary: Boolean\(item\.dailyTransferId\)/);
+  assert.match(app, /const summaryImportRows = rows\.filter\(\(item\) => item\.isDailySummary\);/);
+  assert.match(app, /const businessAddedRows = rows\.filter\(\(item\) => item\.type === "sale" && item\.settlementType === "deposit"\);/);
+  assert.match(app, /const shortfallRows = rows\.filter\(\(item\) => item\.type === "sale" && item\.settlementType === "expense_shortfall"\);/);
+  assert.match(styles, /\.admin-cash-total-chip\.business-add strong/);
+  assert.match(styles, /\.admin-cash-ledger-group\.from-summary/);
+  assert.match(styles, /\.admin-cash-daily-row\.is-expense_shortfall/);
+});
+
 test("Accountant combines sale data entry and finance access without profit content", async () => {
   const [html, app] = await Promise.all([read("index.html"), read("app.js")]);
   assert.match(app, /staff\.name \|\| ""\)\.trim\(\)\.toLowerCase\(\) === "accountant"/);
   assert.match(app, /\["finance", "finance-details"\]\.includes\(permission\)/);
-  assert.match(app, /accountant: \["sale", "stock", "sticker", "vouchers", "receivables", "codecheck", "production", "expense", "girlfriend-day", "fulfillment", "inventory", "reports", "finance", "finance-details", "home", "dashboard"\]/);
+  assert.match(app, /accountant: \["sale", "stock", "sticker", "vouchers", "receivables", "codecheck", "production", "expense", "thadingyut", "fulfillment", "inventory", "reports", "finance", "finance-details", "home", "dashboard"\]/);
   assert.match(app, /manager: \[[^\]]*"finance", "finance-full", "profit"/);
   assert.match(app, /node\.hidden = !hasPermission\(node\.dataset\.contentPermission\)/);
   assert.match(html, /option value="accountant">Accountant - Finance \+ Sale<\/option>/);
   assert.equal((html.match(/data-content-permission="profit"/g) || []).length, 3);
+  assert.match(html, /class="chocolate-profit-summary"[^>]*data-report-sensitive/);
 });
 
 test("login identity is isolated from shared business data and persists on its browser device", async () => {
@@ -567,9 +667,75 @@ test("worker exposes paginated sync, health metrics, and security headers", asyn
   assert.match(worker, /Content-Security-Policy/);
 });
 
-test("cloud production orders sync to the Notion workflow board", async () => {
+test("cloud sync prevents stale sales and deleted vouchers from being resurrected", async () => {
+  const worker = await read("cloudflare/worker.js");
+  assert.match(worker, /excluded\.section <> 'sales'/);
+  assert.match(worker, /app_entities\.deleted = 0/);
+  assert.match(worker, /unixepoch\(json_extract\(excluded\.data, '\$\.updatedAt'\)\)/);
+  assert.match(worker, /unixepoch\(json_extract\(app_entities\.data, '\$\.createdAt'\)\)/);
+});
+
+test("cloud sync rejects a stale stock move without partially saving its voucher or expense", async () => {
+  const worker = await read("cloudflare/worker.js");
+  const source = ["advanceSyncVersion", "dataVersionQuery", "currentDataVersion", "patchEntityKey", "writeEntityPatchData"]
+    .map((name) => {
+      const start = worker.search(new RegExp(`(?:async )?function ${name}\\(`));
+      return worker.slice(start, worker.indexOf("\n}", start) + 2);
+    }).join("\n");
+  const sandbox = vm.createContext({ logWorkerEvent() {} });
+  vm.runInContext(source, sandbox);
+  const db = new DatabaseSync(":memory:");
+  try {
+    for (const file of ["0001_app_state.sql", "0002_entity_sync.sql", "0003_unique_sale_voucher.sql"]) {
+      db.exec(await read(`cloudflare/migrations/${file}`));
+    }
+    const env = { DB: {
+      prepare(sql) {
+        const statement = db.prepare(sql);
+        return { bind: (...params) => ({
+          execute() {
+            const before = db.prepare("SELECT total_changes() AS count").get().count;
+            const results = statement.all(...params);
+            const changes = db.prepare("SELECT total_changes() AS count").get().count - before;
+            return { results, meta: { changes } };
+          },
+        }) };
+      },
+      async batch(statements) {
+        db.exec("BEGIN");
+        try {
+          const results = statements.map((statement) => statement.execute());
+          db.exec("COMMIT");
+          return results;
+        } catch (error) {
+          db.exec("ROLLBACK");
+          throw error;
+        }
+      },
+    } };
+    const original = { id: "stock-a", productCode: "A", inventoryLocation: "pending" };
+    const { cursor } = await sandbox.writeEntityPatchData({ arrays: { stock: { upserts: [original] } } }, env);
+    const moved = { ...original, inventoryLocation: "shop" };
+    await sandbox.writeEntityPatchData({ arrays: { stock: { upserts: [moved] } } }, env, {}, cursor);
+    const stale = { arrays: {
+      expenses: { upserts: [{ id: "expense-a", amount: 1000 }] },
+      sales: { upserts: [{ id: "sale-a", voucherNumber: "A-01" }] },
+      stock: { upserts: [original] },
+    } };
+    await assert.rejects(sandbox.writeEntityPatchData(stale, env, {}, cursor), /CHECK constraint failed: id = 1/);
+    const rows = db.prepare("SELECT section, data FROM app_entities").all();
+    assert.equal(rows.length, 1);
+    assert.equal(rows[0].section, "stock");
+    assert.deepEqual(JSON.parse(rows[0].data), moved);
+  } finally {
+    db.close();
+  }
+});
+
+test("Notion workflow sync remains available in code but is disabled and unscheduled", async () => {
   const [worker, wrangler] = await Promise.all([read("cloudflare/worker.js"), read("wrangler.jsonc")]);
   assert.match(worker, /NOTION_API_VERSION = "2026-03-11"/);
+  assert.match(worker, /NOTION_SYNC_ENABLED = false/);
   assert.match(worker, /status === "done"[\s\S]*?return "Done"/);
   assert.match(worker, /status === "accepted" \|\| status === "making"[\s\S]*?return "Working"/);
   assert.match(worker, /return "Ordered"/);
@@ -582,13 +748,13 @@ test("cloud production orders sync to the Notion workflow board", async () => {
   assert.doesNotMatch(worker, /secret_[A-Za-z0-9]+/);
   assert.match(wrangler, /"NOTION_PRODUCTION_DATABASE_ID": "3ce1c942022e80ecad54d11bdfa8ecbb"/);
   assert.match(wrangler, /"NOTION_OWNER_DASHBOARD_PAGE_ID": "3ce1c942022e8090acd9fead57ccf753"/);
-  assert.match(wrangler, /"crons": \["\*\/15 \* \* \* \*"\]/);
+  assert.doesNotMatch(wrangler, /"crons"/);
 });
 
 test("voucher numbers open the shared voucher summary popup across sale workflows", async () => {
   const app = await read("app.js");
   const receivables = app.match(/function renderReceivables\(\)[\s\S]*?function renderReceivablePaymentModal/)[0];
-  const fulfillment = app.match(/function renderFulfillmentTable\(\)[\s\S]*?function girlfriendDayOrderRowHtml/)[0];
+  const fulfillment = app.match(/function renderFulfillmentTable\(\)[\s\S]*?function thadingyutOrderRowHtml/)[0];
   const codeCheck = app.match(/function renderCodeCheckTable\(\)[\s\S]*?function markSavedSaleItemCodeNotRequired/)[0];
 
   assert.match(app, /function voucherPopupButton\(sale, fallback = "-"\)/);
@@ -607,11 +773,50 @@ test("sticker printing hides the application shell and prints one 60x38 label pe
   assert.match(app, /<small>\$\{escapeHtml\(stickerDescription\(item\)\)\}<\/small>/);
   assert.match(app, /wrapCanvasText\(context, stickerDescription\(item\),/);
   assert.match(app, /els\.labelDescription\.textContent = stickerDescription\(item\);/);
+  assert.match(app, /function stickerPriceCode\(item\)[\s\S]*?const salePrice = Number\(item\?\.salePrice \|\| 0\);[\s\S]*?`88\$\{Math\.max\(0, Math\.round\(salePrice\)\)\}66`/);
+  assert.match(app, /<b>\$\{escapeHtml\(stickerPriceCode\(item\)\)\}<\/b>/);
+  assert.match(app, /drawLine\(stickerPriceCode\(item\), priceSize, 900\)/);
+  assert.match(app, /els\.labelPrice\.textContent = stickerPriceCode\(item\);/);
   assert.match(finalPrintOverride, /@page\s*\{[\s\S]*?size: 60mm 38mm;[\s\S]*?margin: 0;/);
   assert.match(finalPrintOverride, /body > :not\(#printArea\)\s*\{[\s\S]*?display: none !important;/);
   assert.match(finalPrintOverride, /body > #printArea\s*\{[\s\S]*?display: block !important;/);
   assert.match(finalPrintOverride, /#printArea > \.print-label\s*\{[\s\S]*?display: grid !important;[\s\S]*?width: 60mm !important;[\s\S]*?height: 38mm !important;[\s\S]*?break-after: page;/);
   assert.match(finalPrintOverride, /#printArea > \.print-label > \.label-barcode\s*\{[\s\S]*?display: block !important;[\s\S]*?height: 9mm !important;/);
   assert.match(finalPrintOverride, /#printArea > \.print-label > small\s*\{[\s\S]*?font-size: 12px !important;[\s\S]*?font-weight: 700 !important;/);
+});
+
+test("quick sticker stays outside the reset fields and prints only the latest Stock entry", async () => {
+  const [html, app] = await Promise.all([read("index.html"), read("app.js")]);
+  const stockView = html.match(/<section[^>]*id="stock"[\s\S]*?<\/section>/)?.[0];
+  const preEntryControls = stockView.slice(0, stockView.indexOf('<form class="form-grid" id="stockForm"'));
+  for (const id of ["printLatestButton", "openStickerButton"]) {
+    assert.ok(preEntryControls.includes(`id="${id}"`));
+    assert.equal(html.split(`id="${id}"`).length, 2);
+  }
+
+  const newest = { id: "new", createdAt: "2026-12-12T10:00:00Z" };
+  const old = { id: "old", createdAt: "2026-12-10T10:00:00Z" };
+  let click;
+  let printed = 0;
+  let labels = [];
+  const ctx = vm.createContext({
+    state: { stock: [old, newest] },
+    latestStockEntryId: "",
+    els: { printLatestButton: { addEventListener: (_event, handler) => { click = handler; } }, stockStatus: {} },
+    applyStickerSettings() {},
+    renderPrintArea: (items) => { labels = items; },
+    window: { print: () => { printed += 1; } },
+  });
+  vm.runInContext([
+    app.match(/^function latestStockForSticker\([\s\S]*?^}/m)[0],
+    app.match(/^if \(els\.printLatestButton\) \{[\s\S]*?^}/m)[0],
+  ].join("\n"), ctx);
+  click();
+  assert.equal(labels.length, 1);
+  assert.equal(labels[0], newest);
+  ctx.latestStockEntryId = old.id;
+  click();
+  assert.equal(labels[0], old);
+  assert.equal(printed, 2);
 });
 
