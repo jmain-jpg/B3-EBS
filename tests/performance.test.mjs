@@ -583,7 +583,7 @@ test('D1 quota fallback keeps a device cache instead of applying an older recove
   assert.equal(recoveryReads,0);assert.ok(!c.calls.includes('apply'));assert.equal(c.ctx.window.b3SharedSync.offline,true);
 });
 
-const renderers=['renderHome','renderMetrics','renderHistory','renderStockCashValueField','renderSticker','updateSaleStepNav','renderSaleItems','renderVoucherPaymentDetails','renderSaleDrafts','renderInventory','renderSummary','renderFinance','renderCashFloat','renderSettings','renderExpenseTable','renderVoucherHistory','renderReceivables','renderThadingyutOrders','renderFulfillmentTable','renderCodeCheckTable','renderProductionOrders'];
+const renderers=['renderHome','renderMetrics','renderHistory','renderStockCashValueField','renderSticker','updateSaleStepNav','renderSaleItems','renderVoucherPaymentDetails','renderSaleDrafts','renderInventory','renderSummary','renderFinance','renderCashFloat','renderSettings','renderDeliveryExpenseFields','renderExpenseTable','renderVoucherHistory','renderReceivables','renderThadingyutOrders','renderFulfillmentTable','renderCodeCheckTable','renderProductionOrders'];
 test('render routing runs only the active view and clears read-only hidden rows',()=>{
   const called=[],cleared=[];
   const ctx=context(['renderActiveView'],{

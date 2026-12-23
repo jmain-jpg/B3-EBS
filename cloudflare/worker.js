@@ -473,6 +473,53 @@ const staffSectionsByRole = {
   manager: ["stock", "sales", "stockAudits", "stockAuditScans"],
 };
 
+export async function saveDeliveryExpense(request, env, staff) {
+  const input = await request.json().catch(() => null);
+  const { saleId, expenseDate, amount, paidBy, expectedCharge } = input || {};
+  const reason = typeof input?.reason === "string" ? input.reason.trim() : "";
+  if (typeof saleId !== "string" || !saleId || saleId.length > 128 ||
+      typeof expenseDate !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(expenseDate) ||
+      !Number.isSafeInteger(amount) || amount < 0 || reason.length > 500 ||
+      !["Cash", "KBZPay", "WavePay", "AYA Pay", "Bank Transfer"].includes(paidBy)) {
+    return json({ error: "Expense ရက်စွဲ၊ ပမာဏနဲ့ Payment Method ကို စစ်ပါ။" }, 400);
+  }
+  const date = new Date(expenseDate);
+  if (!Number.isFinite(date.getTime()) || date.toISOString().slice(0, 10) !== expenseDate) {
+    return json({ error: "Expense ရက်စွဲကို စစ်ပါ။" }, 400);
+  }
+  const row = await env.DB.prepare(
+    "SELECT data FROM app_entities WHERE section = 'sales' AND entity_key = ? AND deleted = 0"
+  ).bind(saleId).first();
+  if (!row) return json({ error: "Voucher မတွေ့ပါ။" }, 404);
+  const sale = JSON.parse(row.data);
+  const items = (Array.isArray(sale.items) ? sale.items : []).filter((item) =>
+    !item?.stockId && /^(?:deli(?:very)?\b|ပို့ခ|ပို့ဆောင်ခ)/iu.test(String(item?.description || "").trim()));
+  const charge = items.reduce((total, item) => total + Number(item.price || 0), 0);
+  if (!items.length || !Number.isSafeInteger(charge) || charge < 0) {
+    return json({ error: "Voucher မှာ Delivery fee မတွေ့ပါ။" }, 400);
+  }
+  if (charge !== expectedCharge) return json({ error: "Voucher Deli ခ ပြောင်းသွားပါတယ်။ Refresh လုပ်ပြီး ပြန်စစ်ပါ။" }, 409);
+  if (charge !== amount && !reason) return json({ error: "Deli ခ ကွာဟချက်အတွက် အကြောင်းပြချက် ထည့်ပါ။" }, 400);
+  const now = new Date().toISOString();
+  const expense = {
+    id: `voucher-delivery:${saleId}`, expenseDate, amount, paidBy, category: "Voucher Delivery",
+    description: "Delivery", deliverySaleId: saleId, deliveryVoucherNumber: sale.voucherNumber,
+    deliveryCharge: charge, deliveryReason: reason, createdBy: staff.name, createdByStaffId: staff.id,
+    createdAt: now, updatedAt: now,
+  };
+  const [, saved] = await env.DB.batch([
+    advanceSyncVersion(env),
+    env.DB.prepare(`INSERT INTO app_entities (section, entity_key, sort_order, updated_at, deleted, data)
+      SELECT 'expenses', ?1, 0, (SELECT version FROM sync_meta WHERE id = 1), 0, ?2
+      WHERE EXISTS (SELECT 1 FROM app_entities WHERE section = 'sales' AND entity_key = ?3 AND deleted = 0 AND data = ?4)
+      ON CONFLICT(section, entity_key) DO UPDATE SET updated_at = excluded.updated_at, deleted = 0, data = excluded.data
+      WHERE app_entities.deleted = 1`).bind(expense.id, JSON.stringify(expense), saleId, row.data),
+  ]);
+  if (!saved.meta?.changes) return json({ error: "Delivery Expense သိမ်းပြီးသား ဖြစ်နိုင်ပါတယ်။ Voucher ကို ပြန်စစ်ပါ။" }, 409);
+  logWorkerEvent("info", "voucher_delivery_expense_saved", { actorId: staff.id, expenseId: expense.id });
+  return json({ ok: true });
+}
+
 async function validateStaffPatch(patch, staff, env) {
   const sections = Object.keys(patch.arrays || {});
   const values = Object.keys(patch.values || {});
@@ -480,6 +527,13 @@ async function validateStaffPatch(patch, staff, env) {
   if (values.includes("staff") || (staff.role !== "admin" &&
       (values.length || sections.some((section) => !allowed.includes(section))))) {
     return json({ error: "Staff permission does not allow these changes" }, 403);
+  }
+  const expenses = patch.arrays?.expenses;
+  if ((Array.isArray(expenses?.upserts) && expenses.upserts.some((item) =>
+    item?.category === "Voucher Delivery" || item?.deliverySaleId || String(item?.id || "").startsWith("voucher-delivery:"))) ||
+    (staff.role !== "admin" && Array.isArray(expenses?.deletes) &&
+      expenses.deletes.some((id) => String(id).startsWith("voucher-delivery:")))) {
+    return json({ error: "Voucher Delivery Expense ကို သတ်မှတ်ထားသော form မှ သိမ်းပါ။" }, 403);
   }
   const change = patch.arrays?.staff;
   if (!change) return null;
@@ -1103,6 +1157,27 @@ export default {
       if (request.method === "GET") return json(await readEntityState(env, redactStaff));
       if (request.method === "POST" && !staff) return writeState(request, env);
       return json({ error: "Method not allowed" }, 405);
+    }
+
+    if (url.pathname === "/api/delivery-expense") {
+      if (!staff || (staff.role !== "admin" && !staffSectionsByRole[staff.role]?.includes("expenses"))) {
+        return json({ error: "Expense ကြည့်ရှုရန် သို့မဟုတ် ထည့်ရန် ခွင့်မရှိပါ။" }, 403);
+      }
+      try {
+        if (request.method === "POST") return await saveDeliveryExpense(request, env, staff);
+        if (request.method === "GET") {
+          const saleId = url.searchParams.get("saleId");
+          if (!saleId || saleId.length > 128) return json({ error: "Voucher ကို ရွေးပါ။" }, 400);
+          const row = await env.DB.prepare(
+            "SELECT data FROM app_entities WHERE section = 'expenses' AND entity_key = ? AND deleted = 0"
+          ).bind(`voucher-delivery:${saleId}`).first();
+          return json({ expense: row ? JSON.parse(row.data) : null });
+        }
+        return json({ error: "Method not allowed" }, 405);
+      } catch (error) {
+        logWorkerEvent("error", "voucher_delivery_expense_failed", { message: error?.message || "Delivery Expense failed" });
+        return json({ error: "Delivery Expense မသိမ်းနိုင်သေးပါ။" }, 500);
+      }
     }
 
     if (url.pathname === "/api/state/patch") {

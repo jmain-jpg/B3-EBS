@@ -1486,12 +1486,23 @@
               Category
               <select name="category" required></select>
             </label>
+            <div class="wide" id="deliveryExpenseFields" hidden>
+              <label>
+                Voucher နံပါတ်
+                <input name="deliveryVoucher" placeholder="Voucher နံပါတ် အပြည့်အစုံ" />
+              </label>
+              <p id="deliveryExpenseSummary" role="status"></p>
+              <label id="deliveryExpenseReasonField" hidden>
+                ငွေကွာရသည့် အကြောင်းပြချက်
+                <input name="deliveryReason" maxlength="500" />
+              </label>
+            </div>
             <label class="wide">
               Description
               <input name="description" placeholder="ဘာအတွက်သုံးလိုက်လဲ" required />
             </label>
             <label>
-              Amount
+              <span id="expenseAmountLabel">Amount</span>
               <input name="amount" type="number" min="0" step="1" placeholder="20000" required />
             </label>
             <label>

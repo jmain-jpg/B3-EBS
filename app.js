@@ -116,6 +116,7 @@ const defaultExpenseCategories = [
   "Refund / ပြန်အမ်းငွေ",
   "Other",
 ];
+const voucherDeliveryCategory = "Voucher Delivery";
 
 const codeFreeDescriptionKeywords = [
   "deli",
@@ -3604,12 +3605,13 @@ function renderDropdowns() {
   renderSalePerson();
 
   if (els.expenseCategory) {
+    const categories = [...new Set([...state.expenseCategories, ...(staffSessionEnabled ? [voucherDeliveryCategory] : [])])];
     populateSelect(
       els.expenseCategory,
-      state.expenseCategories.map((name) => ({ value: name, label: name })),
+      categories.map((name) => ({ value: name, label: name })),
       "Expense category ရွေးပါ"
     );
-    if (previousExpenseCategory && state.expenseCategories.includes(previousExpenseCategory)) {
+    if (previousExpenseCategory && categories.includes(previousExpenseCategory)) {
       els.expenseCategory.value = previousExpenseCategory;
     }
   }
@@ -6949,6 +6951,67 @@ function deleteVoucher(id) {
   showSaleNotice("success", "Voucher ဖျက်ပြီးပါပြီ", `${sale.voucherNumber} ကိုဖျက်ပြီး Stock status ပြန်ဖွင့်ပြီးပါပြီ`);
 }
 
+function deliveryExpenseSelection(form) {
+  if (!staffSessionEnabled || form.category.value !== voucherDeliveryCategory) return {};
+  const number = form.deliveryVoucher.value.trim().toLowerCase();
+  const sale = number && state.sales.find((item) => String(item.voucherNumber).trim().toLowerCase() === number);
+  const items = (sale?.items || []).filter((item) => !item.stockId && /^(?:deli(?:very)?\b|ပို့ခ|ပို့ဆောင်ခ)/iu.test(String(item.description || "").trim()));
+  const charge = items.reduce((total, item) => total + Number(item.price || 0), 0);
+  return { sale, items, charge, difference: Number(form.amount.value) - charge };
+}
+
+function renderDeliveryExpenseFields() {
+  const form = els.expenseForm;
+  const enabled = staffSessionEnabled && form.category.value === voucherDeliveryCategory;
+  const fields = document.querySelector("#deliveryExpenseFields");
+  fields.hidden = !enabled;
+  form.deliveryVoucher.required = enabled;
+  form.description.required = !enabled;
+  form.description.closest("label").hidden = enabled;
+  document.querySelector("#expenseAmountLabel").textContent = enabled ? "Rider ကို တကယ်ပေးတဲ့ငွေ" : "Amount";
+  const { sale, items, charge, difference } = deliveryExpenseSelection(form);
+  const hasFee = Boolean(items?.length);
+  const needsReason = hasFee && form.amount.value !== "" && difference !== 0;
+  document.querySelector("#deliveryExpenseReasonField").hidden = !needsReason;
+  form.deliveryReason.required = needsReason;
+  document.querySelector("#deliveryExpenseSummary").textContent = hasFee
+    ? `Voucher ${sale.voucherNumber} · Customer Deli ခ ${money(charge)}${needsReason ? ` · ကွာဟချက် ${money(difference)}` : ""}`
+    : form.deliveryVoucher.value.trim() ? (sale ? "Voucher မှာ Delivery item မတွေ့ပါ။" : "ဒီနံပါတ်နဲ့ Voucher မတွေ့ပါ။") : "";
+}
+
+async function saveDeliveryExpense(form) {
+  const status = els.expenseSyncStatus;
+  const { sale, items, charge, difference } = deliveryExpenseSelection(form);
+  const reason = form.deliveryReason.value.trim();
+  status.hidden = false;
+  if (!sale || !items?.length || (difference && !reason)) {
+    status.textContent = "Delivery item ပါတဲ့ Voucher နဲ့ ငွေကွာဟချက် အကြောင်းပြချက်ကို စစ်ပါ။";
+    return;
+  }
+  const submit = form.querySelector('button[type="submit"]');
+  submit.disabled = true;
+  status.textContent = "Delivery Expense သိမ်းနေသည်…";
+  try {
+    const expenseDate = els.expenseDate.value;
+    const response = await fetch("/api/delivery-expense", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ saleId: sale.id, expenseDate, amount: Number(form.amount.value), paidBy: form.paidBy.value, reason, expectedCharge: charge }),
+    });
+    const result = await response.json();
+    if (!response.ok) throw new Error(result.error || "Delivery Expense မသိမ်းနိုင်ပါ။");
+    form.reset();
+    els.expenseDate.value = expenseDate;
+    renderDeliveryExpenseFields();
+    await pullSharedState();
+    status.textContent = "Delivery Expense ကို Voucher နဲ့ ချိတ်ပြီး Cloud မှာ သိမ်းပြီးပါပြီ။";
+  } catch (error) {
+    status.textContent = error.message;
+  } finally {
+    submit.disabled = false;
+  }
+}
+
 function addExpense(form) {
   if (!hasPermission("expense")) return;
   const existingExpense = editingExpenseId ? state.expenses.find((expense) => expense.id === editingExpenseId) : null;
@@ -6977,12 +7040,13 @@ function addExpense(form) {
   els.expenseDate.value = expense.expenseDate;
   setButtonIconLabel(els.expenseForm.querySelector("button[type=\"submit\"]"), "plus", "Expense ထည့်မယ်");
   renderAll();
+  renderDeliveryExpenseFields();
 }
 
 function editExpense(id) {
   if (!hasPermission("expense")) return;
   const expense = state.expenses.find((item) => item.id === id);
-  if (!expense) return;
+  if (!expense || expense.deliverySaleId) return;
   editingExpenseId = id;
   els.expenseDate.value = expense.expenseDate;
   els.expenseForm.category.value = expense.category || "Uncategorized";
@@ -6991,16 +7055,20 @@ function editExpense(id) {
   els.expenseForm.paidBy.value = expensePaidBy(expense);
   els.expenseForm.querySelector("button[type=\"submit\"]").textContent = "Expense ပြင်မယ်";
   renderExpenseTable();
+  renderDeliveryExpenseFields();
 }
 
 function deleteExpense(id) {
   if (!hasPermission("expense")) return;
+  const linked = state.expenses.find((item) => item.id === id)?.deliverySaleId;
+  if (linked && (currentStaff()?.role !== "admin" || !confirm("Voucher နဲ့ ချိတ်ထားတဲ့ Delivery Expense ကို ဖျက်မလား?"))) return;
   state.expenses = state.expenses.filter((expense) => expense.id !== id);
   if (editingExpenseId === id) {
     editingExpenseId = "";
     els.expenseForm.reset();
     els.expenseDate.value = today;
     setButtonIconLabel(els.expenseForm.querySelector("button[type=\"submit\"]"), "plus", "Expense ထည့်မယ်");
+    renderDeliveryExpenseFields();
   }
   saveState();
   renderAll();
@@ -7025,13 +7093,13 @@ function renderExpenseTable() {
             <tr>
               <td>${index + 1}</td>
               <td><span class="stock-badge">${escapeHtml(expense.category || "Uncategorized")}</span></td>
-              <td>${escapeHtml(expense.description || "-")}</td>
+              <td>${escapeHtml(expense.description || "-")}${expense.deliverySaleId ? `<br>${voucherPopupButton(state.sales.find((sale) => sale.id === expense.deliverySaleId), expense.deliveryVoucherNumber)}<br><small>Customer Deli ခ ${money(expense.deliveryCharge)} · ကွာဟချက် ${money(expense.amount - expense.deliveryCharge)}${expense.deliveryReason ? ` · ${escapeHtml(expense.deliveryReason)}` : ""}<br>${escapeHtml(expense.createdBy || "")} · ${escapeHtml(expense.createdAt || "")}</small>` : ""}</td>
               <td>${escapeHtml(expensePaidBy(expense))}</td>
               <td><strong>${money(expense.amount)}</strong></td>
               <td>
                 <div class="row-actions">
-                  <button class="icon-button" type="button" data-edit-expense="${expense.id}" title="Edit expense">E</button>
-                  <button class="icon-button danger" type="button" data-delete-expense="${expense.id}" title="Delete expense">${lucideMarkup("trash-2")}</button>
+                  ${expense.deliverySaleId ? "" : `<button class="icon-button" type="button" data-edit-expense="${escapeHtml(expense.id)}" title="Edit expense">E</button>`}
+                  ${!expense.deliverySaleId || currentStaff()?.role === "admin" ? `<button class="icon-button danger" type="button" data-delete-expense="${escapeHtml(expense.id)}" title="Delete expense">${lucideMarkup("trash-2")}</button>` : ""}
                 </div>
               </td>
             </tr>
@@ -11100,6 +11168,7 @@ function openPaymentHistoryModal(saleId, editPayments = false) {
       <small>${itemRows || "-"}</small>
       ${Number(sale.discountAmount || 0) > 0 ? `<small>Discount: ${money(sale.discountAmount)}${sale.discountReason ? ` • ${escapeHtml(sale.discountReason)}` : ""}</small>` : ""}
       ${sale.note ? `<small>Note: ${escapeHtml(sale.note)}</small>` : ""}
+      ${staffSessionEnabled && hasPermission("expense") ? '<small data-voucher-delivery-expense hidden></small>' : ""}
       ${
         hasPermission("sale")
           ? `<div class="payment-popup-actions">
@@ -11121,6 +11190,22 @@ function openPaymentHistoryModal(saleId, editPayments = false) {
       ${paymentRows || `<div class="empty">Payment မရှိသေးပါ</div>`}
     </div>
   `;
+  const delivery = els.paymentHistoryBody.querySelector("[data-voucher-delivery-expense]");
+  if (delivery) {
+    const showExpense = (expense) => {
+      if (!expense) return;
+      delivery.textContent = `Customer Deli ခ ${money(expense.deliveryCharge)} · Rider ပေးငွေ ${money(expense.amount)} · ကွာဟချက် ${money(expense.amount - expense.deliveryCharge)}${expense.deliveryReason ? ` · ${expense.deliveryReason}` : ""}`;
+      delivery.hidden = false;
+    };
+    if (pageDataEnabled && !hasPageWorkspace()) {
+      void fetch(`/api/delivery-expense?saleId=${encodeURIComponent(sale.id)}`, { cache: "no-store" })
+        .then((response) => response.ok ? response.json() : null)
+        .then((result) => showExpense(result?.expense))
+        .catch(() => {});
+    } else {
+      showExpense(state.expenses.find((expense) => expense.deliverySaleId === sale.id));
+    }
+  }
   openModal(els.paymentHistoryModal);
 }
 
@@ -12482,7 +12567,7 @@ function renderActiveView() {
     case "finance": renderFinance(); break;
     case "cashfloat": renderCashFloat(); break;
     case "settings": renderSettings(); break;
-    case "expense": renderExpenseTable(); break;
+    case "expense": renderDeliveryExpenseFields(); renderExpenseTable(); break;
     case "vouchers": renderVoucherHistory(); break;
     case "receivables": renderReceivables(); break;
     case "thadingyut": renderThadingyutOrders(); break;
@@ -13201,13 +13286,24 @@ els.salePaymentLineList.addEventListener("click", (event) => {
 
 els.expenseForm.addEventListener("submit", (event) => {
   event.preventDefault();
+  if (staffSessionEnabled && event.currentTarget.category.value === voucherDeliveryCategory) {
+    if (!editingExpenseId) void saveDeliveryExpense(event.currentTarget);
+    else {
+      els.expenseSyncStatus.hidden = false;
+      els.expenseSyncStatus.textContent = "Voucher Delivery ကို Expense အသစ်အဖြစ် ထည့်ပါ။";
+    }
+    return;
+  }
   addExpense(event.currentTarget);
 });
+els.expenseForm.addEventListener("input", renderDeliveryExpenseFields);
+els.expenseForm.category.addEventListener("change", renderDeliveryExpenseFields);
 els.expenseDate.addEventListener("change", (event) => {
   const selectedDate = event.target.value || today;
   editingExpenseId = "";
   els.expenseForm.reset();
   els.expenseDate.value = selectedDate;
+  renderDeliveryExpenseFields();
   setButtonIconLabel(els.expenseForm.querySelector("button[type=\"submit\"]"), "plus", "Expense ထည့်မယ်");
   renderExpenseTable();
 });
