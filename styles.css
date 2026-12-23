@@ -13765,6 +13765,10 @@ html.glass-ui:not([data-theme="dark"]) #home #adminDirectActions .quick-action-c
   color: var(--brand-pink);
 }
 
+.voucher-history-desktop-preview {
+  display: none;
+}
+
 .voucher-history-payment-summary {
   display: flex;
   flex-wrap: wrap;
@@ -13850,6 +13854,44 @@ html.glass-ui:not([data-theme="dark"]) #home #adminDirectActions .quick-action-c
 }
 
 @media (min-width: 1024px) {
+  .voucher-history-list {
+    gap: 5px;
+  }
+
+  .voucher-history-card {
+    border-radius: 10px;
+  }
+
+  .voucher-history-details > summary {
+    grid-template-columns: minmax(80px, .55fr) minmax(0, 1fr) minmax(0, 2fr) minmax(0, 1.5fr) auto;
+    min-height: 38px;
+    gap: 12px;
+    padding: 5px 10px;
+  }
+
+  .voucher-history-desktop-preview {
+    display: block;
+    color: var(--muted);
+    font-size: .85rem;
+  }
+
+  .voucher-history-customer,
+  .voucher-history-item-preview > span {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .voucher-history-item-preview {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+  }
+
+  .voucher-history-item-preview > small {
+    flex: none;
+  }
+
   .voucher-lookup-layout {
     grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
     align-items: start;

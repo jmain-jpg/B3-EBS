@@ -6157,11 +6157,12 @@ function renderVoucherHistory() {
     return;
   }
 
-  const openDetails = globalThis.matchMedia?.("(min-width: 1024px)").matches ? " open" : "";
   els.voucherHistoryList.innerHTML = rows.length
     ? rows
         .map((sale) => {
-          const descriptions = renderVoucherItemSummary(sale.items || []);
+          const items = sale.items || [];
+          const descriptions = renderVoucherItemSummary(items);
+          const itemPreview = items.slice(0, 2).map((item) => item.description || item.productCode || "အမည်မရှိ").join(" · ");
           const paidTotal = salePaid(sale);
           const balance = saleBalance(sale);
           const payments = sale.payments || [];
@@ -6185,9 +6186,14 @@ function renderVoucherHistory() {
             .join("");
           return `
             <li class="voucher-history-card">
-              <details class="voucher-history-details"${openDetails}>
+              <details class="voucher-history-details">
                 <summary>
                   <strong class="voucher-history-number">${escapeHtml(sale.voucherNumber)}</strong>
+                  <span class="voucher-history-desktop-preview voucher-history-customer">${escapeHtml(sale.customerName || sale.salePerson || "—")}</span>
+                  <span class="voucher-history-desktop-preview voucher-history-item-preview">
+                    <span>${escapeHtml(itemPreview || "Item မရှိပါ")}</span>
+                    ${items.length > 2 ? `<small>+${items.length - 2}</small>` : ""}
+                  </span>
                   <span class="voucher-history-payment-summary">
                     ${paymentSummary || `<span>ပေးငွေ ${money(paidTotal)}</span>`}
                     ${balance > 0 ? `<span class="voucher-history-balance">ကျန် <strong>${money(balance)}</strong></span>` : ""}
@@ -6217,7 +6223,7 @@ function renderVoucherHistory() {
                   <button class="button ghost" type="button" data-voucher-payment="${escapeHtml(sale.id)}">Payment</button>
                   <button class="button ghost" type="button" data-edit-voucher="${escapeHtml(sale.id)}">Edit</button>
                 </div>
-                <details class="voucher-history-payment-records"${openDetails}>
+                <details class="voucher-history-payment-records">
                   <summary>Payment မှတ်တမ်း</summary>
                   <div class="voucher-payment-list">${paymentLines || `<span class="voucher-no-payment">Payment မရှိသေးပါ</span>`}</div>
                   <button class="button ghost danger" type="button" data-delete-voucher="${escapeHtml(sale.id)}">Voucher ဖျက်ရန်</button>
@@ -13000,11 +13006,6 @@ els.voucherHistorySearch.addEventListener("input", () => {
   } else renderVoucherHistory();
 });
 els.voucherHistoryDate.addEventListener("change", renderVoucherHistory);
-window.matchMedia("(min-width: 1024px)").addEventListener("change", ({ matches }) => {
-  els.voucherHistoryList.querySelectorAll("details").forEach((detail) => {
-    detail.open = matches;
-  });
-});
 document.querySelector("#voucherHistoryPrevDate").addEventListener("click", () => {
   els.voucherHistoryDate.stepDown();
   renderVoucherHistory();
