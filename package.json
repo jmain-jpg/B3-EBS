@@ -1,6 +1,7 @@
 {
   "name": "b3-floral-ebs",
   "private": true,
+  "packageManager": "pnpm@11.25.0",
   "scripts": {
     "test": "node --test tests/*.test.mjs",
     "cloud:build": "node cloudflare/build.mjs",
