@@ -13670,6 +13670,10 @@ html.glass-ui:not([data-theme="dark"]) #home #adminDirectActions .quick-action-c
   scroll-margin-top: 90px;
 }
 
+.voucher-lookup-search {
+  display: contents;
+}
+
 #voucherPaymentPanel > summary,
 .voucher-history-search > summary,
 .voucher-history-payment-records > summary {
@@ -13846,6 +13850,50 @@ html.glass-ui:not([data-theme="dark"]) #home #adminDirectActions .quick-action-c
 }
 
 @media (min-width: 1024px) {
+  .voucher-lookup-layout {
+    grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
+    align-items: start;
+    gap: 12px 20px;
+  }
+
+  .voucher-lookup-search {
+    display: grid;
+    grid-column: 1 / -1;
+    grid-template-columns: minmax(0, 280px) auto;
+    align-items: end;
+    justify-content: start;
+    gap: 8px;
+  }
+
+  #voucherPaymentPanel .voucher-payment-fields:not([hidden]) {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  #voucherPaymentPanel .voucher-payment-fields > button {
+    grid-column: 1 / -1;
+    width: auto;
+    justify-self: start;
+  }
+
+  #voucherPaymentPanel .payment-edit-row {
+    grid-template-columns: minmax(0, 1fr) minmax(0, .9fr) minmax(0, .7fr);
+    gap: 6px;
+  }
+
+  #voucherPaymentPanel .payment-edit-row input[type="number"] {
+    grid-column: auto;
+  }
+
+  #voucherPaymentPanel .payment-edit-actions {
+    grid-template-columns: auto auto;
+    justify-content: end;
+  }
+
+  #voucherPaymentPanel [data-delete-current-voucher] {
+    width: auto;
+    justify-self: start;
+  }
+
   .voucher-history-expanded {
     display: grid;
     grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr);

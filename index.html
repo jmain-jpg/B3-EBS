@@ -1227,12 +1227,14 @@
           <div class="voucher-view-grid" id="voucherHistoryWorkspace">
             <details class="voucher-payment-panel" id="voucherPaymentPanel">
               <summary>Voucher နံပါတ်ဖြင့်ရှာ / Payment ပြင်ရန်</summary>
-              <div class="side-form">
-                <label>
-                  Voucher Number
-                  <input id="voucherSearch" placeholder="V-1023" />
-                </label>
-                <button class="button secondary full-width" type="button" id="findVoucherButton">Search</button>
+              <div class="side-form voucher-lookup-layout">
+                <div class="voucher-lookup-search">
+                  <label>
+                    Voucher Number
+                    <input id="voucherSearch" placeholder="V-1023" />
+                  </label>
+                  <button class="button secondary full-width" type="button" id="findVoucherButton">Search</button>
+                </div>
                 <div class="lookup-card" id="voucherPaymentDetails" hidden></div>
                 <fieldset class="voucher-payment-fields" id="voucherPaymentFields" hidden aria-label="Voucher payment">
                 <button class="button ghost full-width" type="button" id="loadVoucherButton">Load to Edit</button>
