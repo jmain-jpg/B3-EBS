@@ -5,6 +5,9 @@
   "compatibility_date": "2026-07-11",
   "workers_dev": true,
   "preview_urls": false,
+  "observability": {
+    "enabled": true
+  },
   "assets": {
     "directory": "./public",
     "binding": "ASSETS",
