@@ -45,3 +45,23 @@ Use the version-checked CSV workflow in `CLOUD_INVENTORY_EDITOR.md` when separat
 The [Local Data Cloud](https://b3-floral-ebs-local.laomainelove.workers.dev/index.html) uses `wrangler.local-cloud.jsonc`, D1 database `b3-floral-ebs-local`, and R2 bucket `b3-floral-local-stock-photos`. Its initial data came from the Local Windows server. After that import, the Local Data Cloud, the Windows server, and the original Cloud site each have independent records.
 
 Use `pnpm run cloud:build` and then `pnpm exec wrangler deploy --config wrangler.local-cloud.jsonc` to update this deployment. For a backup or smoke test, set `B3_CLOUD_URL` to `https://b3-floral-ebs-local.laomainelove.workers.dev` and use this deployment's `APP_PASSWORD` for `B3_APP_PASSWORD`. Keep the corresponding D1 and R2 backups together.
+
+## Staging from GitHub
+
+Use the [staging site](https://b3-floral-ebs-staging.laomainelove.workers.dev/index.html)
+to test changes on the `codex/local-cloud` branch. Use sample records for test
+vouchers and stock. The staging Worker uses its own password, D1 database, and
+R2 bucket through `wrangler.staging.jsonc`.
+
+Connect Workers Builds on `b3-floral-ebs-staging` to `jmain-jpg/B3-EBS`. Set
+the branch to `codex/local-cloud`, keep the repository root as the build root,
+and disable builds for other branches. Use these commands:
+
+```text
+Build: pnpm test && pnpm run cloud:build
+Deploy: pnpm exec wrangler deploy --config wrangler.staging.jsonc
+```
+
+After the owner approves a tested revision, deploy that revision separately
+with the config for the intended live Worker. Apply schema migrations separately
+to the intended environment when a release requires them.
