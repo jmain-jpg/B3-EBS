@@ -534,7 +534,7 @@ test("login identity is isolated from shared business data and persists on its b
   const app = await read("app.js");
   assert.match(app, /const AUTH_SESSION_KEY = "b3-floral-auth-device-v3"/);
   assert.match(app, /const LEGACY_AUTH_SESSION_KEY = "b3-floral-auth-session-v2"/);
-  assert.match(app, /const initialDeviceSession = loadDeviceSession\(\)/);
+  assert.match(app, /const initialDeviceSession = staffSessionEnabled \? \{ staffId: "" \} : loadDeviceSession\(\)/);
   assert.match(app, /state\.currentStaffId = initialDeviceSession\.staffId/);
   assert.match(app, /localStorage\.getItem\(AUTH_SESSION_KEY\)[\s\S]*sessionStorage\.getItem\(LEGACY_AUTH_SESSION_KEY\)/);
   assert.match(app, /localStorage\.setItem\(AUTH_SESSION_KEY, JSON\.stringify\(\{ staffId: staff\.id, staffName: staff\.name \|\| "" \}\)\)/);

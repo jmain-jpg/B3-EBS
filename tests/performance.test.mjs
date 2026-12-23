@@ -453,6 +453,7 @@ function syncContext({dirty=false,deletes=false,entities=[],initial=false,noBase
   const calls=[];
   const base={stock:[{id:'keep'}]};
   const ctx=context(['pullSharedState'],{
+    staffSessionEnabled:false,
     sharedSyncSaving:false,sharedSyncPulling:false,sharedSyncReady:true,
     sharedSyncBase:noBase?null:base,sharedSyncDirty:dirty,sharedSyncFailureCount:2,sharedSyncUpdatedAt:1,
     sharedSyncLastPullAt:0,

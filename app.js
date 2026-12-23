@@ -158,7 +158,10 @@ const retiredStaffIds = new Set(["staff-ah-tun", "staff-lone-lone"]);
 const retiredStaffNames = new Set(["Ah Tun", "Lone Lone", "Production Team"]);
 const stockFloristNames = ["Ah Tun", "Lone Lone", "Wati"];
 
-const initialDeviceSession = loadDeviceSession();
+const staffSessionEnabled = document.querySelector('meta[name="b3-staff-auth"]')?.content === "true";
+let cloudStaff = null;
+let staffLoginDirectory = [];
+const initialDeviceSession = staffSessionEnabled ? { staffId: "" } : loadDeviceSession();
 let pendingStockAudit = loadPendingStockAudit();
 const state = recoverPendingStockAudit(loadState(), pendingStockAudit);
 state.currentStaffId = initialDeviceSession.staffId;
@@ -1998,6 +2001,7 @@ function queueSharedStateSave() {
 }
 
 async function pullSharedState({ initial = false } = {}) {
+  if (staffSessionEnabled && !cloudStaff) return;
   if (sharedSyncSaving || sharedSyncPulling) return;
   sharedSyncPulling = true;
   sharedSyncLastPullAt = Date.now();
@@ -2074,6 +2078,13 @@ async function pullSharedState({ initial = false } = {}) {
   } catch (error) {
     sharedSyncReady = false;
     sharedSyncFailureCount += 1;
+    if (staffSessionEnabled && error?.status === 401) {
+      cloudStaff = null;
+      state.currentStaffId = "";
+      renderAll();
+      els.loginStatus.textContent = "Staff account ပြန်ဝင်ပါ";
+      return;
+    }
     const cachedBusinessDataAvailable = stateBusinessScore(state) > 0;
     if (cachedBusinessDataAvailable) sharedSyncInitialSettled = true;
     if (error?.code === "D1_DAILY_READ_LIMIT") {
@@ -2169,7 +2180,7 @@ async function pullSharedStateAndReschedule(options = {}) {
 
 function startSharedSync() {
   if (!location.protocol.startsWith("http")) return;
-  if (stateBusinessScore(state) === 0) setCloudSyncGuard(true);
+  if ((!staffSessionEnabled || cloudStaff) && stateBusinessScore(state) === 0) setCloudSyncGuard(true);
   pullSharedStateAndReschedule();
   window.addEventListener("online", () => pullSharedStateAndReschedule());
   window.addEventListener("focus", refreshSharedSyncIfStale);
@@ -2995,6 +3006,7 @@ function byDateDesc(a, b, key) {
 }
 
 function currentStaff() {
+  if (staffSessionEnabled) return cloudStaff;
   const staffById = state.staff.find((staff) => staff.id === state.currentStaffId);
   if (staffById) return staffById;
   const session = loadDeviceSession();
@@ -3415,7 +3427,7 @@ function renderSalePerson(selectedName = els.salePerson.value) {
 function renderLogin() {
   const select = els.loginStaff;
   const currentOptions = Array.from(select.options);
-  const nextOptions = activeStaff().map((staff) => ({ value: staff.id, label: `${staff.name} (${roleLabels[staff.role]})` }));
+  const nextOptions = (staffSessionEnabled ? staffLoginDirectory : activeStaff()).map((staff) => ({ value: staff.id, label: `${staff.name} (${roleLabels[staff.role]})` }));
   const unchanged = currentOptions.length === nextOptions.length &&
     nextOptions.every(({ value, label }, index) => currentOptions[index].value === value && currentOptions[index].text === label);
   if (!unchanged) {
@@ -10824,7 +10836,7 @@ function renderSettings() {
               </select>
             ` : ""}
           </div>
-          <input type="password" data-staff-password="${staff.id}" placeholder="${staff.password || staff.passwordHash ? "Password set" : "No password"}" />
+          <input type="password" data-staff-password="${staff.id}" placeholder="${staff.password || staff.passwordHash || staff.passwordConfigured ? "Password set" : "No password"}" />
           <button class="button secondary tiny-button" type="button" data-save-staff-password="${staff.id}">Save Password</button>
           ${
             staff.locked || staff.id === state.currentStaffId
@@ -12150,10 +12162,68 @@ function renderAll() {
   renderNavBadges();
 }
 
+async function activateCloudStaff(staff) {
+  cloudStaff = staff;
+  state.currentStaffId = staff.id;
+  sharedSyncInitialSettled = false;
+  els.loginPassword.value = "";
+  els.loginStatus.textContent = "";
+  setCloudSyncGuard(true);
+  renderAll();
+  await pullSharedStateAndReschedule({ initial: true });
+}
+
+async function initializeCloudStaff() {
+  saveDeviceSession(null);
+  els.loginPassword.required = true;
+  els.loginPassword.placeholder = "Staff password";
+  els.loginSubmit.disabled = true;
+  try {
+    const [directory, session] = await Promise.all([
+      fetch("/api/auth/staff", { cache: "no-store" }),
+      fetch("/api/auth/session", { cache: "no-store" }),
+    ]);
+    if (!directory.ok || (!session.ok && session.status !== 401)) throw new Error("Staff login unavailable");
+    staffLoginDirectory = (await directory.json()).staff;
+    if (session.ok) await activateCloudStaff((await session.json()).staff);
+    else renderLogin();
+  } catch {
+    els.loginStatus.textContent = "Staff စာရင်း မရသေးပါ။ စာမျက်နှာကို ပြန်ဖွင့်ပါ။";
+  } finally {
+    els.loginSubmit.disabled = false;
+  }
+}
+
+async function signInCloudStaff() {
+  els.loginSubmit.disabled = true;
+  els.loginStaff.disabled = true;
+  els.loginPassword.readOnly = true;
+  try {
+    const response = await fetch("/api/auth/login", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ id: els.loginStaff.value, password: els.loginPassword.value }),
+    });
+    const result = await response.json();
+    if (!response.ok) throw new Error(result.error || "Staff login failed");
+    activeHomeGroup = "";
+    history.replaceState(null, "", "#home");
+    await activateCloudStaff(result.staff);
+  } catch (error) {
+    els.loginStatus.textContent = error.message;
+  } finally {
+    els.loginPassword.value = "";
+    els.loginSubmit.disabled = false;
+    els.loginStaff.disabled = false;
+    els.loginPassword.readOnly = false;
+  }
+}
+
 els.loginForm.addEventListener("submit", async (event) => {
   event.preventDefault();
   if (els.loginSubmit.disabled) return;
   els.loginStatus.textContent = "";
+  if (staffSessionEnabled) return signInCloudStaff();
   if (location.protocol.startsWith("http") && !sharedSyncInitialSettled) {
     els.loginStatus.textContent = "Cloud စာရင်းရယူနေပါသည် — ခဏစောင့်ပြီး ထပ်ဝင်ပါ";
     return;
@@ -12202,7 +12272,18 @@ els.loginForm.addEventListener("submit", async (event) => {
   }
 });
 
-els.logoutButton.addEventListener("click", () => {
+els.logoutButton.addEventListener("click", async () => {
+  if (staffSessionEnabled) {
+    try {
+      if (sharedSyncDirty && !await flushSharedStateSave()) throw new Error("Cloud sync pending");
+      const response = await fetch("/api/auth/logout", { method: "POST" });
+      if (!response.ok) throw new Error("Logout failed");
+      location.reload();
+    } catch {
+      setCloudSyncStatus("error", "Logout မရသေးပါ။ Cloud Sync စစ်ပြီး ပြန်စမ်းပါ။");
+    }
+    return;
+  }
   state.currentStaffId = "";
   els.salePerson.value = "";
   saveDeviceSession(null);
@@ -13547,6 +13628,7 @@ renderSaleItemMode();
 syncSaleOrderFields();
 renderAll();
 startSharedSync();
+if (staffSessionEnabled) void initializeCloudStaff();
 
 
 // Explicit preview avoids regenerating large reports on every filter change.

@@ -53,9 +53,10 @@ to test changes on the `codex/local-cloud` branch. Use sample records for test
 vouchers and stock. The staging Worker uses its own password, D1 database, and
 R2 bucket through `wrangler.staging.jsonc`.
 
-The staging sign-in page accepts the existing staging password and remembers
-the browser for 30 days. Staff still use their account inside the app. Maintenance
-clients can continue to use HTTP Basic authentication.
+Staging opens the in-app staff sign-in screen directly. Staff accounts with a
+password can sign in and their browser session lasts seven days. Apply the D1
+migrations to the Staging database before deploying the staff sign-in change.
+Maintenance clients can continue to use HTTP Basic authentication.
 
 Connect Workers Builds on `b3-floral-ebs-staging` to `jmain-jpg/B3-EBS`. Set
 the branch to `codex/local-cloud`, keep the repository root as the build root,

@@ -1,3 +1,5 @@
+import { authenticatedStaff, publicStaff, readStaff, sameOriginMutation, staffAuthResponse } from "./staff-auth.mjs";
+
 const STATE_ID = 1;
 const SYNC_PAGE_SIZE_DEFAULT = 2000;
 const SYNC_PAGE_SIZE_MAX = 5000;
@@ -7,9 +9,6 @@ const NOTION_SYNC_ENABLED = false;
 const CLOUD_APP_URL = "https://b3-floral-ebs.laomainelove.workers.dev";
 const MAX_STOCK_PHOTO_BYTES = 750 * 1024;
 const MAX_JSON_REQUEST_BYTES = 8 * 1024 * 1024;
-const BROWSER_SIGN_IN_PATH = "/staging-sign-in";
-const BROWSER_SESSION_COOKIE = "__Host-b3-staging";
-const BROWSER_SESSION_SECONDS = 30 * 24 * 60 * 60;
 
 const SECURITY_HEADERS = {
   "Content-Security-Policy": "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self'; object-src 'none'; base-uri 'self'; frame-ancestors 'none'; form-action 'self'; upgrade-insecure-requests",
@@ -88,107 +87,6 @@ function isAuthorized(request, env) {
   } catch {
     return false;
   }
-}
-
-function browserSignInPage(status = 200, message = "") {
-  return new Response(`<!doctype html>
-<html lang="en"><head><meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>B3 Floral EBS | Staging sign-in</title>
-<style>
-body{margin:0;min-height:100dvh;display:grid;place-items:center;background:#f6f8fc;color:#14283e;font:16px system-ui}
-main{box-sizing:border-box;width:min(27rem,calc(100% - 2rem));padding:1.75rem;border-radius:1rem;background:white;box-shadow:0 4px 24px #172d4520}
-h1{margin:0 0 1.25rem;font-size:1.45rem}label,input,button{display:block;width:100%;box-sizing:border-box}
-input,button{margin-top:.5rem;padding:.75rem;border:1px solid #8093a7;border-radius:.5rem;font:inherit}
-button{margin-top:1rem;background:#174b80;border-color:#174b80;color:white;font-weight:600}
-p[role=alert]{color:#a72434}
-</style></head><body><main>
-<h1>B3 Floral EBS Staging</h1>
-<form method="post" action="${BROWSER_SIGN_IN_PATH}">
-<label for="password">Staging password</label>
-<input id="password" name="password" type="password" autocomplete="current-password" required>
-${message ? `<p role="alert">${message}</p>` : ""}
-<button type="submit">Sign in</button>
-</form></main></body></html>`, {
-    status,
-    headers: securityHeaders({ "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store" }),
-  });
-}
-
-function signInRedirect(location, cookie) {
-  const headers = securityHeaders({ Location: location, "Cache-Control": "no-store" });
-  if (cookie) headers.set("Set-Cookie", cookie);
-  return new Response(null, { status: 303, headers });
-}
-
-async function browserSessionKey(password) {
-  return crypto.subtle.importKey(
-    "raw", new TextEncoder().encode(password), { name: "HMAC", hash: "SHA-256" }, false, ["sign", "verify"],
-  );
-}
-
-function browserSessionPayload(origin, token) {
-  return new TextEncoder().encode(`b3-staging-session:${origin}:${token}`);
-}
-
-async function hasBrowserSession(request, url, password) {
-  if (!password) return false;
-  if (request.method !== "GET" && request.method !== "HEAD" && request.headers.get("Origin") !== url.origin) {
-    return false;
-  }
-  const cookie = (request.headers.get("Cookie") || "").split(/;\s*/).find(
-    (entry) => entry.startsWith(`${BROWSER_SESSION_COOKIE}=`),
-  );
-  const token = cookie?.slice(BROWSER_SESSION_COOKIE.length + 1);
-  const parts = token?.match(/^(\d{1,10}\.[a-f0-9-]{36})\.([A-Za-z0-9+/]{43}=)$/);
-  if (!parts) return false;
-  const expires = Number(parts[1].split(".")[0]);
-  if (expires <= Math.floor(Date.now() / 1000)) return false;
-  return crypto.subtle.verify(
-    "HMAC", await browserSessionKey(password), Uint8Array.from(atob(parts[2]), (byte) => byte.charCodeAt(0)),
-    browserSessionPayload(url.origin, parts[1]),
-  );
-}
-
-async function handleBrowserSignIn(request, url, password) {
-  if (request.method === "GET" || request.method === "HEAD") {
-    if (await hasBrowserSession(request, url, password)) return signInRedirect("/index.html");
-    const page = browserSignInPage();
-    return request.method === "HEAD" ? new Response(null, page) : page;
-  }
-  if (request.method !== "POST") return json({ error: "Method not allowed" }, 405);
-  if (request.headers.get("Origin") !== url.origin) return json({ error: "Invalid sign-in origin" }, 403);
-  if (!password) return browserSignInPage(503, "Staging sign-in is unavailable.");
-  const contentType = (request.headers.get("Content-Type") || "").split(";", 1)[0];
-  if (contentType !== "application/x-www-form-urlencoded" || !request.body) {
-    return browserSignInPage(400, "Invalid sign-in request.");
-  }
-  const reader = request.body.getReader();
-  const decoder = new TextDecoder();
-  let size = 0;
-  let body = "";
-  for (let chunk = await reader.read(); !chunk.done; chunk = await reader.read()) {
-    size += chunk.value.byteLength;
-    if (size > 4096) {
-      await reader.cancel();
-      return browserSignInPage(400, "Invalid sign-in request.");
-    }
-    body += decoder.decode(chunk.value, { stream: true });
-  }
-  const form = new URLSearchParams(body + decoder.decode());
-  if (!timingSafeEqual(form.get("password") || "", password)) {
-    return browserSignInPage(401, "Incorrect staging password.");
-  }
-  const expires = Math.floor(Date.now() / 1000) + BROWSER_SESSION_SECONDS;
-  const token = `${expires}.${crypto.randomUUID()}`;
-  const signature = await crypto.subtle.sign(
-    "HMAC", await browserSessionKey(password), browserSessionPayload(url.origin, token),
-  );
-  const signedToken = `${token}.${btoa(String.fromCharCode(...new Uint8Array(signature)))}`;
-  return signInRedirect(
-    "/index.html",
-    `${BROWSER_SESSION_COOKIE}=${signedToken}; Path=/; Max-Age=${BROWSER_SESSION_SECONDS}; HttpOnly; Secure; SameSite=Lax`,
-  );
 }
 
 function json(payload, status = 200) {
@@ -348,7 +246,7 @@ function parseStoredJson(value, fallback = null) {
   }
 }
 
-async function readEntityState(env) {
+async function readEntityState(env, redactStaff = false) {
   const [entityResult, valueResult, versionResult] = await env.DB.batch([
     env.DB.prepare(
       `SELECT section, entity_key AS entityKey, sort_order AS sortOrder,
@@ -370,7 +268,7 @@ async function readEntityState(env) {
   for (const row of entityResult.results || []) {
     if (!state[row.section]) state[row.section] = [];
     const item = parseStoredJson(row.data);
-    if (item && typeof item === "object") state[row.section].push(item);
+    if (item && typeof item === "object") state[row.section].push(redactStaff && row.section === "staff" ? publicStaff(item) : item);
   }
   for (const row of valueResult.results || []) {
     state[row.key] = parseStoredJson(row.data);
@@ -378,7 +276,7 @@ async function readEntityState(env) {
   return { updatedAt: version, state };
 }
 
-async function readSyncChanges(request, env) {
+async function readSyncChanges(request, env, redactStaff = false) {
   const url = new URL(request.url);
   const since = Number(url.searchParams.get("since") || 0);
   if (!Number.isFinite(since) || since < 0) return json({ error: "Invalid sync cursor" }, 400);
@@ -430,7 +328,8 @@ async function readSyncChanges(request, env) {
       sortOrder: Number(row.sortOrder || 0),
       updatedAt: Number(row.updatedAt || 0),
       deleted: Boolean(row.deleted),
-      data: row.deleted ? null : parseStoredJson(row.data),
+      data: row.deleted ? null : redactStaff && row.section === "staff"
+        ? publicStaff(parseStoredJson(row.data)) : parseStoredJson(row.data),
     };
   });
   const values = valueRows.slice(0, pageSize).map((row) => {
@@ -561,7 +460,49 @@ async function writeEntityPatchData(patch, env, audit = {}, baseCursor = null) {
   return { cursor: version, applied, skipped: statements.length - applied };
 }
 
-async function writeSyncChanges(request, env) {
+const staffSectionsByRole = {
+  production: ["stock", "productionOrders", "stockAudits", "stockAuditScans", "cashFloatAllocations"],
+  cashier: ["stock", "productionOrders", "sales", "archivedSales", "saleDrafts"],
+  cashier_expense: ["stock", "productionOrders", "sales", "archivedSales", "saleDrafts", "expenses"],
+  expense: ["expenses"],
+  accountant: ["stock", "productionOrders", "sales", "archivedSales", "saleDrafts", "expenses"],
+  manager: ["stock", "sales", "stockAudits", "stockAuditScans"],
+};
+
+async function validateStaffPatch(patch, staff, env) {
+  const sections = Object.keys(patch.arrays || {});
+  const values = Object.keys(patch.values || {});
+  const allowed = Object.hasOwn(staffSectionsByRole, staff.role) ? staffSectionsByRole[staff.role] : [];
+  if (values.includes("staff") || (staff.role !== "admin" &&
+      (values.length || sections.some((section) => !allowed.includes(section))))) {
+    return json({ error: "Staff permission does not allow these changes" }, 403);
+  }
+  const change = patch.arrays?.staff;
+  if (!change) return null;
+  const deletes = Array.isArray(change.deletes) ? change.deletes : [];
+  if (deletes.includes(staff.id)) return json({ error: "Cannot delete your own account" }, 403);
+  for (const item of Array.isArray(change.upserts) ? change.upserts : []) {
+    if (!item?.id || item.password || !["admin", ...Object.keys(staffSectionsByRole)].includes(item.role) ||
+        (item.id === staff.id && (item.role !== "admin" || item.removed))) {
+      return json({ error: "Invalid staff update" }, 400);
+    }
+    if (item.passwordHash) {
+      if (!/^[A-Za-z0-9+/]{43}=$/.test(item.passwordHash) ||
+          !/^[A-Za-z0-9+/]{22}==$/.test(item.passwordSalt) ||
+          Number(item.passwordIterations) !== 210000) return json({ error: "Invalid staff password data" }, 400);
+    } else {
+      const existing = await readStaff(env.DB, item.id);
+      for (const key of ["password", "passwordHash", "passwordSalt", "passwordIterations"]) {
+        delete item[key];
+        if (existing?.[key]) item[key] = existing[key];
+      }
+    }
+    delete item.passwordConfigured;
+  }
+  return null;
+}
+
+async function writeSyncChanges(request, env, staff = null) {
   let payload;
   try {
     payload = await request.json();
@@ -572,12 +513,16 @@ async function writeSyncChanges(request, env) {
   if (!patch || typeof patch !== "object" || Array.isArray(patch)) {
     return json({ error: "Patch must be an object" }, 400);
   }
+  if (staff) {
+    const rejected = await validateStaffPatch(patch, staff, env);
+    if (rejected) return rejected;
+  }
   const baseCursor = payload.baseCursor ?? null;
   if (baseCursor !== null && (!Number.isSafeInteger(baseCursor) || baseCursor < 0)) {
     return json({ error: "Invalid sync base cursor" }, 400);
   }
   try {
-    return json(await writeEntityPatchData(patch, env, payload?.actor || {}, baseCursor));
+    return json(await writeEntityPatchData(patch, env, staff ? { actorId: staff.id, actorName: staff.name } : payload?.actor || {}, baseCursor));
   } catch (error) {
     if (baseCursor !== null && /CHECK constraint failed: id = 1/.test(error?.message || "")) {
       return json({ error: "Cloud records changed on another device. Refreshing before retry." }, 409);
@@ -1032,17 +977,31 @@ export default {
     const httpsRedirect = redirectToHttps(request);
     if (httpsRedirect) return httpsRedirect;
     const url = new URL(request.url);
-    const browserSessionAuth = env.BROWSER_SESSION_AUTH === "true";
-    if (browserSessionAuth && url.pathname === BROWSER_SIGN_IN_PATH) {
-      return handleBrowserSignIn(request, url, env.APP_PASSWORD);
-    }
-    if (!isAuthorized(request, env) && !(browserSessionAuth && await hasBrowserSession(request, url, env.APP_PASSWORD))) {
-      if (!browserSessionAuth) return unauthorized();
-      if ((request.method === "GET" || request.method === "HEAD") && ["/", "/index.html"].includes(url.pathname)) {
-        return signInRedirect(BROWSER_SIGN_IN_PATH);
+    const staffSessionAuth = env.STAFF_SESSION_AUTH === "true";
+    const isApi = url.pathname.startsWith("/api/");
+    let staff = null;
+    let maintenance = false;
+    if (!staffSessionAuth) {
+      if (!isAuthorized(request, env)) return unauthorized();
+    } else if (isApi) {
+      if (url.pathname.startsWith("/api/auth/")) {
+        const response = await staffAuthResponse(request, env);
+        return new Response(response.body, { status: response.status, headers: securityHeaders(response.headers) });
       }
-      return json({ error: "Staging sign-in required" }, 401);
+      staff = await authenticatedStaff(request, env.DB);
+      maintenance = !staff && !request.headers.has("Sec-Fetch-Mode") && isAuthorized(request, env);
+      if (!maintenance) {
+        if (!staff) return json({ error: "Staff sign-in required" }, 401);
+        if (!["GET", "HEAD"].includes(request.method) && !sameOriginMutation(request)) {
+          return json({ error: "Cross-origin request rejected" }, 403);
+        }
+      }
+    } else if (["GET", "HEAD"].includes(request.method) && url.pathname === "/staging-sign-in") {
+      return new Response(null, { status: 303, headers: securityHeaders({ Location: "/", "Cache-Control": "no-store" }) });
+    } else if (!["GET", "HEAD"].includes(request.method)) {
+      return json({ error: "Method not allowed" }, 405);
     }
+    const redactStaff = staffSessionAuth && !maintenance;
 
     if (["POST", "PUT", "PATCH", "DELETE"].includes(request.method) && url.pathname !== "/api/stock-photo") {
       const contentType = (request.headers.get("Content-Type") || "").split(";", 1)[0].trim().toLowerCase();
@@ -1053,13 +1012,13 @@ export default {
       }
     }
     if (url.pathname === "/api/state") {
-      if (request.method === "GET") return json(await readEntityState(env));
-      if (request.method === "POST") return writeState(request, env);
+      if (request.method === "GET") return json(await readEntityState(env, redactStaff));
+      if (request.method === "POST" && !staff) return writeState(request, env);
       return json({ error: "Method not allowed" }, 405);
     }
 
     if (url.pathname === "/api/state/patch") {
-      if (request.method === "POST") {
+      if (request.method === "POST" && !staff) {
         let payload;
         try {
           payload = await request.json();
@@ -1085,7 +1044,7 @@ export default {
     if (url.pathname === "/api/sync") {
       if (request.method === "GET") {
         try {
-          return await readSyncChanges(request, env);
+          return await readSyncChanges(request, env, redactStaff);
         } catch (error) {
           const message = error?.message || "Cloud read failed";
           const dailyReadLimitReached = message.includes("exceeded D1's free tier daily row read limit");
@@ -1098,7 +1057,7 @@ export default {
           }, dailyReadLimitReached ? 503 : 500);
         }
       }
-      if (request.method === "POST") return writeSyncChanges(request, env);
+      if (request.method === "POST") return writeSyncChanges(request, env, staff);
       return json({ error: "Method not allowed" }, 405);
     }
 
@@ -1107,6 +1066,10 @@ export default {
     }
 
     if (url.pathname === "/api/stock-photo") {
+      if (staff && !["GET", "HEAD"].includes(request.method) &&
+          !["admin", "production", "cashier", "cashier_expense", "accountant"].includes(staff.role)) {
+        return json({ error: "Staff permission does not allow photo changes" }, 403);
+      }
       try {
         return await stockPhotoResponse(request, env);
       } catch (error) {
@@ -1116,6 +1079,7 @@ export default {
     }
 
     if (url.pathname === "/api/notion/sync") {
+      if (staff && staff.role !== "admin") return json({ error: "Admin required" }, 403);
       if (request.method !== "POST") return json({ error: "Method not allowed" }, 405);
       if (!NOTION_SYNC_ENABLED) return json({ ok: false, disabled: true, error: "Notion sync is disabled" }, 503);
       try {
@@ -1126,7 +1090,15 @@ export default {
       }
     }
 
-    const response = await env.ASSETS.fetch(request);
+    let response = await env.ASSETS.fetch(request);
+    if (staffSessionAuth && request.method === "GET" && response.ok &&
+        ["/", "/index.html"].includes(url.pathname)) {
+      response = new HTMLRewriter().on("head", {
+        element(head) {
+          head.append('<meta name="b3-staff-auth" content="true">', { html: true });
+        },
+      }).transform(response);
+    }
     const headers = securityHeaders(response.headers);
     headers.set("Cache-Control", url.pathname.match(/\.(png|jpg|jpeg|webp)$/i) ? "public, max-age=86400" : "no-cache");
     return new Response(response.body, { status: response.status, statusText: response.statusText, headers });

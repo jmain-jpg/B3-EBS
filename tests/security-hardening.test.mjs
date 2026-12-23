@@ -53,44 +53,33 @@ test("staff passwords use salted PBKDF2 hashes with legacy migration", async () 
   assert.doesNotMatch(app, /staff\.password !== els\.loginPassword\.value/);
 });
 
-test("staging uses a browser session without challenging for HTTP Basic auth", async () => {
+test("staging serves app assets and the staff directory without a shared password", async () => {
   const origin = "https://staging.example.test";
-  const password = "example-staging-password";
   const env = {
-    APP_PASSWORD: password,
-    BROWSER_SESSION_AUTH: "true",
-    ASSETS: { fetch: () => new Response("protected app") },
+    APP_PASSWORD: "maintenance-test-password",
+    STAFF_SESSION_AUTH: "true",
+    ASSETS: { fetch: () => new Response("app") },
+    DB: {
+      prepare: () => ({
+        all: async () => ({
+          results: [{ data: JSON.stringify({ id: "staff-test", name: "Test", role: "admin", password: "private" }) }],
+        }),
+      }),
+    },
   };
   const request = (path, options) => worker.fetch(new Request(origin + path, options), env);
-  const signIn = (value, requestOrigin = origin) => request("/staging-sign-in", {
-    method: "POST",
-    body: new URLSearchParams({ password: value }),
-    headers: { Origin: requestOrigin },
-  });
-
-  const opening = await request("/index.html");
-  assert.equal(opening.status, 303);
-  assert.equal(opening.headers.get("Location"), "/staging-sign-in");
-  const unauthorized = await request("/api/health");
-  assert.equal(unauthorized.status, 401);
-  assert.equal(unauthorized.headers.has("WWW-Authenticate"), false);
-  assert.equal((await signIn(password, "https://other.example.test")).status, 403);
-  assert.equal((await signIn("incorrect")).status, 401);
-
-  const authenticated = await signIn(password);
-  assert.equal(authenticated.status, 303);
-  const setCookie = authenticated.headers.get("Set-Cookie");
-  assert.match(setCookie, /Max-Age=2592000; HttpOnly; Secure; SameSite=Lax/);
-  const cookie = setCookie.split(";")[0];
-  assert.equal(await (await request("/index.html", { headers: { Cookie: cookie } })).text(), "protected app");
-  assert.equal((await request("/api/health", { headers: { Cookie: cookie.replace(/\.[^.]+$/, ".tampered") } })).status, 401);
-  assert.equal((await request("/api/state", {
-    method: "POST",
-    headers: { Cookie: cookie, Origin: "https://other.example.test" },
-  })).status, 401);
-  const basic = `Basic ${Buffer.from(`b3:${password}`).toString("base64")}`;
-  assert.equal((await request("/index.html", { headers: { Authorization: basic } })).status, 200);
-  assert.equal((await worker.fetch(new Request(origin), { ...env, BROWSER_SESSION_AUTH: undefined })).headers.has("WWW-Authenticate"), true);
+  assert.equal(await (await request("/app.js")).text(), "app");
+  assert.equal((await request("/staging-sign-in")).headers.get("Location"), "/");
+  assert.deepEqual(await (await request("/api/auth/staff")).json(), { staff: [{ id: "staff-test", name: "Test", role: "admin" }] });
+  for (const path of ["/api/auth/session", "/api/health", "/api/state", "/api/sync", "/api/stock-photo"]) {
+    const response = await request(path);
+    assert.equal(response.status, 401);
+    assert.equal(response.headers.has("WWW-Authenticate"), false);
+  }
+  assert.equal((await request("/api/auth/login", {
+    method: "POST", body: "{}", headers: { Origin: "https://other.example.test", "Content-Type": "application/json" },
+  })).status, 403);
+  assert.equal((await worker.fetch(new Request(origin), { ...env, STAFF_SESSION_AUTH: undefined })).headers.has("WWW-Authenticate"), true);
 });
 
 test("LAN browsers without SubtleCrypto verify existing staff hashes and reject the wrong password", async () => {
@@ -135,6 +124,7 @@ test("staff sync keeps the selected account and entered password while refreshin
   const els = { loginStaff: select, loginPassword: { value: "entered" }, loginStatus: {}, loginScreen: {} };
   const context = vm.createContext({
     els,
+    staffSessionEnabled: false,
     activeStaff: () => staff,
     currentStaff: () => null,
     roleLabels: { admin: "Admin", production: "Production" },
