@@ -3311,7 +3311,7 @@ html[data-theme="dark"] .girlfriend-order-group.completed .girlfriend-order-grou
   display: none;
 }
 
-.summary-date-nav #summaryDate {
+.summary-date-nav input[type="date"] {
   width: 100%;
 }
 
