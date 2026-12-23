@@ -7,6 +7,9 @@ const NOTION_SYNC_ENABLED = false;
 const CLOUD_APP_URL = "https://b3-floral-ebs.laomainelove.workers.dev";
 const MAX_STOCK_PHOTO_BYTES = 750 * 1024;
 const MAX_JSON_REQUEST_BYTES = 8 * 1024 * 1024;
+const BROWSER_SIGN_IN_PATH = "/staging-sign-in";
+const BROWSER_SESSION_COOKIE = "__Host-b3-staging";
+const BROWSER_SESSION_SECONDS = 30 * 24 * 60 * 60;
 
 const SECURITY_HEADERS = {
   "Content-Security-Policy": "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self'; object-src 'none'; base-uri 'self'; frame-ancestors 'none'; form-action 'self'; upgrade-insecure-requests",
@@ -85,6 +88,107 @@ function isAuthorized(request, env) {
   } catch {
     return false;
   }
+}
+
+function browserSignInPage(status = 200, message = "") {
+  return new Response(`<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>B3 Floral EBS | Staging sign-in</title>
+<style>
+body{margin:0;min-height:100dvh;display:grid;place-items:center;background:#f6f8fc;color:#14283e;font:16px system-ui}
+main{box-sizing:border-box;width:min(27rem,calc(100% - 2rem));padding:1.75rem;border-radius:1rem;background:white;box-shadow:0 4px 24px #172d4520}
+h1{margin:0 0 1.25rem;font-size:1.45rem}label,input,button{display:block;width:100%;box-sizing:border-box}
+input,button{margin-top:.5rem;padding:.75rem;border:1px solid #8093a7;border-radius:.5rem;font:inherit}
+button{margin-top:1rem;background:#174b80;border-color:#174b80;color:white;font-weight:600}
+p[role=alert]{color:#a72434}
+</style></head><body><main>
+<h1>B3 Floral EBS Staging</h1>
+<form method="post" action="${BROWSER_SIGN_IN_PATH}">
+<label for="password">Staging password</label>
+<input id="password" name="password" type="password" autocomplete="current-password" required>
+${message ? `<p role="alert">${message}</p>` : ""}
+<button type="submit">Sign in</button>
+</form></main></body></html>`, {
+    status,
+    headers: securityHeaders({ "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store" }),
+  });
+}
+
+function signInRedirect(location, cookie) {
+  const headers = securityHeaders({ Location: location, "Cache-Control": "no-store" });
+  if (cookie) headers.set("Set-Cookie", cookie);
+  return new Response(null, { status: 303, headers });
+}
+
+async function browserSessionKey(password) {
+  return crypto.subtle.importKey(
+    "raw", new TextEncoder().encode(password), { name: "HMAC", hash: "SHA-256" }, false, ["sign", "verify"],
+  );
+}
+
+function browserSessionPayload(origin, token) {
+  return new TextEncoder().encode(`b3-staging-session:${origin}:${token}`);
+}
+
+async function hasBrowserSession(request, url, password) {
+  if (!password) return false;
+  if (request.method !== "GET" && request.method !== "HEAD" && request.headers.get("Origin") !== url.origin) {
+    return false;
+  }
+  const cookie = (request.headers.get("Cookie") || "").split(/;\s*/).find(
+    (entry) => entry.startsWith(`${BROWSER_SESSION_COOKIE}=`),
+  );
+  const token = cookie?.slice(BROWSER_SESSION_COOKIE.length + 1);
+  const parts = token?.match(/^(\d{1,10}\.[a-f0-9-]{36})\.([A-Za-z0-9+/]{43}=)$/);
+  if (!parts) return false;
+  const expires = Number(parts[1].split(".")[0]);
+  if (expires <= Math.floor(Date.now() / 1000)) return false;
+  return crypto.subtle.verify(
+    "HMAC", await browserSessionKey(password), Uint8Array.from(atob(parts[2]), (byte) => byte.charCodeAt(0)),
+    browserSessionPayload(url.origin, parts[1]),
+  );
+}
+
+async function handleBrowserSignIn(request, url, password) {
+  if (request.method === "GET" || request.method === "HEAD") {
+    if (await hasBrowserSession(request, url, password)) return signInRedirect("/index.html");
+    const page = browserSignInPage();
+    return request.method === "HEAD" ? new Response(null, page) : page;
+  }
+  if (request.method !== "POST") return json({ error: "Method not allowed" }, 405);
+  if (request.headers.get("Origin") !== url.origin) return json({ error: "Invalid sign-in origin" }, 403);
+  if (!password) return browserSignInPage(503, "Staging sign-in is unavailable.");
+  const contentType = (request.headers.get("Content-Type") || "").split(";", 1)[0];
+  if (contentType !== "application/x-www-form-urlencoded" || !request.body) {
+    return browserSignInPage(400, "Invalid sign-in request.");
+  }
+  const reader = request.body.getReader();
+  const decoder = new TextDecoder();
+  let size = 0;
+  let body = "";
+  for (let chunk = await reader.read(); !chunk.done; chunk = await reader.read()) {
+    size += chunk.value.byteLength;
+    if (size > 4096) {
+      await reader.cancel();
+      return browserSignInPage(400, "Invalid sign-in request.");
+    }
+    body += decoder.decode(chunk.value, { stream: true });
+  }
+  const form = new URLSearchParams(body + decoder.decode());
+  if (!timingSafeEqual(form.get("password") || "", password)) {
+    return browserSignInPage(401, "Incorrect staging password.");
+  }
+  const expires = Math.floor(Date.now() / 1000) + BROWSER_SESSION_SECONDS;
+  const token = `${expires}.${crypto.randomUUID()}`;
+  const signature = await crypto.subtle.sign(
+    "HMAC", await browserSessionKey(password), browserSessionPayload(url.origin, token),
+  );
+  const signedToken = `${token}.${btoa(String.fromCharCode(...new Uint8Array(signature)))}`;
+  return signInRedirect(
+    "/index.html",
+    `${BROWSER_SESSION_COOKIE}=${signedToken}; Path=/; Max-Age=${BROWSER_SESSION_SECONDS}; HttpOnly; Secure; SameSite=Lax`,
+  );
 }
 
 function json(payload, status = 200) {
@@ -927,9 +1031,19 @@ export default {
   async fetch(request, env, ctx) {
     const httpsRedirect = redirectToHttps(request);
     if (httpsRedirect) return httpsRedirect;
-    if (!isAuthorized(request, env)) return unauthorized();
-
     const url = new URL(request.url);
+    const browserSessionAuth = env.BROWSER_SESSION_AUTH === "true";
+    if (browserSessionAuth && url.pathname === BROWSER_SIGN_IN_PATH) {
+      return handleBrowserSignIn(request, url, env.APP_PASSWORD);
+    }
+    if (!isAuthorized(request, env) && !(browserSessionAuth && await hasBrowserSession(request, url, env.APP_PASSWORD))) {
+      if (!browserSessionAuth) return unauthorized();
+      if ((request.method === "GET" || request.method === "HEAD") && ["/", "/index.html"].includes(url.pathname)) {
+        return signInRedirect(BROWSER_SIGN_IN_PATH);
+      }
+      return json({ error: "Staging sign-in required" }, 401);
+    }
+
     if (["POST", "PUT", "PATCH", "DELETE"].includes(request.method) && url.pathname !== "/api/stock-photo") {
       const contentType = (request.headers.get("Content-Type") || "").split(";", 1)[0].trim().toLowerCase();
       if (contentType !== "application/json") return json({ error: "Content-Type must be application/json" }, 415);

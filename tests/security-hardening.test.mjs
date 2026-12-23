@@ -3,6 +3,7 @@ import { pbkdf2Sync } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import test from "node:test";
 import vm from "node:vm";
+import worker from "../cloudflare/worker.js";
 
 const read = (name) => readFile(new URL(`../${name}`, import.meta.url), "utf8");
 
@@ -50,6 +51,46 @@ test("staff passwords use salted PBKDF2 hashes with legacy migration", async () 
   assert.match(app, /delete staff\.password/);
   assert.match(app, /migrateLegacyPassword/);
   assert.doesNotMatch(app, /staff\.password !== els\.loginPassword\.value/);
+});
+
+test("staging uses a browser session without challenging for HTTP Basic auth", async () => {
+  const origin = "https://staging.example.test";
+  const password = "example-staging-password";
+  const env = {
+    APP_PASSWORD: password,
+    BROWSER_SESSION_AUTH: "true",
+    ASSETS: { fetch: () => new Response("protected app") },
+  };
+  const request = (path, options) => worker.fetch(new Request(origin + path, options), env);
+  const signIn = (value, requestOrigin = origin) => request("/staging-sign-in", {
+    method: "POST",
+    body: new URLSearchParams({ password: value }),
+    headers: { Origin: requestOrigin },
+  });
+
+  const opening = await request("/index.html");
+  assert.equal(opening.status, 303);
+  assert.equal(opening.headers.get("Location"), "/staging-sign-in");
+  const unauthorized = await request("/api/health");
+  assert.equal(unauthorized.status, 401);
+  assert.equal(unauthorized.headers.has("WWW-Authenticate"), false);
+  assert.equal((await signIn(password, "https://other.example.test")).status, 403);
+  assert.equal((await signIn("incorrect")).status, 401);
+
+  const authenticated = await signIn(password);
+  assert.equal(authenticated.status, 303);
+  const setCookie = authenticated.headers.get("Set-Cookie");
+  assert.match(setCookie, /Max-Age=2592000; HttpOnly; Secure; SameSite=Lax/);
+  const cookie = setCookie.split(";")[0];
+  assert.equal(await (await request("/index.html", { headers: { Cookie: cookie } })).text(), "protected app");
+  assert.equal((await request("/api/health", { headers: { Cookie: cookie.replace(/\.[^.]+$/, ".tampered") } })).status, 401);
+  assert.equal((await request("/api/state", {
+    method: "POST",
+    headers: { Cookie: cookie, Origin: "https://other.example.test" },
+  })).status, 401);
+  const basic = `Basic ${Buffer.from(`b3:${password}`).toString("base64")}`;
+  assert.equal((await request("/index.html", { headers: { Authorization: basic } })).status, 200);
+  assert.equal((await worker.fetch(new Request(origin), { ...env, BROWSER_SESSION_AUTH: undefined })).headers.has("WWW-Authenticate"), true);
 });
 
 test("LAN browsers without SubtleCrypto verify existing staff hashes and reject the wrong password", async () => {
