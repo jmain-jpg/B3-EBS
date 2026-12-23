@@ -354,7 +354,7 @@ async function readSyncChanges(request, env, redactStaff = false) {
   });
 }
 
-async function writeEntityPatchData(patch, env, audit = {}, baseCursor = null) {
+async function writeEntityPatchData(patch, env, audit = {}, baseCursor = null, queuedSave = null) {
   const arrays = patch?.arrays && typeof patch.arrays === "object" && !Array.isArray(patch.arrays) ? patch.arrays : {};
   const values = patch?.values && typeof patch.values === "object" && !Array.isArray(patch.values) ? patch.values : {};
   const changeCount = Object.values(arrays).reduce(
@@ -446,10 +446,13 @@ async function writeEntityPatchData(patch, env, audit = {}, baseCursor = null) {
        )`
     ).bind(JSON.stringify(entityKeys), JSON.stringify(Object.keys(values)), baseCursor));
   }
+  if (queuedSave) transaction.push(...queuedSave.guards);
+  const dataStart = transaction.length;
   transaction.push(...statements);
+  if (queuedSave) transaction.push(queuedSave.receipt);
   const results = await env.DB.batch(transaction);
   const version = Number(results[0].results?.[0]?.version || 0);
-  const applied = results.slice(transaction.length - statements.length)
+  const applied = results.slice(dataStart, dataStart + statements.length)
     .reduce((total, result) => total + Number(result.meta?.changes || 0), 0);
   logWorkerEvent("info", "sync_write", {
     version,
@@ -503,6 +506,75 @@ async function validateStaffPatch(patch, staff, env) {
   return null;
 }
 
+// The receipt and the changes it acknowledges commit in the same D1 batch.
+async function saveQueuedVoucher(patch, commit, env, staff) {
+  const arrays = patch.arrays || {};
+  const sale = arrays.sales?.upserts?.[0];
+  const stock = arrays.stock?.upserts || [];
+  const orders = arrays.productionOrders?.upserts || [];
+  const draftDeletes = arrays.saleDrafts?.deletes || [];
+  if (!Number.isSafeInteger(commit.baseCursor) || commit.baseCursor < 0 ||
+      typeof commit.existing !== "boolean" || typeof commit.revision !== "string" || !commit.revision ||
+      commit.revision.length > 100 || !sale?.id || sale.syncRevision !== commit.revision ||
+      typeof sale.voucherNumber !== "string" || !sale.voucherNumber.trim() || !Array.isArray(sale.payments) ||
+      Object.keys(patch.values || {}).length ||
+      Object.keys(arrays).some((section) => !["sales", "stock", "saleDrafts", "productionOrders"].includes(section)) ||
+      !Array.isArray(arrays.sales.upserts) || arrays.sales.upserts.length !== 1 || arrays.sales.deletes?.length ||
+      !Array.isArray(stock) || stock.some((item) => !item?.id || !patchEntityKey(item, "stock")) || arrays.stock?.deletes?.length ||
+      !Array.isArray(orders) || orders.some((item) => !item?.id || item.sourceSaleId !== sale.id) || arrays.productionOrders?.deletes?.length ||
+      !Array.isArray(draftDeletes) || draftDeletes.length > 1 || arrays.saleDrafts?.upserts?.length) {
+    return json({ error: "Invalid queued voucher" }, 400);
+  }
+
+  const payloadHash = Array.from(new Uint8Array(await crypto.subtle.digest(
+    "SHA-256", new TextEncoder().encode(JSON.stringify({ patch, commit })),
+  )), (byte) => byte.toString(16).padStart(2, "0")).join("");
+  const confirmation = async () => {
+    const row = await env.DB.prepare(
+      "SELECT staff_id, sale_id, payment_count, payload_hash FROM voucher_save_receipts WHERE revision = ?"
+    ).bind(commit.revision).first();
+    if (!row) return null;
+    if (row.staff_id !== staff.id || row.sale_id !== sale.id || row.payload_hash !== payloadHash) {
+      return json({ error: "Voucher save reference is already in use" }, 409);
+    }
+    return json({ savedRevision: commit.revision, verifiedPaymentCount: row.payment_count });
+  };
+  const previous = await confirmation();
+  if (previous) return previous;
+
+  const guards = [env.DB.prepare(`SELECT json(CASE WHEN NOT EXISTS (
+      SELECT 1 FROM app_entities WHERE section = 'sales' AND deleted = 0 AND entity_key <> ?1
+        AND lower(trim(json_extract(data, '$.voucherNumber'))) = lower(trim(?2))
+    ) AND (
+      SELECT COUNT(*) FROM app_entities WHERE section = 'sales' AND entity_key = ?1
+        AND deleted = 0 AND updated_at <= ?4
+    ) = ?3 AND NOT EXISTS (
+      SELECT 1 FROM app_entities WHERE section = 'sales' AND entity_key = ?1 AND deleted = 1
+    ) THEN 'true' ELSE 'voucher conflict' END)`)
+    .bind(sale.id, sale.voucherNumber, Number(commit.existing), commit.baseCursor)];
+  for (const item of stock) {
+    guards.push(env.DB.prepare(`SELECT json(CASE WHEN EXISTS (
+      SELECT 1 FROM app_entities WHERE section = 'stock' AND entity_key = ?1 AND deleted = 0
+        AND updated_at <= ?2 AND json_extract(data, '$.id') = ?3
+    ) THEN 'true' ELSE 'stock conflict' END)`).bind(patchEntityKey(item, "stock"), commit.baseCursor, item.id));
+  }
+  const receipt = env.DB.prepare(`INSERT INTO voucher_save_receipts
+    (revision, staff_id, sale_id, payment_count, payload_hash) VALUES (?, ?, ?, ?, ?)`)
+    .bind(commit.revision, staff.id, sale.id, sale.payments.length, payloadHash);
+  try {
+    await writeEntityPatchData(patch, env, { actorId: staff.id, actorName: staff.name },
+      commit.baseCursor, { guards, receipt });
+  } catch (error) {
+    const saved = await confirmation();
+    if (saved) return saved;
+    if (/malformed JSON|CHECK constraint failed|UNIQUE constraint failed/i.test(error?.message || "")) {
+      return json({ error: "Voucher or stock changed in the cloud" }, 409);
+    }
+    throw error;
+  }
+  return await confirmation() || json({ error: "Cloud voucher save could not be confirmed" }, 503);
+}
+
 async function writeSyncChanges(request, env, staff = null) {
   let payload;
   try {
@@ -523,6 +595,13 @@ async function writeSyncChanges(request, env, staff = null) {
     return json({ error: "Invalid sync base cursor" }, 400);
   }
   try {
+    if (payload.voucherCommit) {
+      if (env.DURABLE_VOUCHER_QUEUE !== "true" || !staff ||
+          !["admin", "cashier", "cashier_expense", "accountant"].includes(staff.role)) {
+        return json({ error: "Staff voucher queue unavailable" }, 403);
+      }
+      return await saveQueuedVoucher(patch, payload.voucherCommit, env, staff);
+    }
     return json(await writeEntityPatchData(patch, env, staff ? { actorId: staff.id, actorName: staff.name } : payload?.actor || {}, baseCursor));
   } catch (error) {
     if (baseCursor !== null && /CHECK constraint failed: id = 1/.test(error?.message || "")) {
@@ -1105,6 +1184,9 @@ export default {
       response = new HTMLRewriter().on("head", {
         element(head) {
           head.append('<meta name="b3-staff-auth" content="true">', { html: true });
+          if (env.DURABLE_VOUCHER_QUEUE === "true") {
+            head.append('<meta name="b3-voucher-queue" content="true">', { html: true });
+          }
           if (env.PAGE_DATA_LOADING === "true") {
             head.append('<meta name="b3-page-data" content="true">', { html: true });
           }

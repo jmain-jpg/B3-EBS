@@ -99,7 +99,7 @@ test("saving a voucher queues linked jobs for code-pending bouquets without dupl
   assert.equal(state.productionOrders.length, 4);
   assert.equal(context.addVoucherProductionOrders(sale).length, 0);
 
-  assert.match(app, /const productionOrders = addVoucherProductionOrders\(sale\);[\s\S]*?saveState\(\);/);
+  assert.match(app, /productionOrders = addVoucherProductionOrders\(sale\);[\s\S]*?saveState\(\);/);
   assert.doesNotMatch(app, /data-send-production-item/);
 });
 

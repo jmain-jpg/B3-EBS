@@ -52,7 +52,7 @@ test("voucher loading, confirmed cloud save, and report date arrows are exposed"
   assert.match(html, /id="summaryNextDate"/);
   assert.match(app, /function shiftSummaryDate\(dayOffset\)/);
   assert.match(app, /Cloud မှ Voucher စာရင်းရယူနေသည်/);
-  assert.match(app, /const cloudSaved = await flushSharedStateSave\(\)/);
+  assert.match(app, /cloudSaved = await flushSharedStateSave\(\)/);
   assert.match(app, /Voucher Cloud ထဲသိမ်းပြီးပါပြီ/);
   assert.match(styles, /\.summary-date-nav/);
   assert.match(styles, /\.voucher-history-loading/);

@@ -160,6 +160,10 @@ const stockFloristNames = ["Ah Tun", "Lone Lone", "Wati"];
 
 const staffSessionEnabled = document.querySelector('meta[name="b3-staff-auth"]')?.content === "true";
 const pageDataEnabled = staffSessionEnabled && document.querySelector('meta[name="b3-page-data"]')?.content === "true";
+const durableVoucherQueue = staffSessionEnabled && document.querySelector('meta[name="b3-voucher-queue"]')?.content === "true";
+let pendingVoucherFlush = null;
+let pendingVoucherRetry = null;
+let voucherQueueModule = null;
 const PAGE_DATA_REFRESH_MS = 120000;
 const VOUCHER_PAGE_SIZE = 30;
 let pageWorkspaceLoad = null;
@@ -2277,7 +2281,10 @@ function startSharedSync() {
   if (!location.protocol.startsWith("http")) return;
   if ((!staffSessionEnabled || cloudStaff) && stateBusinessScore(state) === 0) setCloudSyncGuard(true);
   pullSharedStateAndReschedule();
-  window.addEventListener("online", () => pullSharedStateAndReschedule());
+  window.addEventListener("online", () => {
+    if (durableVoucherQueue) void flushPendingVouchers();
+    void pullSharedStateAndReschedule();
+  });
   window.addEventListener("focus", refreshSharedSyncIfStale);
   window.addEventListener("pageshow", refreshSharedSyncIfStale);
   document.addEventListener("visibilitychange", () => {
@@ -3285,10 +3292,10 @@ function pendingCodeItemsForSale(sale) {
   return (sale.items || []).filter((item) => saleItemRequiresCode(item) && !item.productCode);
 }
 
-function productionOrderForSaleItem(item, voucherNumber = els.saleForm?.voucherNumber?.value || "", saleId = editingSaleId) {
+function productionOrderForSaleItem(item, voucherNumber = els.saleForm?.voucherNumber?.value || "", saleId = editingSaleId, orders = state.productionOrders) {
   if (!item?.id) return null;
   const normalizedVoucher = String(voucherNumber || "").trim().toLowerCase();
-  return (state.productionOrders || []).find((order) => {
+  return (orders || []).find((order) => {
     if (order.sourceSaleItemId === item.id || order.linkedSaleItemId === item.id) return true;
     const sameSale = saleId && (order.sourceSaleId === saleId || order.linkedSaleId === saleId);
     const sameVoucher = normalizedVoucher && String(order.voucherNumber || "").trim().toLowerCase() === normalizedVoucher;
@@ -5609,8 +5616,115 @@ function removeSalePaymentLine(id) {
   renderSaleItems();
 }
 
+function voucherStorage() {
+  voucherQueueModule ??= import("./assets/staging-voucher-queue.mjs");
+  return voucherQueueModule;
+}
+
+function showPendingVoucherStatus(entries, blocked = new Set()) {
+  const panel = document.querySelector("#pendingVoucherPanel");
+  const status = document.querySelector("#pendingVoucherStatus");
+  panel.hidden = !entries.length;
+  status.textContent = entries.map((entry) => blocked.has(entry.id)
+    ? `${entry.voucherNumber} — Cloud စာရင်းပြောင်းထားလို့ စစ်ဆေးရန် လိုပါသည်`
+    : `${entry.voucherNumber} — စက်ထဲ သိမ်းထားပြီး၊ Cloud တင်ရန် စောင့်နေသည်`).join(" · ");
+}
+
+function flushPendingVouchers() {
+  if (!durableVoucherQueue || !cloudStaff) return Promise.resolve(new Set());
+  if (pendingVoucherFlush) return pendingVoucherFlush;
+  clearTimeout(pendingVoucherRetry);
+  const staffId = cloudStaff.id;
+  pendingVoucherFlush = (async () => {
+    const saved = new Set();
+    try {
+      const storage = await voucherStorage();
+      if (sharedSyncSavePromise) await sharedSyncSavePromise;
+      const entries = await storage.readPendingVouchers(staffId);
+      const blocked = new Set();
+      let retry = false;
+      if (cloudStaff?.id !== staffId) return saved;
+      showPendingVoucherStatus(entries);
+      for (const entry of entries) {
+        if (cloudStaff?.id !== staffId) break;
+        try {
+          const response = await fetch(SHARED_SYNC_ENDPOINT, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            credentials: "include",
+            signal: AbortSignal.timeout(15000),
+            body: JSON.stringify({ patch: entry.patch, voucherCommit: entry.commit }),
+          });
+          const result = await response.json().catch(() => null);
+          if ([400, 403, 409].includes(response.status)) {
+            blocked.add(entry.id);
+            continue;
+          }
+          if (!response.ok || result?.savedRevision !== entry.id ||
+              result?.verifiedPaymentCount !== entry.patch.arrays.sales.upserts[0].payments.length) {
+            retry = true;
+            break;
+          }
+          await storage.removePendingVoucher(entry.id);
+          saved.add(entry.id);
+        } catch {
+          retry = true;
+          break;
+        }
+      }
+      if (cloudStaff?.id === staffId) {
+        showPendingVoucherStatus(entries.filter((entry) => !saved.has(entry.id)), blocked);
+        if (saved.size) {
+          homePageSummary = null;
+          voucherPageResult = null;
+          // Refresh stock and sales before the cashier can reuse a just-sold item.
+          if (pageWorkspaceLoad) await pageWorkspaceLoad;
+          if (hasPageWorkspace()) await pullSharedStateAndReschedule();
+          else if (activeRenderView === "home") refreshHomePage();
+          else if (activeRenderView === "vouchers") renderVoucherHistory();
+        }
+        if (retry) pendingVoucherRetry = setTimeout(flushPendingVouchers, 15000);
+      }
+    } catch {
+      const panel = document.querySelector("#pendingVoucherPanel");
+      panel.hidden = false;
+      document.querySelector("#pendingVoucherStatus").textContent = "ဒီစက်ထဲက စောင့်နေတဲ့ voucher စာရင်း ဖတ်လို့မရသေးပါ";
+    }
+    return saved;
+  })().finally(() => { pendingVoucherFlush = null; });
+  return pendingVoucherFlush;
+}
+
+async function storeVoucherBeforeUpload(entry) {
+  const keepOpen = (event) => {
+    event.preventDefault();
+    event.returnValue = true;
+  };
+  window.addEventListener("beforeunload", keepOpen);
+  els.saleForm.inert = true;
+  els.saveSaleButton.disabled = true;
+  try {
+    const storage = await voucherStorage();
+    if (await storage.enqueueVoucher(entry)) return true;
+    els.saleStatus.textContent = "ဒီ voucher သို့မဟုတ် stock ကို Cloud တင်ဖို့ စောင့်နေပါတယ်";
+    return false;
+  } catch {
+    els.saleStatus.textContent = "ဒီစက်ထဲ Voucher မသိမ်းရသေးပါ။ Form ကို ဖွင့်ထားပြီး ပြန်စမ်းပါ";
+    showSaleNotice("warning", "Voucher မသိမ်းရသေးပါ", els.saleStatus.textContent);
+    return false;
+  } finally {
+    window.removeEventListener("beforeunload", keepOpen);
+    els.saleForm.inert = false;
+    els.saveSaleButton.disabled = false;
+  }
+}
+
 async function saveSale() {
-  if (!hasPermission("sale")) return;
+  if (!hasPermission("sale") || els.saveSaleButton.disabled) return;
+  if (durableVoucherQueue && (!sharedSyncBase || sharedSyncDirty)) {
+    els.saleStatus.textContent = "လက်ရှိ Cloud စာရင်း Sync ပြီးမှ Voucher သိမ်းပါ";
+    return;
+  }
   if (salePhotoUploadInProgress()) return;
   if (!saleItems.length) {
     setSaleStep("items");
@@ -5701,7 +5815,7 @@ async function saveSale() {
     ]);
     return;
   }
-  const sale = existingSale || {
+  const sale = (durableVoucherQueue ? cloneSaleForCompare(existingSale) : existingSale) || {
     id: uid("sale"),
     payments: [],
     createdByStaffId: currentStaff()?.id || "",
@@ -5709,7 +5823,16 @@ async function saveSale() {
   };
   const beforeSale = cloneSaleForCompare(existingSale);
 
-  if (existingSale) releaseSaleStock(existingSale);
+  const stockIds = durableVoucherQueue
+    ? [...new Set([...saleItems, ...(existingSale?.items || [])].map((item) => item.stockId).filter(Boolean))]
+    : [];
+  const stock = durableVoucherQueue ? cloneSharedState(state.stock.filter((item) => stockIds.includes(item.id))) : state.stock;
+  const originalOrders = durableVoucherQueue
+    ? state.productionOrders.filter((order) => order.sourceSaleId === sale.id || order.linkedSaleId === sale.id ||
+      String(order.voucherNumber || "").toLowerCase() === voucherNumber.toLowerCase())
+    : null;
+  const orderWorkspace = durableVoucherQueue ? { productionOrders: cloneSharedState(originalOrders) } : state;
+  if (existingSale) releaseSaleStock(existingSale, stock);
 
   Object.assign(sale, {
     saleDate: form.saleDate.value,
@@ -5753,22 +5876,56 @@ async function saveSale() {
     remainingPaymentBalance -= paymentAmount;
   });
 
-  applySaleStock(sale);
+  applySaleStock(sale, stock);
 
-  if (!existingSale) state.sales.unshift(sale);
-  const productionOrders = addVoucherProductionOrders(sale);
-  if (activeSaleDraftId) {
-    state.saleDrafts = state.saleDrafts.filter((draft) => draft.id !== activeSaleDraftId);
+  let productionOrders;
+  let queuedRevision = "";
+  if (durableVoucherQueue) {
+    queuedRevision = uid("voucher-save");
+    sale.syncRevision = queuedRevision;
+    productionOrders = addVoucherProductionOrders(sale, orderWorkspace);
+    const arrays = { sales: { upserts: [sale] } };
+    if (stock.length) arrays.stock = { upserts: stock };
+    const updatedOrders = orderWorkspace.productionOrders.filter((order) =>
+      !sameSharedState(order, originalOrders.find((previous) => previous.id === order.id)));
+    if (updatedOrders.length) arrays.productionOrders = { upserts: updatedOrders.map((order) => ({ ...order, sourceSaleId: sale.id })) };
+    if (activeSaleDraftId) arrays.saleDrafts = { deletes: [activeSaleDraftId] };
+    const entry = {
+      id: queuedRevision,
+      staffId: currentStaff().id,
+      voucherNumber,
+      queuedAt: Date.now(),
+      stockIds,
+      patch: { arrays },
+      commit: { baseCursor: sharedSyncUpdatedAt, existing: Boolean(existingSale), revision: queuedRevision },
+    };
+    if (!await storeVoucherBeforeUpload(entry)) return;
+  } else {
+    if (!existingSale) state.sales.unshift(sale);
+    productionOrders = addVoucherProductionOrders(sale);
+    if (activeSaleDraftId) state.saleDrafts = state.saleDrafts.filter((draft) => draft.id !== activeSaleDraftId);
+    saveState();
   }
   saleItems = [];
   salePaymentDraft = [];
   editingSaleId = "";
   activeSaleDraftId = "";
-  saveState();
   els.saveSaleButton.disabled = true;
   setButtonIconLabel(els.saveSaleButton, "loader-circle", "Cloud သို့ သိမ်းနေသည်…");
-  els.saleStatus.textContent = `${sale.voucherNumber} ကို Cloud သို့ သိမ်းနေသည်…`;
-  const cloudSaved = await flushSharedStateSave();
+  els.saleStatus.textContent = queuedRevision
+    ? `${sale.voucherNumber} ကို ဒီစက်ထဲ သိမ်းပြီး — Cloud သို့ တင်နေသည်…`
+    : `${sale.voucherNumber} ကို Cloud သို့ သိမ်းနေသည်…`;
+  let cloudSaved;
+  if (queuedRevision) {
+    // The form can be cleared only after the IndexedDB transaction completes.
+    clearSaleForm();
+    els.saleForm.inert = true;
+    const earlierFlush = pendingVoucherFlush ? await pendingVoucherFlush : new Set();
+    cloudSaved = earlierFlush.has(queuedRevision) || (await flushPendingVouchers()).has(queuedRevision);
+    els.saleForm.inert = false;
+  } else {
+    cloudSaved = await flushSharedStateSave();
+  }
   els.saveSaleButton.disabled = false;
   setButtonIconLabel(els.saveSaleButton, "check", "Voucher သိမ်းမယ်");
   form.reset();
@@ -5796,7 +5953,9 @@ async function saveSale() {
   clearVoucherSearchPanel();
   const noticeDetails = cloudSaved
     ? describeSaleChanges(beforeSale, sale, addedPayments)
-    : ["ဒီစာမျက်နှာကို မပိတ်ခင် Cloud Sync ✓ ဖြစ်လာသည်ကို စစ်ပါ", "Voucher ကို ထပ်မံမထည့်ပါနှင့်"];
+    : queuedRevision
+      ? ["ဒီစက်နဲ့ browser တူတူမှာ ပြန်ဖွင့်ရင် Cloud ကို ဆက်တင်ပါမယ်", "Voucher ကို ထပ်မံမထည့်ပါနှင့်"]
+      : ["ဒီစာမျက်နှာကို မပိတ်ခင် Cloud Sync ✓ ဖြစ်လာသည်ကို စစ်ပါ", "Voucher ကို ထပ်မံမထည့်ပါနှင့်"];
   if (productionOrders.length) {
     const summary = cloudSaved
       ? `Production Order ${productionOrders.length} ခု တင်ပြီးပါပြီ`
@@ -8745,7 +8904,7 @@ function openProductionOrderFromSale() {
   document.querySelector("#saleHomeProductionOrder")?.scrollIntoView({ behavior: "smooth", block: "start" });
 }
 
-function addVoucherProductionOrders(sale) {
+function addVoucherProductionOrders(sale, workspace = state) {
   if (!productionOrdersEnabled) return [];
   const orders = [];
   const createdAt = sale.updatedAt;
@@ -8753,7 +8912,7 @@ function addVoucherProductionOrders(sale) {
   sale.items = sale.items.flatMap(({ productionPhotos, ...item }) => {
     if (item.productCode || !saleItemRequiresCode(item)) return [item];
     const quantity = Number(item.quantity ?? 1);
-    const existingOrder = productionOrderForSaleItem(item, sale.voucherNumber, sale.id);
+    const existingOrder = productionOrderForSaleItem(item, sale.voucherNumber, sale.id, workspace.productionOrders);
     const existingSingleBouquetJob = existingOrder?.id === `prod-auto-${item.id}`;
     if (existingOrder && existingOrder.status !== "done" && Array.isArray(productionPhotos)) {
       existingOrder.photos = productionPhotos.map((photo) => ({ ...photo }));
@@ -8800,7 +8959,7 @@ function addVoucherProductionOrders(sale) {
     }
     return pieces;
   });
-  state.productionOrders = orders.concat(state.productionOrders);
+  workspace.productionOrders = orders.concat(workspace.productionOrders);
   return orders;
 }
 
@@ -9380,10 +9539,10 @@ function paymentTotal(payments) {
   return payments.reduce((sum, payment) => sum + Number(payment.amount || 0), 0);
 }
 
-function releaseSaleStock(sale) {
+function releaseSaleStock(sale, stockRows = state.stock) {
   const changedAt = new Date().toISOString();
   (sale.items || []).forEach((item) => {
-    const stockItem = state.stock.find((stock) => stock.id === item.stockId);
+    const stockItem = stockRows.find((stock) => stock.id === item.stockId);
     if (!stockItem) return;
     if (item.type === "sku_stock") {
       if (isCashInventoryItem(stockItem)) {
@@ -9408,10 +9567,10 @@ function releaseSaleStock(sale) {
   });
 }
 
-function applySaleStock(sale) {
+function applySaleStock(sale, stockRows = state.stock) {
   const changedAt = new Date().toISOString();
   (sale.items || []).forEach((item) => {
-    const stockItem = state.stock.find((stock) => stock.id === item.stockId);
+    const stockItem = stockRows.find((stock) => stock.id === item.stockId);
     if (!stockItem) return;
     if (item.moveToShopOnSale && !isShopInventoryItem(stockItem)) {
       stockItem.inventoryLocation = "shop";
@@ -12351,6 +12510,7 @@ async function activateCloudStaff(staff) {
   els.loginStatus.textContent = "";
   setCloudSyncGuard(!pageDataEnabled || sharedSyncDirty);
   renderAll();
+  if (durableVoucherQueue) void flushPendingVouchers();
   if (pageDataEnabled && (sharedSyncDirty || !pageReadsWithoutWorkspace())) await loadPageWorkspace();
   else await pullSharedStateAndReschedule({ initial: true });
 }
@@ -12400,6 +12560,8 @@ async function signInCloudStaff() {
     els.loginPassword.readOnly = false;
   }
 }
+
+document.querySelector("#retryPendingVouchers").addEventListener("click", () => void flushPendingVouchers());
 
 els.loginForm.addEventListener("submit", async (event) => {
   event.preventDefault();

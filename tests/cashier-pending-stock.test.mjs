@@ -17,6 +17,6 @@ test("cashier offers an explicit pending-stock move option", () => {
 test("pending stock moves to shop only as part of a saved voucher", () => {
   assert.match(app, /const moveToShopOnSale = Boolean\(stockItem && !isShopInventoryItem\(stockItem\) && els\.saleMovePendingToShop\?\.checked\)/);
   assert.match(app, /if \(stockItem && !isShopInventoryItem\(stockItem\)\) \{\s*if \(!moveToShopOnSale\)/);
-  assert.match(app, /function applySaleStock\(sale\)[\s\S]*item\.moveToShopOnSale[\s\S]*stockItem\.inventoryLocation = "shop"/);
+  assert.match(app, /function applySaleStock\(sale, stockRows = state\.stock\)[\s\S]*item\.moveToShopOnSale[\s\S]*stockItem\.inventoryLocation = "shop"/);
   assert.match(app, /stockItem\.movedToShopByVoucher = sale\.voucherNumber \|\| sale\.id/);
 });

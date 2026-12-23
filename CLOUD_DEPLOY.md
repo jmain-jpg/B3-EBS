@@ -64,6 +64,12 @@ transaction or other view requiring the full workspace still uses the normal
 sync flow. Apply the sales-date index migration before rolling this out. The
 page-data queries are independent of the voucher and stock write paths.
 
+Staging also enables `DURABLE_VOUCHER_QUEUE` for Cashier saves. The browser
+stores the voucher before attempting upload and resumes queued work on sign-in
+or reconnect. Apply the voucher receipt migration before deployment. A receipt
+is committed together with stock, payment, and linked order changes so a retry
+can confirm the same save.
+
 Connect Workers Builds on `b3-floral-ebs-staging` to `jmain-jpg/B3-EBS`. Set
 the branch to `codex/local-cloud`, keep the repository root as the build root,
 and disable builds for other branches. Use these commands:

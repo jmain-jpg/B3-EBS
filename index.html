@@ -753,6 +753,10 @@
             </div>
             <div class="sale-heading-actions">
               <span class="status-pill" id="saleStatus" role="status">Item ထည့်ပြီး voucher သိမ်းပါ</span>
+              <div id="pendingVoucherPanel" hidden>
+                <p id="pendingVoucherStatus" role="status"></p>
+                <button class="button secondary" type="button" id="retryPendingVouchers">Cloud ပြန်တင်ရန်</button>
+              </div>
               <button class="button ghost danger-text" type="button" id="deleteDraftButton">Delete Draft</button>
             </div>
           </div>
@@ -2516,6 +2520,6 @@
         <input name="giftOtherName" maxlength="80" disabled />
       </label>
     </template>
-    <script src="app.js?v=20261223-page-data"></script>
+    <script src="app.js?v=20261223-voucher-queue"></script>
   </body>
 </html>

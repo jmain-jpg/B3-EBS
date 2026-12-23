@@ -1,0 +1,85 @@
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { DatabaseSync } from "node:sqlite";
+import test from "node:test";
+import worker from "../cloudflare/worker.js";
+
+test("a queued voucher and payment commit once, including stock and production changes", async (t) => {
+  const database = new DatabaseSync(":memory:");
+  t.after(() => database.close());
+  for (const file of ["0001_app_state", "0002_entity_sync", "0003_unique_sale_voucher", "0004_staff_sessions", "0006_voucher_receipts"]) {
+    database.exec(readFileSync(new URL(`../cloudflare/migrations/${file}.sql`, import.meta.url), "utf8"));
+  }
+  const insert = database.prepare("INSERT INTO app_entities VALUES (?, ?, 0, 10, 0, ?)");
+  insert.run("staff", "staff-1", JSON.stringify({ id: "staff-1", name: "Cashier", role: "cashier", password: "fixture" }));
+  insert.run("stock", "S-1", JSON.stringify({ id: "stock-1", productCode: "S-1", quantityAvailable: 2 }));
+  const db = {
+    prepare(sql) {
+      const statement = database.prepare(sql);
+      const bound = (args) => ({
+        first: async () => statement.get(...args),
+        all: async () => ({ results: statement.all(...args) }),
+        run: async () => statement.run(...args),
+        execute: () => ({
+          results: statement.all(...args),
+          meta: { changes: database.prepare("SELECT changes() AS count").get().count },
+        }),
+      });
+      return { ...bound([]), bind: (...args) => bound(args) };
+    },
+    async batch(statements) {
+      database.exec("BEGIN");
+      try {
+        const result = statements.map((entry) => entry.execute());
+        database.exec("COMMIT");
+        return result;
+      } catch (error) {
+        database.exec("ROLLBACK");
+        throw error;
+      }
+    },
+  };
+  const environment = { DB: db, STAFF_SESSION_AUTH: "true", DURABLE_VOUCHER_QUEUE: "true" };
+  const origin = "https://staging.example.test";
+  const post = (path, body, cookie = "") => worker.fetch(new Request(origin + path, {
+    method: "POST",
+    headers: { Origin: origin, "Content-Type": "application/json", Cookie: cookie },
+    body: JSON.stringify(body),
+  }), environment);
+  const session = await post("/api/auth/login", { id: "staff-1", password: "fixture" });
+  assert.equal(session.status, 200);
+  const cookie = session.headers.get("Set-Cookie").split(";")[0];
+  const payload = {
+    voucherCommit: { baseCursor: 10, existing: false, revision: "rev-1" },
+    patch: { arrays: {
+      sales: { upserts: [{ id: "sale-1", voucherNumber: "V-1", syncRevision: "rev-1", payments: [{ id: "payment-1", amount: 5000 }] }] },
+      stock: { upserts: [{ id: "stock-1", productCode: "S-1", quantityAvailable: 1 }] },
+      productionOrders: { upserts: [{ id: "job-1", sourceSaleId: "sale-1", status: "new" }] },
+    } },
+  };
+  const send = (request) => post("/api/sync", request, cookie);
+  const first = await send(payload);
+  assert.equal(first.status, 200, await first.clone().text());
+  assert.deepEqual(await first.json(), { savedRevision: "rev-1", verifiedPaymentCount: 1 });
+  const stock = () => database.prepare("SELECT json_extract(data,'$.quantityAvailable') AS qty FROM app_entities WHERE section='stock'").get().qty;
+  assert.equal(stock(), 1);
+  assert.equal(database.prepare("SELECT COUNT(*) AS count FROM app_entities WHERE section='productionOrders'").get().count, 1);
+
+  // A changed receipt payload and a new voucher with stale stock must not modify any rows.
+  const different = structuredClone(payload);
+  different.patch.arrays.sales.upserts[0].payments[0].amount = 7000;
+  assert.equal((await send(different)).status, 409);
+  const stale = structuredClone(payload);
+  stale.voucherCommit.revision = "rev-2";
+  Object.assign(stale.patch.arrays.sales.upserts[0], { id: "sale-2", voucherNumber: "V-2", syncRevision: "rev-2" });
+  stale.patch.arrays.productionOrders.upserts[0].sourceSaleId = "sale-2";
+  assert.equal((await send(stale)).status, 409);
+  assert.equal(stock(), 1);
+  assert.equal(database.prepare("SELECT COUNT(*) AS count FROM app_entities WHERE section='sales'").get().count, 1);
+
+  const version = database.prepare("SELECT version FROM sync_meta WHERE id=1").get().version;
+  const replay = await send(payload);
+  assert.deepEqual(await replay.json(), { savedRevision: "rev-1", verifiedPaymentCount: 1 });
+  assert.equal(database.prepare("SELECT version FROM sync_meta WHERE id=1").get().version, version);
+  assert.equal(database.prepare("SELECT COUNT(*) AS count FROM voucher_save_receipts").get().count, 1);
+});
