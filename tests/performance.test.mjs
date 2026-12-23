@@ -11,7 +11,7 @@ function source(name) {
   return app.slice(match.index, app.indexOf('\n}', match.index) + 2);
 }
 function context(names, extra = {}) {
-  const sandbox = vm.createContext(extra);
+  const sandbox = vm.createContext({ pageDataEnabled: false, ...extra });
   vm.runInContext(names.map(source).join('\n'), sandbox);
   return sandbox;
 }

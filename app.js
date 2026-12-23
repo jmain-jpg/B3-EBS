@@ -159,6 +159,18 @@ const retiredStaffNames = new Set(["Ah Tun", "Lone Lone", "Production Team"]);
 const stockFloristNames = ["Ah Tun", "Lone Lone", "Wati"];
 
 const staffSessionEnabled = document.querySelector('meta[name="b3-staff-auth"]')?.content === "true";
+const pageDataEnabled = staffSessionEnabled && document.querySelector('meta[name="b3-page-data"]')?.content === "true";
+const PAGE_DATA_REFRESH_MS = 120000;
+const VOUCHER_PAGE_SIZE = 30;
+let pageWorkspaceLoad = null;
+let homePageRequest = null;
+let homePageSummary = null;
+let voucherPage = 1;
+let voucherPageKey = "";
+let voucherPageResult = null;
+let voucherPageRequest = null;
+let voucherPageSearchTimer = null;
+
 let cloudStaff = null;
 let staffLoginDirectory = [];
 const initialDeviceSession = staffSessionEnabled ? { staffId: "" } : loadDeviceSession();
@@ -215,6 +227,11 @@ let inventorySearchTimer = null;
 const INVENTORY_PAGE_SIZE = 100;
 
 const els = {
+  homePageSummary: document.querySelector("#homePageSummary"),
+  voucherPageControls: document.querySelector("#voucherPageControls"),
+  voucherPagePrevious: document.querySelector("#voucherPagePrevious"),
+  voucherPageNext: document.querySelector("#voucherPageNext"),
+  voucherPageNumber: document.querySelector("#voucherPageNumber"),
   loginScreen: document.querySelector("#loginScreen"),
   loginForm: document.querySelector("#loginForm"),
   loginStaff: document.querySelector("#loginStaff"),
@@ -1957,6 +1974,7 @@ async function pushSharedState() {
       if (result.skipped) throw new Error("Cloud rejected an outdated record");
       const changedWhileSaving = sharedSyncLocalSnapshot !== snapshot;
       setSyncBase(snapshot, lastReadCursor);
+      if (pageDataEnabled) { homePageSummary = null; voucherPageResult = null; }
       clearAppliedDeleteIntents(pendingDeleteIntents);
       if (auditPendingAtWrite === pendingStockAudit) {
         pendingStockAudit = {};
@@ -2000,8 +2018,84 @@ function queueSharedStateSave() {
   }, sharedSyncReady ? 75 : 750);
 }
 
-async function pullSharedState({ initial = false } = {}) {
+function pageReadsWithoutWorkspace(view = activeRenderView) {
+  return view === "home" || view === "vouchers";
+}
+
+function hasPageWorkspace() {
+  return sharedSyncInitialSettled && Boolean(sharedSyncBase);
+}
+
+async function loadPageWorkspace() {
+  if (!pageDataEnabled || hasPageWorkspace()) return true;
+  if (!pageWorkspaceLoad) {
+    setCloudSyncGuard(true);
+    pageWorkspaceLoad = pullSharedStateAndReschedule({ initial: true, requireWorkspace: true })
+      .then(() => {
+        if (hasPageWorkspace()) return true;
+        if (cloudStaff) setCloudSyncGuard(true, "Cloud စာရင်းမရသေးပါ။ Retry နှိပ်ပြီး ပြန်ယူပါ။", true);
+        return false;
+      })
+      .finally(() => { pageWorkspaceLoad = null; });
+  }
+  return pageWorkspaceLoad;
+}
+
+async function fetchPageData(path, options = {}) {
+  const response = await fetch(path, { cache: "no-store", credentials: "include", ...options });
+  if (response.status === 401) {
+    cloudStaff = null;
+    state.currentStaffId = "";
+    setCloudSyncGuard(false);
+    renderAll();
+    els.loginStatus.textContent = "Staff account ပြန်ဝင်ပါ";
+  }
+  if (!response.ok) throw new Error(`Cloud page read failed (${response.status})`);
+  return response.json();
+}
+
+function renderHomePageSummary() {
+  if (!pageDataEnabled || !cloudStaff) return;
+  const panel = els.homePageSummary;
+  const stats = homePageSummary?.staffId === cloudStaff.id ? homePageSummary.data : null;
+  panel.hidden = Boolean(activeHomeGroup) || (!stats?.sales && !stats?.production);
+  if (panel.hidden) return;
+  panel.innerHTML = [
+    stats.sales && `<article class="metric"><span>ဒီနေ့ Voucher</span><strong>${Number(stats.sales.count)}</strong><small>${money(stats.sales.total)} ရောင်းရငွေ</small></article>`,
+    stats.production && `<article class="metric"><span>Production လုပ်ရန်ကျန်</span><strong>${Number(stats.production.open)}</strong><small>ရက်ကျော် ${Number(stats.production.overdue)} ခု</small></article>`,
+  ].filter(Boolean).join("");
+}
+
+function refreshHomePage() {
+  if (!pageDataEnabled || !cloudStaff || homePageRequest ||
+      (homePageSummary?.staffId === cloudStaff.id && Date.now() - homePageSummary.loadedAt < PAGE_DATA_REFRESH_MS)) return;
+  const staffId = cloudStaff.id;
+  homePageRequest = fetchPageData("/api/pages/home")
+    .then((data) => {
+      if (cloudStaff?.id !== staffId) return;
+      homePageSummary = { staffId, data, loadedAt: Date.now() };
+      if (!hasPageWorkspace() && !pageWorkspaceLoad && activeRenderView === "home") {
+        setCloudSyncStatus("synced", "Cloud ချိတ်ဆက်ပြီး");
+      }
+      if (activeRenderView === "home") renderHome();
+    })
+    .catch(() => {
+      if (cloudStaff?.id !== staffId || homePageSummary?.staffId === staffId) return;
+      const panel = els.homePageSummary;
+      if (activeRenderView !== "home" || activeHomeGroup) return;
+      panel.hidden = false;
+      panel.innerHTML = '<div role="status">ဒီနေ့စာရင်း မရသေးပါ။ <button class="button secondary" type="button" data-retry-home-page>ပြန်ယူရန်</button></div>';
+    })
+    .finally(() => { homePageRequest = null; });
+}
+
+async function pullSharedState({ initial = false, requireWorkspace = false } = {}) {
   if (staffSessionEnabled && !cloudStaff) return;
+  if (pageDataEnabled && !requireWorkspace && !sharedSyncDirty && !hasPageWorkspace() && pageReadsWithoutWorkspace()) {
+    if (activeRenderView === "home") refreshHomePage();
+    else renderVoucherHistory();
+    return;
+  }
   if (sharedSyncSaving || sharedSyncPulling) return;
   sharedSyncPulling = true;
   sharedSyncLastPullAt = Date.now();
@@ -2074,6 +2168,7 @@ async function pullSharedState({ initial = false } = {}) {
 
     setSyncBase(remoteState, remoteUpdatedAt);
     window.b3SharedSync = { ready: true, updatedAt: sharedSyncUpdatedAt, localScore, remoteScore, dirty: false };
+    if (pageDataEnabled && completeRead) renderAll();
     setCloudSyncStatus("synced", syncedTimeLabel(Date.now()));
   } catch (error) {
     sharedSyncReady = false;
@@ -3093,6 +3188,11 @@ function showView(nextView = requestedView(), { render = true } = {}) {
   els.appHomeButton?.classList.toggle("is-active", view === "home" && (!activeHomeGroup || currentStaff()?.role === "production"));
   if (location.hash !== `#${view}`) {
     history.replaceState(null, "", `#${view}`);
+  }
+  if (pageDataEnabled && activeRenderView === "vouchers" && view !== "vouchers") {
+    voucherPageRequest?.controller.abort();
+    voucherPageRequest = null;
+    clearTimeout(voucherPageSearchTimer);
   }
   activeRenderView = view;
   if (render) {
@@ -5781,13 +5881,60 @@ function renderPersonalVoucherCards(rows) {
   }).join("") : `<li class="empty">ကိုယ့် Voucher မတွေ့ပါ</li>`;
 }
 
+function updateVoucherPager(hasMore, loading = false) {
+  els.voucherPageControls.hidden = !pageDataEnabled;
+  if (!pageDataEnabled) return;
+  els.voucherPageNumber.textContent = `စာမျက်နှာ ${voucherPage}`;
+  els.voucherPagePrevious.disabled = loading || voucherPage === 1;
+  els.voucherPageNext.disabled = loading || !hasMore;
+}
+
+function showVoucherPageMessage(message) {
+  els.personalVoucherList.innerHTML = `<li class="empty" role="status">${escapeHtml(message)}</li>`;
+  els.voucherHistoryTable.innerHTML = `<tr><td colspan="5"><div class="empty" role="status">${escapeHtml(message)}</div></td></tr>`;
+}
+
+function requestVoucherPage(params) {
+  const requestKey = params.toString();
+  if (voucherPageRequest?.key === requestKey) return;
+  voucherPageRequest?.controller.abort();
+  const controller = new AbortController();
+  voucherPageRequest = { key: requestKey, controller };
+  updateVoucherPager(false, true);
+  showVoucherPageMessage("Cloud မှ Voucher စာရင်းရယူနေသည်…");
+  void fetchPageData(`/api/pages/vouchers?${params}`, { signal: controller.signal })
+    .then((data) => {
+      if (controller.signal.aborted || activeRenderView !== "vouchers" || !cloudStaff || hasPageWorkspace()) return;
+      voucherPageResult = { ...data, key: requestKey, loadedAt: Date.now(), sales: data.sales.map(normalizeSale) };
+      voucherPage = data.page;
+      if (!pageWorkspaceLoad) setCloudSyncStatus("synced", "Cloud ချိတ်ဆက်ပြီး");
+      renderVoucherHistory();
+    })
+    .catch(() => {
+      if (controller.signal.aborted || activeRenderView !== "vouchers" || !cloudStaff || hasPageWorkspace()) return;
+      updateVoucherPager(false);
+      showVoucherPageMessage("Voucher စာရင်း မရသေးပါ။");
+      const placeholder = document.createElement("button");
+      placeholder.className = "button secondary";
+      placeholder.type = "button";
+      placeholder.textContent = "ပြန်ယူရန်";
+      placeholder.addEventListener("click", () => requestVoucherPage(params), { once: true });
+      const status = isPersonalSaleAccount() ? els.personalVoucherList.querySelector("[role=status]") :
+        els.voucherHistoryTable.querySelector("[role=status]");
+      status?.append(" ", placeholder);
+    })
+    .finally(() => {
+      if (voucherPageRequest?.controller === controller) voucherPageRequest = null;
+    });
+}
+
 function renderVoucherHistory() {
   const staff = currentStaff();
   const personal = isPersonalSaleAccount(staff);
   const scope = personal ? staff.id : "all";
   if (els.voucherHistoryDate.dataset.scope !== scope) {
     els.voucherHistoryDate.dataset.scope = scope;
-    els.voucherHistoryDate.value = personal ? "" : today;
+    els.voucherHistoryDate.value = personal || pageDataEnabled ? "" : today;
     els.voucherHistorySearch.value = "";
     els.voucherHistoryPaymentType.value = "all";
     els.voucherHistorySort.value = "date-desc";
@@ -5798,30 +5945,32 @@ function renderVoucherHistory() {
   els.voucherHistoryWorkspace.hidden = personal;
   els.voucherHistoryPaymentType.hidden = personal;
   els.voucherHistorySort.hidden = personal;
-  const waitingForInitialCloud = typeof location !== "undefined" &&
-    location.protocol.startsWith("http") && !sharedSyncInitialSettled;
-  if (waitingForInitialCloud) {
-    if (personal) {
-      els.personalVoucherList.innerHTML = `<li class="empty" role="status">Voucher စာရင်းယူနေသည်…</li>`;
-      return;
-    }
-    els.voucherHistoryTable.innerHTML = `
-      <tr>
-        <td colspan="5">
-          <div class="empty voucher-history-loading" role="status">
-            ${lucideMarkup("loader-circle", "loading-spinner")}
-            <strong>Cloud မှ Voucher စာရင်းရယူနေသည်…</strong>
-            <span>ခဏစောင့်ပါ</span>
-          </div>
-        </td>
-      </tr>`;
-    return;
-  }
   const keyword = els.voucherHistorySearch.value.trim().toLowerCase();
   const selectedDate = els.voucherHistoryDate.value;
   const paymentTypeFilter = els.voucherHistoryPaymentType.value;
   const sortOrder = els.voucherHistorySort.value;
-  const rows = [...state.sales]
+  let remotePage = null;
+  if (pageDataEnabled) {
+    const params = new URLSearchParams({ date: selectedDate, q: keyword, sort: sortOrder, payment: paymentTypeFilter });
+    const filterKey = `${staff?.id || ""}:${params}`;
+    if (voucherPageKey !== filterKey) {
+      voucherPage = 1;
+      voucherPageKey = filterKey;
+    }
+    if (!hasPageWorkspace()) {
+      if (!cloudStaff || activeRenderView !== "vouchers") return;
+      params.set("page", String(voucherPage));
+      if (voucherPageResult?.key !== params.toString() || Date.now() - voucherPageResult.loadedAt >= PAGE_DATA_REFRESH_MS) {
+        requestVoucherPage(params);
+        return;
+      }
+      remotePage = voucherPageResult;
+    }
+  } else if (typeof location !== "undefined" && location.protocol.startsWith("http") && !sharedSyncInitialSettled) {
+    showVoucherPageMessage("Cloud မှ Voucher စာရင်းရယူနေသည်…");
+    return;
+  }
+  let rows = remotePage?.sales ?? [...state.sales]
     .filter((sale) => !personal || voucherBelongsToStaff(sale, staff))
     .filter(
       (sale) =>
@@ -5846,6 +5995,16 @@ function renderVoucherHistory() {
       if (sortOrder === "balance-asc") return saleBalance(a) - saleBalance(b);
       return byDateDesc(a, b, "saleDate");
     });
+
+  if (pageDataEnabled) {
+    if (remotePage) updateVoucherPager(remotePage.hasMore);
+    else {
+      voucherPage = Math.min(voucherPage, Math.max(1, Math.ceil(rows.length / VOUCHER_PAGE_SIZE)));
+      const offset = (voucherPage - 1) * VOUCHER_PAGE_SIZE;
+      updateVoucherPager(offset + VOUCHER_PAGE_SIZE < rows.length);
+      rows = rows.slice(offset, offset + VOUCHER_PAGE_SIZE);
+    }
+  }
 
   if (personal) {
     renderPersonalVoucherCards(rows);
@@ -5888,8 +6047,8 @@ function renderVoucherHistory() {
               </td>
               <td>
                 <div class="row-actions">
-                  <button class="button secondary" type="button" data-edit-voucher="${sale.id}">Edit</button>
-                  <button class="icon-button danger" type="button" data-delete-voucher="${sale.id}" title="Delete voucher">${lucideMarkup("trash-2")}</button>
+                  <button class="button secondary" type="button" data-edit-voucher="${escapeHtml(sale.id)}">Edit</button>
+                  <button class="icon-button danger" type="button" data-delete-voucher="${escapeHtml(sale.id)}" title="Delete voucher">${lucideMarkup("trash-2")}</button>
                 </div>
               </td>
             </tr>
@@ -7905,8 +8064,12 @@ function saleReminderBadgeForView(view) {
 function quickActionCardsHtml(actions) {
   return actions
     .map((action) => {
-      const productionCounts = action.view === "production" ? productionOrderCounts(productionCalendarDate()) : null;
-      const badgeCount = action.group === "sale" ? saleReminderBadgeForView(action.view) : 0;
+      const homeStats = pageDataEnabled && cloudStaff && homePageSummary?.staffId === cloudStaff.id
+        ? homePageSummary.data : null;
+      const productionCounts = action.view === "production"
+        ? (pageDataEnabled && !hasPageWorkspace() ? homeStats?.production : productionOrderCounts(productionCalendarDate()))
+        : null;
+      const badgeCount = action.group === "sale" && (!pageDataEnabled || hasPageWorkspace()) ? saleReminderBadgeForView(action.view) : 0;
       const badgeText = badgeCount > 99 ? "99+" : String(badgeCount);
       const detail = productionCounts
         ? `ရက်ကျော် ${productionCounts.overdue} ခု`
@@ -7954,6 +8117,10 @@ function renderHome() {
   if (!els.quickActionGrid) return;
   const staff = currentStaff();
   els.queueDateLabel.textContent = today;
+  if (pageDataEnabled) {
+    renderHomePageSummary();
+    refreshHomePage();
+  }
   const productionOnly = productionOrdersEnabled && hasPermission("production") && !hasPermission("sale");
   const productionAccount = staff?.role === "production";
   const adminAccount = staff?.role === "admin";
@@ -8006,6 +8173,7 @@ function renderHome() {
   if (productionAccount) groupActions.sort((left, right) => Number(right.view === "production") - Number(left.view === "production"));
   els.quickActionGrid.innerHTML = quickActionCardsHtml(groupActions);
 
+  if (pageDataEnabled && !hasPageWorkspace()) return;
   const orderDateValue = (order) => order.fulfillmentDate || order.orderDate || order.saleDate || today;
   if (productionOnly) {
     const openOrders = (state.productionOrders || [])
@@ -10712,7 +10880,9 @@ function renderPaymentDetailList(payments, paymentType = "") {
 }
 
 function openPaymentHistoryModal(saleId, editPayments = false) {
-  const sale = state.sales.find((item) => item.id === saleId);
+  const sale = pageDataEnabled && !hasPageWorkspace()
+    ? voucherPageResult?.sales.find((item) => item.id === saleId)
+    : state.sales.find((item) => item.id === saleId);
   if (!sale) return;
   els.paymentHistoryTitle.textContent = `${sale.voucherNumber || "Voucher"} အကျဉ်းချုပ်`;
 
@@ -12131,6 +12301,10 @@ function renderActiveView() {
       if (node?.childNodes.length) node.replaceChildren();
     });
   });
+  if (pageDataEnabled && view && !pageReadsWithoutWorkspace(view) && !hasPageWorkspace()) {
+    if (!pageWorkspaceLoad) void loadPageWorkspace();
+    return;
+  }
   switch (sectionView) {
     case "home": renderHome(); break;
     case "dashboard": renderMetrics(); renderHistory(); break;
@@ -12163,14 +12337,22 @@ function renderAll() {
 }
 
 async function activateCloudStaff(staff) {
+  if (pageDataEnabled) {
+    voucherPageRequest?.controller.abort();
+    voucherPageRequest = null;
+    voucherPageResult = null;
+    voucherPageKey = "";
+    homePageSummary = null;
+  }
   cloudStaff = staff;
   state.currentStaffId = staff.id;
   sharedSyncInitialSettled = false;
   els.loginPassword.value = "";
   els.loginStatus.textContent = "";
-  setCloudSyncGuard(true);
+  setCloudSyncGuard(!pageDataEnabled || sharedSyncDirty);
   renderAll();
-  await pullSharedStateAndReschedule({ initial: true });
+  if (pageDataEnabled && (sharedSyncDirty || !pageReadsWithoutWorkspace())) await loadPageWorkspace();
+  else await pullSharedStateAndReschedule({ initial: true });
 }
 
 async function initializeCloudStaff() {
@@ -12303,7 +12485,8 @@ if (els.cloudSyncButton) {
 if (els.cloudSyncRetryButton) {
   els.cloudSyncRetryButton.addEventListener("click", async () => {
     els.cloudSyncRetryButton.disabled = true;
-    await pullSharedState();
+    if (pageDataEnabled && !hasPageWorkspace()) await loadPageWorkspace();
+    else await pullSharedState();
     els.cloudSyncRetryButton.disabled = false;
   });
 }
@@ -12434,12 +12617,12 @@ els.homeGroupGrid?.addEventListener("click", (event) => {
   window.scrollTo({ top: 0, behavior: "smooth" });
 });
 
-function handleQuickActionClick(event) {
+async function handleQuickActionClick(event) {
   const button = event.target.closest("[data-quick-view]");
   if (!button) return;
   goToView(button.dataset.quickView);
-  if (button.dataset.quickAction === "newSale") startNewVoucher();
-  if (button.dataset.quickAction === "adminCash") {
+  if (button.dataset.quickAction === "newSale" && await loadPageWorkspace()) startNewVoucher();
+  if (button.dataset.quickAction === "adminCash" && await loadPageWorkspace()) {
     els.adminCashManager?.scrollIntoView({ behavior: "smooth", block: "start" });
   }
 }
@@ -12586,7 +12769,9 @@ els.openProductionOrderButton.addEventListener("click", openProductionOrderFromS
 els.saveSaleButton.addEventListener("click", saveSale);
 els.productionOrderPhotos.addEventListener("change", handleProductionPhotos);
 els.saleProductionPhotos.addEventListener("change", handleSaleProductionPhotos);
-els.sendProductionOrderButton.addEventListener("click", sendProductionOrder);
+els.sendProductionOrderButton.addEventListener("click", async () => {
+  if (await loadPageWorkspace()) sendProductionOrder();
+});
 els.cancelProductionEditButton.addEventListener("click", () => {
   clearProductionCompose();
   els.productionComposeStatus.textContent = "Edit cancel လုပ်ပြီး";
@@ -12610,13 +12795,28 @@ els.draftList.addEventListener("click", (event) => {
   const deleteButton = event.target.closest("[data-delete-draft]");
   if (deleteButton) deleteSaleDraft(deleteButton.dataset.deleteDraft);
 });
-els.findVoucherButton.addEventListener("click", renderVoucherPaymentDetails);
-els.voucherSearch.addEventListener("input", renderVoucherPaymentDetails);
-els.loadVoucherButton.addEventListener("click", loadVoucherForEdit);
-els.addVoucherPaymentButton.addEventListener("click", addVoucherPayment);
+for (const [button, action] of [
+  [els.findVoucherButton, renderVoucherPaymentDetails],
+  [els.loadVoucherButton, loadVoucherForEdit],
+  [els.addVoucherPaymentButton, addVoucherPayment],
+]) {
+  button.addEventListener("click", async () => { if (await loadPageWorkspace()) action(); });
+}
+els.voucherSearch.addEventListener("input", () => {
+  if (!pageDataEnabled || hasPageWorkspace()) renderVoucherPaymentDetails();
+});
+els.homePageSummary.addEventListener("click", (event) => {
+  if (event.target.closest("[data-retry-home-page]")) refreshHomePage();
+});
+els.voucherPagePrevious.addEventListener("click", () => { voucherPage -= 1; renderVoucherHistory(); });
+els.voucherPageNext.addEventListener("click", () => { voucherPage += 1; renderVoucherHistory(); });
 els.voucherHistorySearch.addEventListener("input", () => {
-  renderVoucherHistory();
-  renderFulfillmentTable();
+  if (pageDataEnabled && !hasPageWorkspace()) {
+    voucherPageRequest?.controller.abort();
+    voucherPageRequest = null;
+    clearTimeout(voucherPageSearchTimer);
+    voucherPageSearchTimer = setTimeout(renderVoucherHistory, 250);
+  } else renderVoucherHistory();
 });
 els.voucherHistoryDate.addEventListener("change", renderVoucherHistory);
 els.voucherHistoryPaymentType.addEventListener("change", renderVoucherHistory);
@@ -12689,15 +12889,15 @@ els.productionOrderList.addEventListener("click", (event) => {
   updateProductionOrderStatus(id, status);
 });
 
-els.voucherHistoryTable.addEventListener("click", (event) => {
+els.voucherHistoryTable.addEventListener("click", async (event) => {
   const editButton = event.target.closest("[data-edit-voucher]");
   if (editButton) {
-    loadVoucherById(editButton.dataset.editVoucher);
+    if (await loadPageWorkspace()) loadVoucherById(editButton.dataset.editVoucher);
     return;
   }
 
   const deleteButton = event.target.closest("[data-delete-voucher]");
-  if (deleteButton) deleteVoucher(deleteButton.dataset.deleteVoucher);
+  if (deleteButton && await loadPageWorkspace()) deleteVoucher(deleteButton.dataset.deleteVoucher);
 });
 
 els.fulfillmentTable.addEventListener("change", (event) => {
@@ -13526,9 +13726,10 @@ els.paymentDetailList.addEventListener("click", (event) => {
   openPaymentHistoryModal(button.dataset.summaryVoucher);
 });
 
-els.paymentHistoryBody.addEventListener("click", (event) => {
+els.paymentHistoryBody.addEventListener("click", async (event) => {
   const editVoucherButton = event.target.closest("[data-modal-edit-voucher]");
   if (editVoucherButton) {
+    if (!await loadPageWorkspace()) return;
     closeModal(els.paymentHistoryModal);
     loadVoucherById(editVoucherButton.dataset.modalEditVoucher);
     return;
@@ -13536,6 +13737,7 @@ els.paymentHistoryBody.addEventListener("click", (event) => {
 
   const editPaymentsButton = event.target.closest("[data-modal-edit-payments]");
   if (editPaymentsButton) {
+    if (!await loadPageWorkspace()) return;
     const hasEditors = els.paymentHistoryBody.querySelector("[data-payment-row]");
     openPaymentHistoryModal(editPaymentsButton.dataset.modalEditPayments, !hasEditors);
     return;

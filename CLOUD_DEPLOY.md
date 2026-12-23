@@ -58,6 +58,12 @@ password can sign in and their browser session lasts seven days. Apply the D1
 migrations to the Staging database before deploying the staff sign-in change.
 Maintenance clients can continue to use HTTP Basic authentication.
 
+Staging enables `PAGE_DATA_LOADING` for Home and Voucher History. Home reads
+daily totals and Voucher History reads 30 records at a time. The first
+transaction or other view requiring the full workspace still uses the normal
+sync flow. Apply the sales-date index migration before rolling this out. The
+page-data queries are independent of the voucher and stock write paths.
+
 Connect Workers Builds on `b3-floral-ebs-staging` to `jmain-jpg/B3-EBS`. Set
 the branch to `codex/local-cloud`, keep the repository root as the build root,
 and disable builds for other branches. Use these commands:

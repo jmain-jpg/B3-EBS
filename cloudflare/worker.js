@@ -1,3 +1,4 @@
+import { readHomePage, readVoucherPage } from "./page-data.mjs";
 import { authenticatedStaff, publicStaff, readStaff, sameOriginMutation, staffAuthResponse } from "./staff-auth.mjs";
 
 const STATE_ID = 1;
@@ -1011,6 +1012,14 @@ export default {
         return json({ error: "Request body is too large" }, 413);
       }
     }
+    if (env.PAGE_DATA_LOADING === "true" &&
+        ["/api/pages/home", "/api/pages/vouchers"].includes(url.pathname)) {
+      if (request.method !== "GET") return json({ error: "Method not allowed" }, 405);
+      if (!staff) return json({ error: "Staff sign-in required" }, 401);
+      if (url.pathname === "/api/pages/home") return json(await readHomePage(env.DB, staff));
+      const page = await readVoucherPage(env.DB, staff, url.searchParams);
+      return page ? json(page) : json({ error: "Staff permission does not allow voucher access" }, 403);
+    }
     if (url.pathname === "/api/state") {
       if (request.method === "GET") return json(await readEntityState(env, redactStaff));
       if (request.method === "POST" && !staff) return writeState(request, env);
@@ -1096,6 +1105,9 @@ export default {
       response = new HTMLRewriter().on("head", {
         element(head) {
           head.append('<meta name="b3-staff-auth" content="true">', { html: true });
+          if (env.PAGE_DATA_LOADING === "true") {
+            head.append('<meta name="b3-page-data" content="true">', { html: true });
+          }
         },
       }).transform(response);
     }

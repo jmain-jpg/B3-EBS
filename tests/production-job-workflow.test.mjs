@@ -216,6 +216,7 @@ test("the production inbox prioritizes outstanding overdue jobs using Yangon dat
   };
   const now = new Date("2026-12-11T19:00:00Z");
   const context = vm.createContext({
+    pageDataEnabled: false,
     els,
     Date: class extends Date { constructor() { super(now); } },
     today: "2026-12-11",

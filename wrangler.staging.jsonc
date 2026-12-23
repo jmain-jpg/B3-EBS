@@ -6,7 +6,8 @@
   "workers_dev": true,
   "preview_urls": false,
   "vars": {
-    "STAFF_SESSION_AUTH": "true"
+    "STAFF_SESSION_AUTH": "true",
+    "PAGE_DATA_LOADING": "true"
   },
   "observability": {
     "enabled": true
