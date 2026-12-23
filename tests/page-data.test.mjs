@@ -21,11 +21,11 @@ function fixture(t) {
   return { db, put };
 }
 
-test("voucher pages filter by staff, payment date, method, and query before returning 30 records", async (t) => {
+test("voucher pages filter by staff, voucher date, payment method, and query before returning 30 records", async (t) => {
   const { db, put } = fixture(t);
   for (let number = 1; number <= 38; number += 1) {
     put("sales", {
-      id: `sale-${number}`, voucherNumber: `V-${number}`, saleDate: "2026-12-20",
+      id: `sale-${number}`, voucherNumber: `V-${number}`, saleDate: "2026-12-22",
       createdByStaffId: number === 38 ? "other" : cashier.id,
       salePerson: cashier.name, customerName: number === 7 ? "Mya" : "Aung",
       items: [{ description: "Rose" }], totalPrice: 10000,
@@ -33,8 +33,13 @@ test("voucher pages filter by staff, payment date, method, and query before retu
     }, Number(number === 37));
   }
   put("sales", {
-    id: "legacy", voucherNumber: "V-90", saleDate: "2026-12-20",
+    id: "legacy", voucherNumber: "V-90", saleDate: "2026-12-22",
     salePerson: "Cashier One", totalPrice: 30000, paymentDate: "2026-12-22", paymentType: "Cash",
+  });
+  put("sales", {
+    id: "older", voucherNumber: "V-91", saleDate: "2026-12-20",
+    createdByStaffId: cashier.id, totalPrice: 10000,
+    payments: [{ amount: 2000, paymentDate: "2026-12-22", paymentType: "KBZPay" }],
   });
   const filters = new URLSearchParams({ sort: "voucher-asc", date: "2026-12-22", payment: "KBZPay" });
   const first = await readVoucherPage(db, cashier, filters);
@@ -55,6 +60,14 @@ test("voucher pages filter by staff, payment date, method, and query before retu
   filters.set("payment", "KBZPay");
   filters.set("page", "2");
   assert.equal((await readVoucherPage(db, admin, filters)).sales.at(-1).id, "sale-38");
+  filters.delete("page");
+  filters.set("date", "2026-12-20");
+  filters.set("payment", "all");
+  assert.deepEqual((await readVoucherPage(db, cashier, filters)).sales.map((sale) => sale.id), ["older"]);
+  filters.delete("date");
+  const today = new Intl.DateTimeFormat("sv-SE", { timeZone: "Asia/Yangon" }).format();
+  put("sales", { id: "today", saleDate: today, createdByStaffId: cashier.id });
+  assert.deepEqual((await readVoucherPage(db, cashier, filters)).sales.map((sale) => sale.id), ["today"]);
 });
 
 test("home returns only the staff member's permitted daily totals and open-order counts", async (t) => {

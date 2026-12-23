@@ -1188,7 +1188,15 @@
             </div>
             <div class="table-tools">
               <input id="voucherHistorySearch" aria-label="Voucher ရှာရန်" placeholder="Search voucher, description, staff" />
-              <input id="voucherHistoryDate" type="date" aria-label="Voucher date filter" />
+              <div class="summary-date-nav">
+                <button class="icon-button summary-date-arrow" type="button" id="voucherHistoryPrevDate" aria-label="ယခင်ရက် Voucher များ" title="ယခင်ရက်">
+                  <i data-lucide="chevron-left" aria-hidden="true"></i>
+                </button>
+                <input id="voucherHistoryDate" type="date" aria-label="Voucher ရက်စွဲ" />
+                <button class="icon-button summary-date-arrow" type="button" id="voucherHistoryNextDate" aria-label="နောက်ရက် Voucher များ" title="နောက်ရက်">
+                  <i data-lucide="chevron-right" aria-hidden="true"></i>
+                </button>
+              </div>
               <select id="voucherHistoryPaymentType" aria-label="Voucher payment method filter">
                 <option value="all">All Payment</option>
                 <option>Cash</option>

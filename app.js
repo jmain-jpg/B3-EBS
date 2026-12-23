@@ -634,7 +634,7 @@ els.paymentDate.value = today;
 els.extraPaymentDate.value = today;
 els.productionOrderDate.value = today;
 els.expenseDate.value = today;
-els.voucherHistoryDate.value = today;
+els.voucherHistoryDate.value = yangonCalendarDate();
 els.fulfillmentFilterDate.value = today;
 els.summaryDate.value = today;
 els.summaryMonth.value = currentMonth;
@@ -3167,6 +3167,9 @@ function showView(nextView = requestedView(), { render = true } = {}) {
   const requestedMenuView = inventoryMenuView(nextView);
   const view = canOpenView(requestedMenuView) ? requestedMenuView : firstAllowedView();
   const sectionView = ["stock-inventory", "shop-inventory"].includes(view) ? "inventory" : view;
+  if (view === "vouchers" && activeRenderView !== view) {
+    els.voucherHistoryDate.value = yangonCalendarDate();
+  }
   if (sectionView === "inventory" && els.inventoryLocationFilter) {
     els.inventoryLocationFilter.value = view === "stock-inventory" ? "pending" : "shop";
     if (els.inventoryTitle) els.inventoryTitle.textContent = view === "stock-inventory" ? "Stock Inventory" : "Shop Inventory";
@@ -3228,7 +3231,7 @@ function productionDueDate(order) {
   return date === "undated" ? "" : date;
 }
 
-function productionCalendarDate(now = new Date()) {
+function yangonCalendarDate(now = new Date()) {
   return new Intl.DateTimeFormat("sv-SE", { timeZone: "Asia/Yangon" }).format(now);
 }
 
@@ -6093,7 +6096,7 @@ function renderVoucherHistory() {
   const scope = personal ? staff.id : "all";
   if (els.voucherHistoryDate.dataset.scope !== scope) {
     els.voucherHistoryDate.dataset.scope = scope;
-    els.voucherHistoryDate.value = personal || pageDataEnabled ? "" : today;
+    els.voucherHistoryDate.value = yangonCalendarDate();
     els.voucherHistorySearch.value = "";
     els.voucherHistoryPaymentType.value = "all";
     els.voucherHistorySort.value = "date-desc";
@@ -6105,7 +6108,8 @@ function renderVoucherHistory() {
   els.voucherHistoryPaymentType.hidden = personal;
   els.voucherHistorySort.hidden = personal;
   const keyword = els.voucherHistorySearch.value.trim().toLowerCase();
-  const selectedDate = els.voucherHistoryDate.value;
+  const selectedDate = els.voucherHistoryDate.value || yangonCalendarDate();
+  els.voucherHistoryDate.value = selectedDate;
   const paymentTypeFilter = els.voucherHistoryPaymentType.value;
   const sortOrder = els.voucherHistorySort.value;
   let remotePage = null;
@@ -6131,12 +6135,7 @@ function renderVoucherHistory() {
   }
   let rows = remotePage?.sales ?? [...state.sales]
     .filter((sale) => !personal || voucherBelongsToStaff(sale, staff))
-    .filter(
-      (sale) =>
-        !selectedDate ||
-        sale.saleDate === selectedDate ||
-        (sale.payments || []).some((payment) => payment.paymentDate === selectedDate)
-    )
+    .filter((sale) => sale.saleDate === selectedDate)
     .filter((sale) => voucherMatchesPaymentType(sale, paymentTypeFilter, selectedDate))
     .filter((sale) => {
       const descriptions = (sale.items || []).map((item) => item.description).join(" ");
@@ -6214,7 +6213,7 @@ function renderVoucherHistory() {
           `;
         })
         .join("")
-    : `<tr><td colspan="5"><div class="empty">${selectedDate ? "ဒီရက်အတွက် Voucher မရှိသေးပါ" : "Voucher မရှိသေးပါ"}</div></td></tr>`;
+    : `<tr><td colspan="5"><div class="empty">ဒီရက်အတွက် Voucher မရှိသေးပါ</div></td></tr>`;
 }
 
 function voucherMatchesPaymentType(sale, paymentType, selectedDate = "") {
@@ -8226,7 +8225,7 @@ function quickActionCardsHtml(actions) {
       const homeStats = pageDataEnabled && cloudStaff && homePageSummary?.staffId === cloudStaff.id
         ? homePageSummary.data : null;
       const productionCounts = action.view === "production"
-        ? (pageDataEnabled && !hasPageWorkspace() ? homeStats?.production : productionOrderCounts(productionCalendarDate()))
+        ? (pageDataEnabled && !hasPageWorkspace() ? homeStats?.production : productionOrderCounts(yangonCalendarDate()))
         : null;
       const badgeCount = action.group === "sale" && (!pageDataEnabled || hasPageWorkspace()) ? saleReminderBadgeForView(action.view) : 0;
       const badgeText = badgeCount > 99 ? "99+" : String(badgeCount);
@@ -9019,7 +9018,7 @@ function sendProductionOrder() {
 
 function renderProductionOrders() {
   if (!els.productionOrderList) return;
-  const date = productionCalendarDate();
+  const date = yangonCalendarDate();
   const keyword = els.productionOrderSearch.value.trim().toLowerCase();
   const selectedDate = els.productionOrderDateFilter.value;
   const scope = els.productionOrderFilters.querySelector('[aria-pressed="true"]').dataset.productionFilter;
@@ -12981,6 +12980,14 @@ els.voucherHistorySearch.addEventListener("input", () => {
   } else renderVoucherHistory();
 });
 els.voucherHistoryDate.addEventListener("change", renderVoucherHistory);
+document.querySelector("#voucherHistoryPrevDate").addEventListener("click", () => {
+  els.voucherHistoryDate.stepDown();
+  renderVoucherHistory();
+});
+document.querySelector("#voucherHistoryNextDate").addEventListener("click", () => {
+  els.voucherHistoryDate.stepUp();
+  renderVoucherHistory();
+});
 els.voucherHistoryPaymentType.addEventListener("change", renderVoucherHistory);
 els.voucherHistorySort.addEventListener("change", renderVoucherHistory);
 els.receivablesSearch?.addEventListener("input", renderReceivables);

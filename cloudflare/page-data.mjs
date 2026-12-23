@@ -1,6 +1,7 @@
 const VOUCHER_PAGE_SIZE = 30;
 const salesRoles = new Set(["admin", "cashier", "cashier_expense", "accountant"]);
 const productionRoles = new Set([...salesRoles, "production"]);
+const yangonDate = new Intl.DateTimeFormat("sv-SE", { timeZone: "Asia/Yangon" });
 
 function salesScope(staff, firstParameter = 2) {
   const name = staff.name.trim().toLowerCase();
@@ -19,7 +20,7 @@ function salesScope(staff, firstParameter = 2) {
 }
 
 export async function readHomePage(db, staff) {
-  const day = new Intl.DateTimeFormat("sv-SE", { timeZone: "Asia/Yangon" }).format();
+  const day = yangonDate.format();
   const scope = salesScope(staff);
   const [sales, production] = await Promise.all([
     salesRoles.has(staff.role) ? db.prepare(
@@ -56,7 +57,7 @@ export async function readVoucherPage(db, staff, params) {
   const requestedPage = Number(params.get("page") || 1);
   const page = Number.isSafeInteger(requestedPage) && requestedPage > 0 && requestedPage <= 10000
     ? requestedPage : 1;
-  const date = params.get("date") || "";
+  const date = params.get("date") || yangonDate.format();
   const payment = params.get("payment") || "all";
   const query = (params.get("q") || "").trim().toLowerCase().slice(0, 160);
   const order = voucherOrder.get(params.get("sort")) || voucherOrder.get("date-desc");
@@ -83,12 +84,9 @@ export async function readVoucherPage(db, staff, params) {
           CAST(substr(voucher_number, length(rtrim(voucher_number, '0123456789')) + 1) AS INTEGER) AS voucher_sequence,
           MAX(0, total - COALESCE((SELECT SUM(json_extract(p.value, '$.amount')) FROM json_each(payments) AS p), 0)) AS balance
        FROM scoped
-       WHERE (?1 = '' OR sale_date = ?1 OR EXISTS (
+       WHERE sale_date = ?1 AND (?2 = 'all' OR EXISTS (
          SELECT 1 FROM json_each(payments) AS p
          WHERE COALESCE(NULLIF(json_extract(p.value, '$.paymentDate'), ''), sale_date) = ?1
-       )) AND (?2 = 'all' OR EXISTS (
-         SELECT 1 FROM json_each(payments) AS p
-         WHERE (?1 = '' OR COALESCE(NULLIF(json_extract(p.value, '$.paymentDate'), ''), sale_date) = ?1)
            AND COALESCE(NULLIF(json_extract(p.value, '$.paymentType'), ''),
                         NULLIF(json_extract(data, '$.paymentType'), ''), 'Cash') = ?2
        ) OR (json_array_length(payments) = 0 AND json_extract(data, '$.paymentType') = ?2))

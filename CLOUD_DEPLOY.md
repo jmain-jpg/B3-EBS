@@ -63,6 +63,15 @@ daily totals and Voucher History reads 30 records at a time. The first
 transaction or other view requiring the full workspace still uses the normal
 sync flow. Apply the sales-date index migration before rolling this out. The
 page-data queries are independent of the voucher and stock write paths.
+Voucher History opens on the current Yangon date and lists vouchers issued on
+the selected date. Later payments stay visible on the original voucher.
+
+Use GitHub's `codex/local-cloud` branch as the shared source for the PC and
+Codex Cloud. Before editing on the PC, run `git pull --ff-only` on that branch.
+Publish Cloud changes through a commit or PR to the same branch and check that
+Workers Builds deployed that commit. If a push is blocked, upload a patch for
+review and merge before updating staging. Keep business records in the
+appropriate database and stock photos in its matching bucket.
 
 Staging also enables `DURABLE_VOUCHER_QUEUE` for Cashier saves. The browser
 stores the voucher before attempting upload and resumes queued work on sign-in

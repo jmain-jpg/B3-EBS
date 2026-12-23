@@ -238,7 +238,7 @@ test("the production inbox prioritizes outstanding overdue jobs using Yangon dat
   });
   vm.runInContext(sources, context);
 
-  assert.equal(context.productionCalendarDate(), "2026-12-12");
+  assert.equal(context.yangonCalendarDate(), "2026-12-12");
   context.renderProductionOrders();
   const open = els.productionOrderList.innerHTML;
   assert.match(open, /data-due-group="overdue"[\s\S]*JOB-late[\s\S]*JOB-today[\s\S]*JOB-future[\s\S]*JOB-undated/);

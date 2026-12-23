@@ -682,9 +682,12 @@ test('voucher history keeps the complete payment record when filtering by vouche
   ctx.renderVoucherHistory();
   assert.match(els.voucherHistoryTable.innerHTML,/2026-09-04 · KBZPay/);
   assert.doesNotMatch(els.voucherHistoryTable.innerHTML,/Payment မရှိသေးပါ/);
+  els.voucherHistoryDate.value='2026-09-04';
+  ctx.renderVoucherHistory();
+  assert.doesNotMatch(els.voucherHistoryTable.innerHTML,/2688/);
 });
 
-test('personal voucher history filters by creator, includes older vouchers, and supports searching',()=>{
+test('personal voucher history shows only the selected day and creator, with search within that day',()=>{
   const staff={id:'staff-online-1',name:'Online One',role:'cashier'};
   const els={
     voucherHistorySearch:{value:''},voucherHistoryDate:{value:'2026-12-12',dataset:{}},
@@ -695,23 +698,29 @@ test('personal voucher history filters by creator, includes older vouchers, and 
     'renderVoucherHistory','renderPersonalVoucherCards','voucherBelongsToStaff',
     'voucherMatchesPaymentType','staffSalePersonMode','isPersonalSaleAccount',
   ],{
-    els,today:'2026-12-12',currentStaff:()=>staff,
+    els,yangonCalendarDate:()=>'2026-12-12',currentStaff:()=>staff,
     state:{sales:[
       {id:'1',voucherNumber:'OWN-1',saleDate:'2026-12-01',createdByStaffId:staff.id,salePerson:'Old Login Name',customerName:'Rose'},
       {id:'2',voucherNumber:'LEGACY-2',saleDate:'2026-12-02',salePerson:' online one '},
       {id:'3',voucherNumber:'OTHER-3',saleDate:'2026-12-03',createdByStaffId:'staff-online-2',salePerson:staff.name},
+      {id:'4',voucherNumber:'TODAY-4',saleDate:'2026-12-12',createdByStaffId:staff.id},
+      {id:'5',voucherNumber:'OTHER-5',saleDate:'2026-12-12',createdByStaffId:'staff-online-2',salePerson:staff.name},
     ]},
     saleBalance:()=>0,byDateDesc:()=>0,voucherPopupButton:s=>s.voucherNumber,
     money:value=>`${value || 0} MMK`,escapeHtml:value=>String(value??''),
     fulfillmentMethodLabel:()=>'',fulfillmentStatusLabel:()=>'',lucideMarkup:()=>'',
   });
   ctx.renderVoucherHistory();
-  assert.equal(els.voucherHistoryDate.value,'');
+  assert.equal(els.voucherHistoryDate.value,'2026-12-12');
   assert.equal(els.voucherHistoryWorkspace.hidden,true);
   assert.equal(els.personalVoucherList.hidden,false);
-  assert.match(els.personalVoucherList.innerHTML,/OWN-1/);
-  assert.match(els.personalVoucherList.innerHTML,/LEGACY-2/);
-  assert.doesNotMatch(els.personalVoucherList.innerHTML,/OTHER-3/);
+  assert.match(els.personalVoucherList.innerHTML,/TODAY-4/);
+  assert.doesNotMatch(els.personalVoucherList.innerHTML,/OWN-1|LEGACY-2|OTHER-/);
+  els.voucherHistoryDate.value='';
+  ctx.renderVoucherHistory();
+  assert.equal(els.voucherHistoryDate.value,'2026-12-12');
+  assert.doesNotMatch(els.personalVoucherList.innerHTML,/OWN-1|LEGACY-2|OTHER-/);
+  els.voucherHistoryDate.value='2026-12-01';
   els.voucherHistorySearch.value='rose';
   ctx.renderVoucherHistory();
   assert.match(els.personalVoucherList.innerHTML,/OWN-1/);
