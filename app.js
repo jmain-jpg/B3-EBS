@@ -393,7 +393,7 @@ const els = {
   voucherHistoryDate: document.querySelector("#voucherHistoryDate"),
   voucherHistoryPaymentType: document.querySelector("#voucherHistoryPaymentType"),
   voucherHistorySort: document.querySelector("#voucherHistorySort"),
-  voucherHistoryTable: document.querySelector("#voucherHistoryTable"),
+  voucherHistoryList: document.querySelector("#voucherHistoryList"),
   receivablesSearch: document.querySelector("#receivablesSearch"),
   receivablesDueDate: document.querySelector("#receivablesDueDate"),
   receivablesStatus: document.querySelector("#receivablesStatus"),
@@ -760,36 +760,22 @@ function renderVoucherItemSummary(items) {
   if (!items?.length) return `<span class="voucher-items-empty">Item မရှိပါ</span>`;
 
   const rows = items
-    .map((item, index) => {
-      const codeState = item.productCode ? "has-code" : saleItemRequiresCode(item) ? "pending-code" : "no-code";
+    .map((item) => {
       const quantity = Math.max(1, Number(item.quantity || 1));
       const unitPrice = Number(item.unitPrice ?? (Number(item.price || 0) / quantity));
       const linePrice = Number(item.price ?? (unitPrice * quantity));
       return `
-        <div class="voucher-item-row" role="listitem">
-          <span class="voucher-item-index" aria-hidden="true">${index + 1}</span>
-          <div class="voucher-item-copy">
-            <span class="voucher-item-code ${codeState}">${escapeHtml(saleItemCodeText(item))}</span>
-            <strong class="voucher-item-name">${escapeHtml(item.description || "အမည်မရှိ")}</strong>
-            <span class="voucher-item-price">
-              <small>Price</small>
-              <strong>${money(linePrice)}</strong>
-              ${quantity > 1 ? `<em>${money(unitPrice)} × ${quantity}</em>` : ""}
-            </span>
+        <li class="voucher-history-item">
+          <div>
+            <strong>${escapeHtml(item.description || "အမည်မရှိ")}</strong>
+            <small>${escapeHtml(saleItemCodeText(item))}${quantity > 1 ? ` · ${money(unitPrice)} × ${quantity}` : ""}</small>
           </div>
-          <span class="voucher-item-quantity"><small>Qty</small><strong>${escapeHtml(quantity)}</strong></span>
-        </div>`;
+          <strong class="voucher-history-item-price">${money(linePrice)}</strong>
+        </li>`;
     })
     .join("");
 
-  return `
-    <div class="voucher-items" role="list" aria-label="Voucher items">
-      <div class="voucher-items-heading">
-        <span>Items</span>
-        <strong>${items.length}</strong>
-      </div>
-      ${rows}
-    </div>`;
+  return `<ul class="voucher-history-items" aria-label="Voucher items">${rows}</ul>`;
 }
 
 function suggestedCodeFromDescription(description) {
@@ -6053,7 +6039,7 @@ function updateVoucherPager(hasMore, loading = false) {
 
 function showVoucherPageMessage(message) {
   els.personalVoucherList.innerHTML = `<li class="empty" role="status">${escapeHtml(message)}</li>`;
-  els.voucherHistoryTable.innerHTML = `<tr><td colspan="5"><div class="empty" role="status">${escapeHtml(message)}</div></td></tr>`;
+  els.voucherHistoryList.innerHTML = `<li class="empty" role="status">${escapeHtml(message)}</li>`;
 }
 
 function requestVoucherPage(params) {
@@ -6082,7 +6068,7 @@ function requestVoucherPage(params) {
       placeholder.textContent = "ပြန်ယူရန်";
       placeholder.addEventListener("click", () => requestVoucherPage(params), { once: true });
       const status = isPersonalSaleAccount() ? els.personalVoucherList.querySelector("[role=status]") :
-        els.voucherHistoryTable.querySelector("[role=status]");
+        els.voucherHistoryList.querySelector("[role=status]");
       status?.append(" ", placeholder);
     })
     .finally(() => {
@@ -6169,7 +6155,7 @@ function renderVoucherHistory() {
     return;
   }
 
-  els.voucherHistoryTable.innerHTML = rows.length
+  els.voucherHistoryList.innerHTML = rows.length
     ? rows
         .map((sale) => {
           const descriptions = renderVoucherItemSummary(sale.items || []);
@@ -6186,34 +6172,41 @@ function renderVoucherHistory() {
               </div>`)
             .join("");
           return `
-            <tr>
-              <td>${voucherPopupButton(sale)}<br><span class="muted">${escapeHtml(sale.salePerson || "-")}</span>${sale.customerName ? `<br><span class="muted">Customer: ${escapeHtml(sale.customerName)}${sale.customerPhone ? ` · ${escapeHtml(sale.customerPhone)}` : ""}</span>` : ""}</td>
-              <td>${escapeHtml(sale.saleDate)}<br><span class="muted">Due: ${escapeHtml(sale.fulfillmentDate || sale.saleDate || "-")}</span></td>
-              <td>${descriptions || "-"}</td>
-              <td class="voucher-money-cell">
+            <li class="voucher-history-card">
+              <header class="voucher-history-card-header">
+                <div>
+                  ${voucherPopupButton(sale)}
+                  <span class="voucher-history-meta">${escapeHtml([sale.salePerson, sale.customerName].filter(Boolean).join(" · "))}</span>
+                </div>
+                <div class="voucher-history-date">
+                  <time>${escapeHtml(sale.saleDate)}</time>
+                  ${sale.fulfillmentDate && sale.fulfillmentDate !== sale.saleDate ? `<small>Due ${escapeHtml(sale.fulfillmentDate)}</small>` : ""}
+                </div>
+              </header>
+              ${descriptions}
+              <footer class="voucher-history-card-footer">
                 <div class="voucher-money-summary">
                   ${Number(sale.discountAmount || 0) > 0 ? `<div><span>Subtotal</span><strong>${money(sale.subtotal)}</strong></div><div class="discount"><span>Discount</span><strong>− ${money(sale.discountAmount)}</strong></div>` : ""}
                   <div><span>Total</span><strong>${money(sale.totalPrice)}</strong></div>
                   <div class="paid"><span>Paid</span><strong>${money(paidTotal)}</strong></div>
                   <div class="${balance > 0 ? "balance-due" : "balance-clear"}"><span>Balance</span><strong>${money(balance)}</strong></div>
                 </div>
-                <div class="voucher-payment-list">
-                  <span class="voucher-payment-list-title">Received Payments</span>
-                  ${paymentLines || `<span class="voucher-no-payment">Payment မရှိသေးပါ</span>`}
+                <div class="voucher-history-actions">
+                  <span class="fulfillment-badge ${sale.fulfillmentStatus === "delivered" ? "delivered" : ""}">${escapeHtml(fulfillmentStatusLabel(sale.fulfillmentStatus))}</span>
+                  <button class="button ghost" type="button" data-voucher-payment="${escapeHtml(sale.id)}">Payment</button>
+                  <button class="button ghost" type="button" data-edit-voucher="${escapeHtml(sale.id)}">Edit</button>
                 </div>
-                <span class="fulfillment-badge ${sale.fulfillmentStatus === "delivered" ? "delivered" : ""}">${escapeHtml(fulfillmentStatusLabel(sale.fulfillmentStatus))}</span>
-              </td>
-              <td>
-                <div class="row-actions">
-                  <button class="button secondary" type="button" data-edit-voucher="${escapeHtml(sale.id)}">Edit</button>
-                  <button class="icon-button danger" type="button" data-delete-voucher="${escapeHtml(sale.id)}" title="Delete voucher">${lucideMarkup("trash-2")}</button>
-                </div>
-              </td>
-            </tr>
+                <details class="voucher-history-payment-records">
+                  <summary>Payment မှတ်တမ်း</summary>
+                  <div class="voucher-payment-list">${paymentLines || `<span class="voucher-no-payment">Payment မရှိသေးပါ</span>`}</div>
+                  <button class="button ghost danger" type="button" data-delete-voucher="${escapeHtml(sale.id)}">Voucher ဖျက်ရန်</button>
+                </details>
+              </footer>
+            </li>
           `;
         })
         .join("")
-    : `<tr><td colspan="5"><div class="empty">ဒီရက်အတွက် Voucher မရှိသေးပါ</div></td></tr>`;
+    : `<li class="empty">ဒီရက်အတွက် Voucher မရှိသေးပါ</li>`;
 }
 
 function voucherMatchesPaymentType(sale, paymentType, selectedDate = "") {
@@ -6696,11 +6689,14 @@ function clearVoucherSearchPanel() {
 
 function renderVoucherPaymentDetails() {
   const sale = findVoucher();
+  document.querySelector("#voucherPaymentFields").hidden = !sale;
   if (!sale) {
-    els.voucherPaymentDetails.innerHTML = `<span>Voucher number ရိုက်ပြီးရှာပါ။ ကျန်ငွေရှိရင် payment ထပ်သွင်းနိုင်မယ်။</span>`;
+    els.voucherPaymentDetails.textContent = els.voucherSearch.value.trim() ? "ဒီနံပါတ်နဲ့ Voucher မတွေ့ပါ။" : "";
+    els.voucherPaymentDetails.hidden = !els.voucherSearch.value.trim();
     els.extraPaymentAmount.value = "";
     return;
   }
+  els.voucherPaymentDetails.hidden = false;
 
   const balance = saleBalance(sale);
   const outstanding = saleOutstanding(sale);
@@ -8506,6 +8502,7 @@ function openQueueTarget(view, saleId = "", draftId = "") {
     return;
   }
   if (view === "vouchers" && sale) {
+    document.querySelector("#voucherPaymentPanel").open = true;
     els.voucherSearch.value = sale.voucherNumber || "";
     renderVoucherPaymentDetails();
   }
@@ -12440,7 +12437,7 @@ function renderActiveView() {
   // forms, the current sale workspace, modal editors, or their input values.
   const viewContent = {
     inventory: ["inventoryTable", "inventoryCards"],
-    vouchers: ["voucherHistoryTable"],
+    vouchers: ["voucherHistoryList"],
     receivables: ["receivablesTable"],
     thadingyut: ["thadingyutPendingTable", "thadingyutCompletedTable"],
     fulfillment: ["fulfillmentTable"],
@@ -13058,7 +13055,21 @@ els.productionOrderList.addEventListener("click", (event) => {
   updateProductionOrderStatus(id, status);
 });
 
-els.voucherHistoryTable.addEventListener("click", async (event) => {
+els.voucherHistoryList.addEventListener("click", async (event) => {
+  const paymentButton = event.target.closest("[data-voucher-payment]");
+  if (paymentButton) {
+    if (!await loadPageWorkspace()) return;
+    const sale = state.sales.find((item) => item.id === paymentButton.dataset.voucherPayment);
+    if (!sale || activeRenderView !== "vouchers") return;
+    const panel = document.querySelector("#voucherPaymentPanel");
+    panel.open = true;
+    els.voucherSearch.value = sale.voucherNumber;
+    renderVoucherPaymentDetails();
+    panel.querySelector("summary").focus();
+    panel.scrollIntoView({ block: "start" });
+    return;
+  }
+
   const editButton = event.target.closest("[data-edit-voucher]");
   if (editButton) {
     if (await loadPageWorkspace()) loadVoucherById(editButton.dataset.editVoucher);

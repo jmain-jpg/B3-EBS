@@ -1220,19 +1220,16 @@
 
           <ul class="personal-voucher-list" id="personalVoucherList" hidden aria-label="ကိုယ့် Voucher များ"></ul>
           <div class="voucher-view-grid" id="voucherHistoryWorkspace">
-            <article class="voucher-payment-panel">
-              <div class="panel-subhead">
-                <h3>Voucher ပြန်ရှာ / Payment ထပ်သွင်း</h3>
-              </div>
+            <details class="voucher-payment-panel" id="voucherPaymentPanel">
+              <summary>Voucher နံပါတ်ဖြင့်ရှာ / Payment ပြင်ရန်</summary>
               <div class="side-form">
                 <label>
                   Voucher Number
                   <input id="voucherSearch" placeholder="V-1023" />
                 </label>
                 <button class="button secondary full-width" type="button" id="findVoucherButton">Search</button>
-                <div class="lookup-card" id="voucherPaymentDetails">
-                  <span>Voucher number ရိုက်ပြီးရှာပါ။ ကျန်ငွေရှိရင် payment ထပ်သွင်းနိုင်မယ်။ Item ထပ်တိုး/ပြင်လိုပါက Load to Edit ကိုနှိပ်ပါ။</span>
-                </div>
+                <div class="lookup-card" id="voucherPaymentDetails" hidden></div>
+                <fieldset class="voucher-payment-fields" id="voucherPaymentFields" hidden aria-label="Voucher payment">
                 <button class="button ghost full-width" type="button" id="loadVoucherButton">Load to Edit</button>
                 <label>
                   Payment Date
@@ -1261,23 +1258,11 @@
                   </select>
                 </label>
                 <button class="button primary full-width" type="button" id="addVoucherPaymentButton"><i data-lucide="plus" aria-hidden="true"></i> ကျန်ငွေပေး ထည့်မယ်</button>
+                </fieldset>
               </div>
-            </article>
+            </details>
 
-            <div class="table-wrap">
-              <table class="compact-record-table voucher-history-table">
-                <thead>
-                  <tr>
-                    <th>Voucher No.</th>
-                    <th>Date</th>
-                    <th>Items</th>
-                    <th>Paid / Balance</th>
-                    <th>Action</th>
-                  </tr>
-                </thead>
-                <tbody id="voucherHistoryTable"></tbody>
-              </table>
-            </div>
+            <ul class="voucher-history-list" id="voucherHistoryList" aria-label="ရွေးထားသောရက်၏ Voucher များ"></ul>
           </div>
           <nav id="voucherPageControls" class="table-tools voucher-page-controls" aria-label="Voucher စာမျက်နှာများ" hidden>
             <button class="button secondary" type="button" id="voucherPagePrevious">ရှေ့သို့</button>

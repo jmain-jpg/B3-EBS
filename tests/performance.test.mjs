@@ -661,30 +661,34 @@ test('money bouquet inventory matches stored denomination and note count exactly
   assert.doesNotMatch(node('#inventoryMoneyGroupList').innerHTML, /data-inventory-money-group="5000 100"/);
 });
 
-test('voucher history keeps the complete payment record when filtering by voucher date',()=>{
+test('voucher history cards show item lines and retain payments from other dates',()=>{
   const sale={
     id:'sale-2688',voucherNumber:'2688',saleDate:'2026-09-03',salePerson:'Ei San',
-    totalPrice:345000,fulfillmentDate:'2026-09-03',fulfillmentStatus:'delivered',items:[],
+    totalPrice:345000,fulfillmentDate:'2026-09-03',fulfillmentStatus:'delivered',
+    items:[{description:'Rose bouquet',productCode:'M1296',quantity:2,unitPrice:75000,price:150000}],
     payments:[{id:'payment-2688',paymentDate:'2026-09-04',paymentType:'KBZPay',amount:345000,kind:'initial'}],
   };
   const els={
     voucherHistorySearch:{value:''},voucherHistoryDate:{value:'2026-09-03',dataset:{scope:'all'}},
     voucherHistoryPaymentType:{value:'all'},voucherHistorySort:{value:'date-desc'},
-    voucherHistoryTable:{innerHTML:''},voucherHistoryTitle:{},personalVoucherList:{},voucherHistoryWorkspace:{},
+    voucherHistoryList:{innerHTML:''},voucherHistoryTitle:{},personalVoucherList:{},voucherHistoryWorkspace:{},
   };
-  const ctx=context(['renderVoucherHistory','voucherMatchesPaymentType'],{
+  const ctx=context(['renderVoucherHistory','renderVoucherItemSummary','voucherMatchesPaymentType'],{
     els,state:{sales:[sale]},currentStaff:()=>({role:'admin'}),isPersonalSaleAccount:()=>false,
-    renderVoucherItemSummary:()=>'',salePaid:s=>s.payments.reduce((sum,p)=>sum+p.amount,0),
+    saleItemCodeText:item=>item.productCode,salePaid:s=>s.payments.reduce((sum,p)=>sum+p.amount,0),
     saleBalance:s=>s.totalPrice-s.payments.reduce((sum,p)=>sum+p.amount,0),byDateDesc:()=>0,
     voucherPopupButton:s=>s.voucherNumber,money:value=>`${value} MMK`,paymentKindBadge:()=>'',
     escapeHtml:value=>String(value??''),fulfillmentMethodLabel:()=>'',fulfillmentStatusLabel:()=>'',lucideMarkup:()=>'',
   });
   ctx.renderVoucherHistory();
-  assert.match(els.voucherHistoryTable.innerHTML,/2026-09-04 · KBZPay/);
-  assert.doesNotMatch(els.voucherHistoryTable.innerHTML,/Payment မရှိသေးပါ/);
+  assert.match(els.voucherHistoryList.innerHTML,/<li class="voucher-history-card">/);
+  assert.match(els.voucherHistoryList.innerHTML,/Rose bouquet[\s\S]*M1296 · 75000 MMK × 2[\s\S]*150000 MMK/);
+  assert.match(els.voucherHistoryList.innerHTML,/<details class="voucher-history-payment-records">/);
+  assert.match(els.voucherHistoryList.innerHTML,/2026-09-04 · KBZPay/);
+  assert.doesNotMatch(els.voucherHistoryList.innerHTML,/Payment မရှိသေးပါ/);
   els.voucherHistoryDate.value='2026-09-04';
   ctx.renderVoucherHistory();
-  assert.doesNotMatch(els.voucherHistoryTable.innerHTML,/2688/);
+  assert.doesNotMatch(els.voucherHistoryList.innerHTML,/2688/);
 });
 
 test('personal voucher history shows only the selected day and creator, with search within that day',()=>{
