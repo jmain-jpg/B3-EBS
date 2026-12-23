@@ -4857,7 +4857,7 @@ function renderSaleItemMode() {
     button.classList.toggle("is-active", button.dataset.saleItemMode === mode);
   });
   els.saleProductCode.placeholder = "Product code / SKU (optional)";
-  els.manualDescription.placeholder = "Description (manual item ဆိုရင် ဒီမှာရေးပါ)";
+  els.manualDescription.placeholder = "Code မရှိရင် Item အမည်ရေးပါ";
   renderSaleCodeOptions();
   renderStockLookup();
 }
@@ -4956,8 +4956,9 @@ function renderStockLookup() {
   const code = normalizeCode(rawQuery || "");
   if (els.saleMovePendingToShopOption) els.saleMovePendingToShopOption.hidden = true;
   if (els.saleMovePendingToShop) els.saleMovePendingToShop.checked = false;
+  els.stockLookupDetails.hidden = !rawQuery;
   if (!rawQuery) {
-    els.stockLookupDetails.innerHTML = `<span>Product code / SKU ရိုက်လို့ရပါတယ်။ Code မရှိရင် Description နဲ့ manual item အဖြစ်ထည့်ပါ။</span>`;
+    els.stockLookupDetails.replaceChildren();
     return;
   }
 

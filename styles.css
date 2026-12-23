@@ -13806,6 +13806,54 @@ html.glass-ui:not([data-theme="dark"]) #home #adminDirectActions .quick-action-c
   margin-bottom: 8px;
 }
 
+@media (max-width: 860px) {
+  #sale .item-builder .cashier-group-heading {
+    display: none;
+  }
+
+  html.glass-ui #sale .item-builder .cashier-field-group,
+  #sale .item-builder .cashier-field-group {
+    padding: 0;
+    border: 0;
+    background: transparent;
+    box-shadow: none;
+  }
+
+  #sale .item-builder .cashier-field-grid {
+    gap: 7px;
+  }
+
+  #sale .item-builder .cashier-field-grid--item {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    column-gap: 9px;
+  }
+
+  #sale .cashier-field-grid--item > label:has(#manualDescription) {
+    grid-column: 1 / -1;
+  }
+
+  #sale .item-builder .cashier-field-grid > label {
+    gap: 4px;
+    min-width: 0;
+  }
+
+  html.glass-ui[data-theme] #sale .item-builder :is(input[type="number"], #saleProductCode, #manualDescription) {
+    min-height: 44px;
+    padding-block: 7px;
+    font-size: 1rem;
+  }
+
+  #sale .cashier-field-grid--item > .checkbox-label {
+    min-height: 44px;
+    padding-block: 6px;
+  }
+
+  #sale .cashier-item-actions {
+    margin-top: 0;
+    padding-top: 0;
+  }
+}
+
 @media (min-width: 1024px) {
   .voucher-history-list {
     gap: 5px;
