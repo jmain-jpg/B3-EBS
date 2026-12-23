@@ -16,6 +16,41 @@ function context(names, extra = {}) {
   return sandbox;
 }
 
+test('refresh preserves the requested page until staff permissions are restored', () => {
+  let staff = null;
+  const location = { hash: '#vouchers' };
+  const rewrites = [];
+  const ctx = context(['requestedView', 'inventoryMenuView', 'permissionForView', 'canOpenView', 'firstAllowedView', 'showView'], {
+    location,
+    history: { replaceState: (_state, _title, hash) => {
+      rewrites.push(hash);
+      location.hash = hash;
+    } },
+    document: { querySelector: () => null, querySelectorAll: () => [] },
+    els: { voucherHistoryDate: {} },
+    activeRenderView: '',
+    currentStaff: () => staff,
+    hasPermission: (view) => staff?.role === 'admin' || view === 'home',
+    rolePermissions: { admin: ['home', 'vouchers'], production: ['home'] },
+    yangonCalendarDate: () => '2026-12-23',
+  });
+
+  ctx.showView(undefined, { render: false });
+  assert.equal(location.hash, '#vouchers');
+  assert.equal(ctx.activeRenderView, '');
+  assert.deepEqual(rewrites, []);
+
+  staff = { role: 'admin' };
+  ctx.showView(undefined, { render: false });
+  assert.equal(ctx.activeRenderView, 'vouchers');
+  assert.equal(location.hash, '#vouchers');
+
+  staff = { role: 'production' };
+  ctx.showView(undefined, { render: false });
+  assert.equal(ctx.activeRenderView, 'home');
+  assert.deepEqual(rewrites, ['#home']);
+});
+
 test('finance inventory separates unsold bouquet cash from the cost of remaining retail SKUs', () => {
   const ctx = context(['normalizeCode','isCashInventoryItem','isMoneyBouquetCategory','stockUnitCost','currentInventoryValue']);
   const { bouquetCash, skuCost } = ctx.currentInventoryValue([

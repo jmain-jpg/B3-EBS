@@ -3150,6 +3150,8 @@ function firstAllowedView() {
 }
 
 function showView(nextView = requestedView(), { render = true } = {}) {
+  // Keep the requested URL until staff permissions are available.
+  if (!currentStaff()) return;
   const requestedMenuView = inventoryMenuView(nextView);
   const view = canOpenView(requestedMenuView) ? requestedMenuView : firstAllowedView();
   const sectionView = ["stock-inventory", "shop-inventory"].includes(view) ? "inventory" : view;
@@ -12563,7 +12565,6 @@ async function signInCloudStaff() {
     const result = await response.json();
     if (!response.ok) throw new Error(result.error || "Staff login failed");
     activeHomeGroup = "";
-    history.replaceState(null, "", "#home");
     await activateCloudStaff(result.staff);
   } catch (error) {
     els.loginStatus.textContent = error.message;
@@ -12636,6 +12637,7 @@ els.logoutButton.addEventListener("click", async () => {
       if (sharedSyncDirty && !await flushSharedStateSave()) throw new Error("Cloud sync pending");
       const response = await fetch("/api/auth/logout", { method: "POST" });
       if (!response.ok) throw new Error("Logout failed");
+      history.replaceState(null, "", "#home");
       location.reload();
     } catch {
       setCloudSyncStatus("error", "Logout မရသေးပါ။ Cloud Sync စစ်ပြီး ပြန်စမ်းပါ။");
