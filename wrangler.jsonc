@@ -21,9 +21,6 @@
     "NOTION_PRODUCTION_DATABASE_ID": "3ce1c942022e80ecad54d11bdfa8ecbb",
     "NOTION_OWNER_DASHBOARD_PAGE_ID": "3ce1c942022e8090acd9fead57ccf753"
   },
-  "triggers": {
-    "crons": ["*/15 * * * *"]
-  },
   "d1_databases": [
     {
       "binding": "DB",
