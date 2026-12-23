@@ -723,6 +723,11 @@ test('voucher history cards show item lines and retain payments from other dates
   assert.doesNotMatch(summary,/Rose bouquet|Received Payments/);
   assert.match(els.voucherHistoryList.innerHTML,/Rose bouquet[\s\S]*M1296 · 75000 MMK × 2[\s\S]*150000 MMK/);
   assert.match(els.voucherHistoryList.innerHTML,/<details class="voucher-history-payment-records">/);
+  assert.match(els.voucherHistoryList.innerHTML,/<details class="voucher-history-details">/);
+  ctx.matchMedia = () => ({ matches: true });
+  ctx.renderVoucherHistory();
+  assert.match(els.voucherHistoryList.innerHTML,/<details class="voucher-history-details" open>/);
+  assert.match(els.voucherHistoryList.innerHTML,/<details class="voucher-history-payment-records" open>/);
   assert.match(els.voucherHistoryList.innerHTML,/2026-09-04 · KBZPay/);
   assert.doesNotMatch(els.voucherHistoryList.innerHTML,/Payment မရှိသေးပါ/);
   els.voucherHistoryDate.value='2026-09-04';

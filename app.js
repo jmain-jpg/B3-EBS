@@ -6157,6 +6157,7 @@ function renderVoucherHistory() {
     return;
   }
 
+  const openDetails = globalThis.matchMedia?.("(min-width: 1024px)").matches ? " open" : "";
   els.voucherHistoryList.innerHTML = rows.length
     ? rows
         .map((sale) => {
@@ -6184,7 +6185,7 @@ function renderVoucherHistory() {
             .join("");
           return `
             <li class="voucher-history-card">
-              <details class="voucher-history-details">
+              <details class="voucher-history-details"${openDetails}>
                 <summary>
                   <strong class="voucher-history-number">${escapeHtml(sale.voucherNumber)}</strong>
                   <span class="voucher-history-payment-summary">
@@ -6203,7 +6204,8 @@ function renderVoucherHistory() {
                       ${sale.fulfillmentDate && sale.fulfillmentDate !== sale.saleDate ? `<small>Due ${escapeHtml(sale.fulfillmentDate)}</small>` : ""}
                     </div>
                   </header>
-                  ${descriptions}
+                  <div class="voucher-history-entries">${descriptions}</div>
+                  <div class="voucher-history-finances">
                 <div class="voucher-money-summary">
                   ${Number(sale.discountAmount || 0) > 0 ? `<div><span>Subtotal</span><strong>${money(sale.subtotal)}</strong></div><div class="discount"><span>Discount</span><strong>− ${money(sale.discountAmount)}</strong></div>` : ""}
                   <div><span>Total</span><strong>${money(sale.totalPrice)}</strong></div>
@@ -6215,11 +6217,12 @@ function renderVoucherHistory() {
                   <button class="button ghost" type="button" data-voucher-payment="${escapeHtml(sale.id)}">Payment</button>
                   <button class="button ghost" type="button" data-edit-voucher="${escapeHtml(sale.id)}">Edit</button>
                 </div>
-                <details class="voucher-history-payment-records">
+                <details class="voucher-history-payment-records"${openDetails}>
                   <summary>Payment မှတ်တမ်း</summary>
                   <div class="voucher-payment-list">${paymentLines || `<span class="voucher-no-payment">Payment မရှိသေးပါ</span>`}</div>
                   <button class="button ghost danger" type="button" data-delete-voucher="${escapeHtml(sale.id)}">Voucher ဖျက်ရန်</button>
                 </details>
+                  </div>
                 </div>
               </details>
             </li>
@@ -12997,6 +13000,11 @@ els.voucherHistorySearch.addEventListener("input", () => {
   } else renderVoucherHistory();
 });
 els.voucherHistoryDate.addEventListener("change", renderVoucherHistory);
+window.matchMedia("(min-width: 1024px)").addEventListener("change", ({ matches }) => {
+  els.voucherHistoryList.querySelectorAll("details").forEach((detail) => {
+    detail.open = matches;
+  });
+});
 document.querySelector("#voucherHistoryPrevDate").addEventListener("click", () => {
   els.voucherHistoryDate.stepDown();
   renderVoucherHistory();

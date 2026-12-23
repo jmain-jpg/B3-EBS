@@ -13844,3 +13844,24 @@ html.glass-ui:not([data-theme="dark"]) #home #adminDirectActions .quick-action-c
 .voucher-history-payment-records .voucher-payment-list {
   margin-bottom: 8px;
 }
+
+@media (min-width: 1024px) {
+  .voucher-history-expanded {
+    display: grid;
+    grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr);
+    gap: 14px 24px;
+    padding: 16px;
+  }
+
+  .voucher-history-card-header {
+    grid-column: 1 / -1;
+  }
+
+  .voucher-history-entries .voucher-history-items {
+    margin-block: 0;
+  }
+
+  .voucher-history-finances {
+    min-width: 0;
+  }
+}
