@@ -11891,7 +11891,23 @@ html.glass-ui .sidebar :is(.theme-toggle-icon, .logout-icon) svg {
 }
 
 .admin-cash-manager .cash-float-summary {
-  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 6px;
+}
+
+.admin-cash-manager .cash-float-summary article {
+  min-height: 0;
+  gap: 2px;
+  padding: 8px 10px;
+}
+
+.admin-cash-manager .cash-float-summary span {
+  font-size: .78rem;
+}
+
+.admin-cash-manager .cash-float-summary strong {
+  font-size: 1rem;
+  overflow-wrap: anywhere;
 }
 
 .cash-float-summary article.shortfall {
@@ -11904,99 +11920,63 @@ html.glass-ui .sidebar :is(.theme-toggle-icon, .logout-icon) svg {
 
 .admin-cash-period-bar {
   display: grid;
-  grid-template-columns: auto minmax(190px, 260px) auto 1fr;
+  grid-template-columns: auto minmax(0, 260px) auto;
   align-items: end;
-  gap: 12px;
-  padding: 14px 16px;
+  justify-content: start;
+  gap: 8px;
+  padding: 8px 10px;
   border: 1px solid color-mix(in srgb, var(--green) 35%, var(--line));
   border-radius: 16px;
   background: color-mix(in srgb, var(--panel) 90%, var(--green) 10%);
 }
 
-.admin-cash-period-bar label,
-.admin-cash-period-bar > div {
+.admin-cash-period-bar label {
   display: grid;
   gap: 5px;
 }
 
-.admin-cash-period-bar > div {
-  justify-self: end;
-  text-align: right;
-}
-
-.admin-cash-period-bar small {
-  color: var(--muted);
-}
-
-.admin-cash-stepper {
-  position: sticky;
-  top: 68px;
-  z-index: 12;
+.admin-cash-controls {
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 10px;
-  padding: 10px;
-  border: 1px solid var(--line);
-  border-radius: 16px;
-  background: color-mix(in srgb, var(--panel) 94%, transparent);
-  box-shadow: 0 10px 28px color-mix(in srgb, #000 12%, transparent);
-  backdrop-filter: blur(18px);
+  grid-template-columns: minmax(0, 290px) auto;
+  justify-content: start;
+  align-items: start;
+  gap: 8px;
 }
 
-.admin-cash-step {
-  display: grid;
-  grid-template-columns: auto minmax(0, 1fr);
-  grid-template-rows: auto auto;
-  column-gap: 10px;
-  align-items: center;
+.admin-cash-controls > select {
+  width: 100%;
   min-width: 0;
-  min-height: 68px;
-  padding: 10px 12px;
-  color: var(--muted);
-  text-align: left;
+}
+
+.admin-cash-entry[open] {
+  grid-column: 1 / -1;
+}
+
+.admin-cash-entry > summary {
+  cursor: pointer;
+  list-style: none;
+}
+
+.admin-cash-entry > summary::-webkit-details-marker {
+  display: none;
+}
+
+.admin-cash-entry-body {
+  display: grid;
+  gap: 10px;
+  margin-top: 8px;
+  padding: 12px;
   border: 1px solid var(--line);
   border-radius: 12px;
-  background: color-mix(in srgb, var(--panel) 92%, var(--brand-pink) 8%);
-  cursor: pointer;
+  background: var(--content-surface-soft, var(--panel));
 }
 
-.admin-cash-step > span {
-  grid-row: 1 / 3;
-  display: grid;
-  width: 32px;
-  height: 32px;
-  place-items: center;
-  color: #fff;
-  font-weight: 900;
-  background: var(--muted);
-  border-radius: 999px;
+.admin-cash-entry-body > label {
+  max-width: 360px;
 }
 
-.admin-cash-step strong,
-.admin-cash-step small {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.admin-cash-step strong {
-  color: inherit;
-}
-
-.admin-cash-step small {
-  font-size: 0.74rem;
-}
-
-.admin-cash-step.is-active {
-  color: var(--green-dark);
-  border-color: var(--green);
-  background: color-mix(in srgb, var(--panel) 78%, var(--green) 22%);
-  box-shadow: 0 0 0 3px color-mix(in srgb, var(--green) 15%, transparent);
-}
-
-.admin-cash-step.is-active > span {
-  background: var(--green);
+.admin-cash-entry-body > form[hidden] {
+  display: none;
 }
 
 .admin-cash-step-panel[hidden] {
@@ -12495,30 +12475,6 @@ html.glass-ui[data-theme="dark"] .production-cash-daily-modal-summary strong {
     grid-template-columns: auto minmax(0, 1fr) auto;
   }
 
-  .admin-cash-period-bar > div {
-    grid-column: 1 / -1;
-    justify-self: start;
-    text-align: left;
-  }
-
-  .admin-cash-stepper {
-    top: 58px;
-    display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 8px;
-  }
-
-  .admin-cash-step {
-    width: 100%;
-    min-height: 60px;
-    padding: 8px;
-  }
-
-  .admin-cash-step > span {
-    width: 28px;
-    height: 28px;
-  }
-
   .admin-cash-forms {
     grid-template-columns: 1fr;
   }
@@ -12554,9 +12510,6 @@ html.glass-ui[data-theme="dark"] .production-cash-daily-modal-summary strong {
     justify-content: space-between;
   }
 
-  .admin-cash-manager .cash-float-summary {
-    grid-template-columns: 1fr;
-  }
 }
 
 /* Familiar-staff compact mode: keep operational values, remove repeated guidance. */

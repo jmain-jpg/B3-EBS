@@ -196,7 +196,6 @@ let importHeaders = [];
 let stickerQueue = [];
 let activeSaleStep = "info";
 let activeHomeGroup = "";
-let activeAdminCashStep = "accounts";
 const saleStepOrder = ["info", "items", "payment"];
 let productionPhotoDraft = [];
 const loadingSaleProductionPhotos = new Set();
@@ -595,7 +594,6 @@ const els = {
   adminCashMonth: document.querySelector("#adminCashMonth"),
   adminCashPreviousMonth: document.querySelector("#adminCashPreviousMonth"),
   adminCashNextMonth: document.querySelector("#adminCashNextMonth"),
-  adminCashPeriodTitle: document.querySelector("#adminCashPeriodTitle"),
   adminCashAccountsSection: document.querySelector("#adminCashAccountsSection"),
   adminCashAccountsForm: document.querySelector("#adminCashAccountsForm"),
   adminCashTransferForm: document.querySelector("#adminCashTransferForm"),
@@ -7594,7 +7592,6 @@ function renderAdminCashManager() {
   if (els.adminCashMonth) {
     els.adminCashMonth.min = ADMIN_CASH_FIRST_MONTH;
   }
-  if (els.adminCashPeriodTitle) els.adminCashPeriodTitle.textContent = `${month} Cash Management`;
   if (els.adminCashPreviousMonth) els.adminCashPreviousMonth.disabled = month <= ADMIN_CASH_FIRST_MONTH;
   els.adminBusinessCash.textContent = money(accountTotals.businessAvailable);
   els.adminBusinessCashBreakdown.innerHTML = BUSINESS_CASH_CHANNELS.map((item) => `
@@ -7771,22 +7768,6 @@ function renderAdminCashManager() {
         </button>
       `).join("")
     : `<div class="empty">ရက်အလိုက်ချုပ်ရန် Production Cash အသုံးမရှိသေးပါ</div>`;
-}
-
-function setAdminCashStep(stepName, shouldFocus = false) {
-  const allowedSteps = new Set(["accounts", "production-transfer", "summary-imports", "business-added", "shortfall", "ledger", "usage", "daily"]);
-  activeAdminCashStep = allowedSteps.has(stepName) ? stepName : "accounts";
-  document.querySelectorAll("[data-admin-cash-step]").forEach((button) => {
-    const isActive = button.dataset.adminCashStep === activeAdminCashStep;
-    button.classList.toggle("is-active", isActive);
-    button.setAttribute("aria-selected", String(isActive));
-    if (isActive && shouldFocus) button.focus({ preventScroll: true });
-  });
-  document.querySelectorAll("[data-admin-cash-panel]").forEach((panel) => {
-    const isActive = panel.dataset.adminCashPanel === activeAdminCashStep;
-    panel.hidden = !isActive;
-    panel.classList.toggle("is-active", isActive);
-  });
 }
 
 function saveCashFloatOpeningUnsold(form) {
@@ -13300,17 +13281,17 @@ function moveAdminCashMonth(offset) {
 }
 els.adminCashPreviousMonth?.addEventListener("click", () => moveAdminCashMonth(-1));
 els.adminCashNextMonth?.addEventListener("click", () => moveAdminCashMonth(1));
-document.querySelector("#adminCashStepper")?.addEventListener("click", (event) => {
-  const button = event.target.closest("[data-admin-cash-step]");
-  if (button) setAdminCashStep(button.dataset.adminCashStep);
+document.querySelector("#adminCashSection")?.addEventListener("change", (event) => {
+  document.querySelectorAll("[data-admin-cash-panel]").forEach((panel) => {
+    const isActive = panel.dataset.adminCashPanel === event.currentTarget.value;
+    panel.hidden = !isActive;
+    panel.classList.toggle("is-active", isActive);
+  });
 });
-document.querySelector("#adminCashStepper")?.addEventListener("keydown", (event) => {
-  if (!['ArrowLeft', 'ArrowRight'].includes(event.key)) return;
-  event.preventDefault();
-  const steps = ["accounts", "production-transfer", "summary-imports", "business-added", "shortfall", "ledger", "usage", "daily"];
-  const direction = event.key === 'ArrowRight' ? 1 : -1;
-  const currentIndex = steps.indexOf(activeAdminCashStep);
-  setAdminCashStep(steps[(currentIndex + direction + steps.length) % steps.length], true);
+document.querySelector("#adminCashEntryType")?.addEventListener("change", (event) => {
+  const transfer = event.currentTarget.value === "transfer";
+  els.adminCashTransferForm.hidden = !transfer;
+  els.adminDailyCashSaleForm.hidden = transfer;
 });
 els.adminCashTransferForm?.addEventListener("submit", (event) => {
   event.preventDefault();

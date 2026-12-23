@@ -329,12 +329,11 @@ test("cash float restarts on September 16 and deducts money bouquet items", asyn
   assert.match(html, /id="adminCashMonth"[^>]*min="2026-09"/);
   assert.match(html, /id="adminCashPreviousMonth"/);
   assert.match(html, /id="adminCashNextMonth"/);
-  assert.match(html, /id="adminCashStepper"/);
-  assert.match(html, /data-admin-cash-step="accounts"/);
-  assert.match(html, /data-admin-cash-step="production-transfer"/);
-  assert.match(html, /data-admin-cash-step="ledger"/);
-  assert.match(html, /data-admin-cash-step="usage"/);
-  assert.match(html, /data-admin-cash-step="daily"/);
+  const cashSections = html.match(/<select id="adminCashSection"[\s\S]*?<\/select>/)?.[0] || "";
+  for (const section of ["accounts", "production-transfer", "ledger", "usage", "daily"]) {
+    assert.ok(cashSections.includes(`value="${section}"`));
+  }
+  assert.match(html, /id="adminCashEntry"[\s\S]*?id="adminCashTransferForm"[\s\S]*?id="adminDailyCashSaleForm"[^>]*hidden[\s\S]*?data-admin-cash-panel="accounts"/);
   assert.match(html, /data-admin-cash-panel="ledger"/);
   assert.match(html, /data-admin-cash-panel="production-transfer"/);
   assert.match(html, /name="productionOpening"/);
@@ -371,7 +370,7 @@ test("cash float restarts on September 16 and deducts money bouquet items", asyn
   assert.match(app, /previousTotals\.productionAvailable/);
   assert.match(app, /Closing Balance ကို အလိုအလျောက်ယူထားသည်/);
   assert.match(app, /2026-09-16 မှ စတင်သော မူလ Production Cash စာရင်း/);
-  assert.match(app, /function setAdminCashStep\(/);
+  assert.match(app, /#adminCashSection"\)\?\.addEventListener\("change"/);
   assert.match(app, /productionCashUsageRows\(month\)/);
   assert.match(app, /const BUSINESS_CASH_CHANNELS = \[/);
   assert.match(app, /function normalizeBusinessCashBalances\(rawBalances, legacyCash = 0\)/);
@@ -479,11 +478,11 @@ test("COGS starts only when a voucher receives its first positive payment", asyn
   );
 });
 
-test("cash movement tabs separate summary imports, business additions, shortfalls, and other records", async () => {
+test("cash movement selector separates summary imports, business additions, shortfalls, and other records", async () => {
   const [html, app, styles] = await Promise.all([read("index.html"), read("app.js"), read("styles.css")]);
-  assert.match(html, /data-admin-cash-step="production-transfer"[\s\S]*?Business → Production/);
+  assert.match(html, /<option value="production-transfer">Business → Production<\/option>/);
   assert.match(html, /data-admin-cash-panel="production-transfer"[\s\S]*?id="adminBusinessTransferLedger"/);
-  assert.match(html, /data-admin-cash-step="summary-imports"[\s\S]*?စာရင်းချုပ်မှဝင်ငွေ/);
+  assert.match(html, /<option value="summary-imports">စာရင်းချုပ်မှဝင်ငွေ<\/option>/);
   assert.match(html, /data-admin-cash-panel="summary-imports"[\s\S]*?id="adminCashSummaryImports"/);
   assert.match(html, /data-admin-cash-panel="business-added"[\s\S]*?id="adminCashBusinessAdded"/);
   assert.match(html, /data-admin-cash-panel="shortfall"[\s\S]*?id="adminCashShortfall"/);

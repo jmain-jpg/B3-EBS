@@ -239,7 +239,7 @@
                 <h2>Business / Personal / Production Cash</h2>
                 <p class="cash-float-description">လတစ်လချင်းစီကို သီးခြား Cash Period အဖြစ်ထားပြီး လအစ Opening Balance မှစ၍ စာရင်းစစ်ရန်</p>
               </div>
-              <span class="status-pill" id="adminCashStatus">လအလိုက် Cash စာရင်း</span>
+              <span class="status-pill" id="adminCashStatus" role="status">လအလိုက် Cash စာရင်း</span>
             </div>
 
             <div class="admin-cash-period-bar" aria-label="Cash Management month selector">
@@ -249,40 +249,126 @@
                 <input id="adminCashMonth" type="month" min="2026-09" />
               </label>
               <button class="icon-button" id="adminCashNextMonth" type="button" title="နောက်လ" aria-label="နောက်လ"><i data-lucide="chevron-right"></i></button>
-              <div>
-                <strong id="adminCashPeriodTitle">လစဉ် Cash Management</strong>
-                <small>ရွေးထားသောလ၏ data ကိုသာ ပြမည်</small>
-              </div>
             </div>
 
-            <div class="admin-cash-stepper" id="adminCashStepper" role="tablist" aria-label="Cash Management sections">
-              <button class="admin-cash-step is-active" type="button" role="tab" aria-selected="true" data-admin-cash-step="accounts">
-                <span>1</span><strong>Cash Accounts</strong><small>လက်ကျန်နှင့် အသွင်း/အထုတ်</small>
-              </button>
-              <button class="admin-cash-step" type="button" role="tab" aria-selected="false" data-admin-cash-step="production-transfer">
-                <span>2</span><strong>Business → Production</strong><small>Production Cash အဝင်</small>
-              </button>
-              <button class="admin-cash-step" type="button" role="tab" aria-selected="false" data-admin-cash-step="summary-imports">
-                <span>3</span><strong>စာရင်းချုပ်မှဝင်ငွေ</strong><small>Summary မှဝင်လာသောစာရင်း</small>
-              </button>
-              <button class="admin-cash-step" type="button" role="tab" aria-selected="false" data-admin-cash-step="business-added">
-                <span>4</span><strong>Business ပေါင်း</strong><small>Business Cash ထဲဝင်ငွေ</small>
-              </button>
-              <button class="admin-cash-step" type="button" role="tab" aria-selected="false" data-admin-cash-step="shortfall">
-                <span>5</span><strong>Shortfall</strong><small>Business Cash မှနုတ်ငွေ</small>
-              </button>
-              <button class="admin-cash-step" type="button" role="tab" aria-selected="false" data-admin-cash-step="ledger">
-                <span>6</span><strong>Other Movements</strong><small>ကျန် Cash movement များ</small>
-              </button>
-              <button class="admin-cash-step" type="button" role="tab" aria-selected="false" data-admin-cash-step="usage">
-                <span>7</span><strong>Production Usage</strong><small>Code / Voucher အသုံး</small>
-              </button>
-              <button class="admin-cash-step" type="button" role="tab" aria-selected="false" data-admin-cash-step="daily">
-                <span>8</span><strong>Daily Reconciliation</strong><small>ရက်အလိုက် စာရင်းချုပ်</small>
-              </button>
+            <div class="admin-cash-controls">
+              <select id="adminCashSection" aria-label="Cash စာရင်း ကြည့်ရန်">
+                <option value="accounts">Cash လက်ကျန်</option>
+                <option value="production-transfer">Business → Production</option>
+                <option value="summary-imports">စာရင်းချုပ်မှဝင်ငွေ</option>
+                <option value="business-added">Business ပေါင်း</option>
+                <option value="shortfall">Shortfall</option>
+                <option value="ledger">အခြား Cash အလွှဲအပြောင်း</option>
+                <option value="usage">Production အသုံး</option>
+                <option value="daily">နေ့စဉ် စာရင်းတိုက်ရန်</option>
+              </select>
+              <details class="admin-cash-entry" id="adminCashEntry">
+                <summary class="button primary"><i data-lucide="plus" aria-hidden="true"></i> Cash စာရင်းထည့်ရန်</summary>
+                <div class="admin-cash-entry-body">
+                  <label>
+                    လုပ်ဆောင်ချက်
+                    <select id="adminCashEntryType">
+                      <option value="transfer">Cash အလွှဲအပြောင်း</option>
+                      <option value="closing">Business Cash ပေါင်း / Shortfall</option>
+                    </select>
+                  </label>
+                <form class="form-grid compact-form" id="adminCashTransferForm" autocomplete="off">
+                  <label>
+                    <span class="label-title">ပေးမည့် Account</span>
+                    <select name="fromAccount">
+                      <option value="business">Business Cash</option>
+                      <option value="personal">Personal Cash</option>
+                      <option value="production">Production Cash</option>
+                    </select>
+                  </label>
+                  <label>
+                    <span class="label-title">လက်ခံမည့် Account / အသုံး</span>
+                    <select name="toAccount">
+                      <option value="production">Production Cash</option>
+                      <option value="business">Business Cash</option>
+                      <option value="personal">Personal Cash</option>
+                      <option value="outside">Cash Use / အပြင်ထုတ်</option>
+                    </select>
+                  </label>
+                  <label id="adminCashFromChannelField">
+                    <span class="label-title">ပေးမည့် Business Cash Channel (Business → Production = Cash only)</span>
+                    <select name="businessChannel">
+                      <option value="cash">Cash</option>
+                      <option value="kpay">KPay</option>
+                      <option value="aya_pay">AYA Pay</option>
+                      <option value="aya_banking">AYA Banking</option>
+                      <option value="wave">Wave</option>
+                      <option value="banking">Banking</option>
+                    </select>
+                  </label>
+                  <label id="adminCashToChannelField" hidden>
+                    <span class="label-title">လက်ခံမည့် Business Cash Channel</span>
+                    <select name="toBusinessChannel">
+                      <option value="cash">Cash</option>
+                      <option value="kpay">KPay</option>
+                      <option value="aya_pay" selected>AYA Pay</option>
+                      <option value="aya_banking">AYA Banking</option>
+                      <option value="wave">Wave</option>
+                      <option value="banking">Banking</option>
+                    </select>
+                  </label>
+                  <label>
+                    <span class="label-title">Transfer Date</span>
+                    <input name="transferDate" type="date" min="2026-10-01" required />
+                  </label>
+                  <label>
+                    <span class="label-title">ငွေပမာဏ</span>
+                    <input name="amount" type="number" min="1" step="1" required />
+                  </label>
+                  <label>
+                    <span class="label-title">မှတ်ချက်</span>
+                    <input name="note" placeholder="ဥပမာ - Production အတွက်ထုတ်ပေး" />
+                  </label>
+                  <div class="form-actions wide">
+                    <button class="button primary" type="submit">Transfer / Give သိမ်းမယ်</button>
+                  </div>
+                </form>
+
+                <form class="form-grid compact-form" id="adminDailyCashSaleForm" autocomplete="off" hidden>
+                  <label>
+                    <span class="label-title">ရောင်းသည့်ရက်</span>
+                    <input name="saleDate" type="date" min="2026-10-01" required />
+                  </label>
+                  <label>
+                    <span class="label-title">စာရင်းပိတ်လုပ်ဆောင်ချက်</span>
+                    <select name="settlementType">
+                      <option value="deposit">Business Cash ထဲ ပေါင်းမယ်</option>
+                      <option value="expense_shortfall">Expense Shortfall — Business Cash က လျှော့မယ်</option>
+                    </select>
+                  </label>
+                  <label>
+                    <span class="label-title">Business Cash Account</span>
+                    <select name="businessChannel">
+                      <option value="cash">Cash</option>
+                      <option value="kpay">KPay</option>
+                      <option value="aya_pay">AYA Pay</option>
+                      <option value="aya_banking">AYA Banking</option>
+                      <option value="wave">Wave</option>
+                      <option value="banking">Banking</option>
+                    </select>
+                  </label>
+                  <label>
+                    <span class="label-title">ငွေပမာဏ</span>
+                    <input name="amount" type="number" min="0" step="1" required />
+                  </label>
+                  <label class="wide">
+                    <span class="label-title">မှတ်ချက်</span>
+                    <input name="note" placeholder="ဥပမာ - Cash Expense ပိုသုံးထားသည့် လိုငွေ" />
+                  </label>
+                  <div class="form-actions wide">
+                    <button class="button primary" type="submit">Cash Closing သိမ်းမယ်</button>
+                  </div>
+                </form>
+                </div>
+              </details>
             </div>
 
-            <section class="admin-cash-step-panel is-active" data-admin-cash-panel="accounts" role="tabpanel">
+            <section class="admin-cash-step-panel is-active" data-admin-cash-panel="accounts">
 
             <div class="cash-float-summary" aria-label="Admin cash summary">
               <article>
@@ -344,136 +430,38 @@
               </form>
               </details>
 
-              <form class="form-grid compact-form" id="adminCashTransferForm" autocomplete="off">
-                <div class="wide panel-subhead">
-                  <div><p class="eyebrow">Transfer / Give</p><h3>Cash Account အလွှဲအပြောင်း</h3></div>
-                </div>
-                <label>
-                  <span class="label-title">ပေးမည့် Account</span>
-                  <select name="fromAccount">
-                    <option value="business">Business Cash</option>
-                    <option value="personal">Personal Cash</option>
-                    <option value="production">Production Cash</option>
-                  </select>
-                </label>
-                <label>
-                  <span class="label-title">လက်ခံမည့် Account / အသုံး</span>
-                  <select name="toAccount">
-                    <option value="production">Production Cash</option>
-                    <option value="business">Business Cash</option>
-                    <option value="personal">Personal Cash</option>
-                    <option value="outside">Cash Use / အပြင်ထုတ်</option>
-                  </select>
-                </label>
-                <label id="adminCashFromChannelField">
-                  <span class="label-title">ပေးမည့် Business Cash Channel (Business → Production = Cash only)</span>
-                  <select name="businessChannel">
-                    <option value="cash">Cash</option>
-                    <option value="kpay">KPay</option>
-                    <option value="aya_pay">AYA Pay</option>
-                    <option value="aya_banking">AYA Banking</option>
-                    <option value="wave">Wave</option>
-                    <option value="banking">Banking</option>
-                  </select>
-                </label>
-                <label id="adminCashToChannelField" hidden>
-                  <span class="label-title">လက်ခံမည့် Business Cash Channel</span>
-                  <select name="toBusinessChannel">
-                    <option value="cash">Cash</option>
-                    <option value="kpay">KPay</option>
-                    <option value="aya_pay" selected>AYA Pay</option>
-                    <option value="aya_banking">AYA Banking</option>
-                    <option value="wave">Wave</option>
-                    <option value="banking">Banking</option>
-                  </select>
-                </label>
-                <label>
-                  <span class="label-title">Transfer Date</span>
-                  <input name="transferDate" type="date" min="2026-10-01" required />
-                </label>
-                <label>
-                  <span class="label-title">ငွေပမာဏ</span>
-                  <input name="amount" type="number" min="1" step="1" required />
-                </label>
-                <label>
-                  <span class="label-title">မှတ်ချက်</span>
-                  <input name="note" placeholder="ဥပမာ - Production အတွက်ထုတ်ပေး" />
-                </label>
-                <div class="form-actions wide">
-                  <button class="button primary" type="submit">Transfer / Give သိမ်းမယ်</button>
-                </div>
-              </form>
-
-              <form class="form-grid compact-form" id="adminDailyCashSaleForm" autocomplete="off">
-                <div class="wide panel-subhead">
-                  <div><p class="eyebrow">Daily Cash Closing</p><h3>Business Cash ပေါင်း / Expense Shortfall လျှော့ရန်</h3></div>
-                </div>
-                <label>
-                  <span class="label-title">ရောင်းသည့်ရက်</span>
-                  <input name="saleDate" type="date" min="2026-10-01" required />
-                </label>
-                <label>
-                  <span class="label-title">စာရင်းပိတ်လုပ်ဆောင်ချက်</span>
-                  <select name="settlementType">
-                    <option value="deposit">Business Cash ထဲ ပေါင်းမယ်</option>
-                    <option value="expense_shortfall">Expense Shortfall — Business Cash က လျှော့မယ်</option>
-                  </select>
-                </label>
-                <label>
-                  <span class="label-title">Business Cash Account</span>
-                  <select name="businessChannel">
-                    <option value="cash">Cash</option>
-                    <option value="kpay">KPay</option>
-                    <option value="aya_pay">AYA Pay</option>
-                    <option value="aya_banking">AYA Banking</option>
-                    <option value="wave">Wave</option>
-                    <option value="banking">Banking</option>
-                  </select>
-                </label>
-                <label>
-                  <span class="label-title">ငွေပမာဏ</span>
-                  <input name="amount" type="number" min="0" step="1" required />
-                </label>
-                <label class="wide">
-                  <span class="label-title">မှတ်ချက်</span>
-                  <input name="note" placeholder="ဥပမာ - Cash Expense ပိုသုံးထားသည့် လိုငွေ" />
-                </label>
-                <div class="form-actions wide">
-                  <button class="button primary" type="submit">Cash Closing သိမ်းမယ်</button>
-                </div>
-              </form>
             </div>
             </section>
 
-            <section class="admin-cash-step-panel" data-admin-cash-panel="production-transfer" role="tabpanel" hidden>
+            <section class="admin-cash-step-panel" data-admin-cash-panel="production-transfer" hidden>
               <div class="panel-subhead admin-cash-step-heading">
                 <div><p class="eyebrow">Production Cash In</p><h3>Business → Production Cash</h3></div>
               </div>
               <div class="admin-cash-daily-grid" id="adminBusinessTransferLedger"></div>
             </section>
 
-            <section class="admin-cash-step-panel" data-admin-cash-panel="summary-imports" role="tabpanel" hidden>
+            <section class="admin-cash-step-panel" data-admin-cash-panel="summary-imports" hidden>
               <div class="panel-subhead admin-cash-step-heading">
                 <div><p class="eyebrow">စာရင်းချုပ်မှ အလိုအလျောက်ဝင်လာသောစာရင်း</p><h3>Daily Summary မှ Cash Management သို့</h3></div>
               </div>
               <div class="admin-cash-daily-grid" id="adminCashSummaryImports"></div>
             </section>
 
-            <section class="admin-cash-step-panel" data-admin-cash-panel="business-added" role="tabpanel" hidden>
+            <section class="admin-cash-step-panel" data-admin-cash-panel="business-added" hidden>
               <div class="panel-subhead admin-cash-step-heading">
                 <div><p class="eyebrow">Business Cash ဝင်ငွေ</p><h3>Business ပေါင်းစာရင်း</h3></div>
               </div>
               <div class="admin-cash-daily-grid" id="adminCashBusinessAdded"></div>
             </section>
 
-            <section class="admin-cash-step-panel" data-admin-cash-panel="shortfall" role="tabpanel" hidden>
+            <section class="admin-cash-step-panel" data-admin-cash-panel="shortfall" hidden>
               <div class="panel-subhead admin-cash-step-heading">
                 <div><p class="eyebrow">Business Cash မှနုတ်ငွေ</p><h3>Expense Shortfall စာရင်း</h3></div>
               </div>
               <div class="admin-cash-daily-grid" id="adminCashShortfall"></div>
             </section>
 
-            <section class="admin-cash-step-panel" data-admin-cash-panel="ledger" role="tabpanel" hidden>
+            <section class="admin-cash-step-panel" data-admin-cash-panel="ledger" hidden>
               <div class="panel-subhead admin-cash-step-heading">
                 <div>
                   <p class="eyebrow">Other Cash Movements</p>
@@ -483,7 +471,7 @@
               <div class="admin-cash-daily-grid" id="adminCashLedger"></div>
             </section>
 
-            <section class="admin-cash-step-panel" data-admin-cash-panel="usage" role="tabpanel" hidden>
+            <section class="admin-cash-step-panel" data-admin-cash-panel="usage" hidden>
               <div class="panel-subhead admin-production-usage-heading">
                 <div>
                   <p class="eyebrow">Production Cash Usage</p>
@@ -507,7 +495,7 @@
                 </table>
               </div>
             </section>
-            <section class="admin-cash-step-panel admin-production-daily-section" data-admin-cash-panel="daily" role="tabpanel" aria-labelledby="adminProductionDailyTotalsTitle" hidden>
+            <section class="admin-cash-step-panel admin-production-daily-section" data-admin-cash-panel="daily" aria-labelledby="adminProductionDailyTotalsTitle" hidden>
               <div class="panel-subhead">
                 <div>
                   <p class="eyebrow">Daily Reconciliation</p>
