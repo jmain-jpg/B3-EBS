@@ -218,6 +218,13 @@ test("expenses support managed categories across entry, reporting, import, and e
   assert.match(app, /\["Delivery \/ Transport", "Delivery"\]/);
   assert.match(app, /\["Voucher Delivery", "Delivery"\]/);
   assert.match(app, /form\.category\.value === "Delivery"/);
+  const categoryCode = app.slice(app.indexOf("const defaultExpenseCategories"), app.indexOf("const codeFreeDescriptionKeywords"));
+  const normalizeCategories = vm.runInNewContext(`${categoryCode}\nconfiguredExpenseCategories`);
+  const migrated = Array.from(normalizeCategories(["Delivery / Transport", "Cake / Gift", "Marketing", "Uncategorized"]));
+  assert.equal(migrated.length, 7);
+  assert.ok(migrated.includes("Delivery"));
+  assert.deepEqual(Array.from(normalizeCategories(["Delivery", "Cake", "Other Delivery"])), ["Delivery", "Cake", "Other Delivery"]);
+  assert.match(app, /const categories = \[\.\.\.new Set\(\[\.\.\.state\.expenseCategories/);
   assert.match(app, /category: form\.category\.value \|\| "Uncategorized"/);
   assert.match(app, /previousExpenseCategoryFilter/);
   assert.match(app, /!selectedCategory \|\| expenseCategoryName\(expense\.category\) === selectedCategory/);

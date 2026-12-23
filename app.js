@@ -128,6 +128,16 @@ function expenseCategoryName(category) {
   return expenseCategoryAliases.get(name) || name || "Uncategorized";
 }
 
+function configuredExpenseCategories(saved) {
+  if (!Array.isArray(saved)) return [...defaultExpenseCategories];
+  const names = saved.map((name) => String(name || "").trim()).filter(Boolean);
+  // Delivery is pinned in the current settings. Older lists still contain
+  // retired defaults and categories inferred from historical records.
+  if (names.includes("Delivery")) return [...new Set(names.map(expenseCategoryName))];
+  const retired = new Set(["လစာ", "Marketing", "ပြုပြင်ထိန်းသိမ်း", "Uncategorized"]);
+  return [...new Set([...defaultExpenseCategories, ...names.filter((name) => !retired.has(name)).map(expenseCategoryName)])];
+}
+
 const codeFreeDescriptionKeywords = [
   "deli",
   "delivery",
@@ -979,10 +989,6 @@ function normalizeState(raw) {
   const expenses = Array.isArray(raw.expenses) ? raw.expenses : [];
   const productionOrders = Array.isArray(raw.productionOrders) ? raw.productionOrders : [];
   const staff = normalizeStaffList(raw.staff);
-  const expenseCategoryNames = [
-    ...(Array.isArray(raw.expenseCategories) ? raw.expenseCategories : defaultExpenseCategories),
-    ...expenses.map((expense) => expense.category).filter(Boolean),
-  ];
   const salePersonNames = Array.isArray(raw.salePersons) && raw.salePersons.length
     ? raw.salePersons.map((person) => (typeof person === "string" ? person : person.name)).filter(Boolean)
     : [
@@ -1048,7 +1054,7 @@ function normalizeState(raw) {
       amount: Number(expense.amount || 0),
       paidBy: expense.paidBy || expense.paymentType || "Cash",
     })),
-    expenseCategories: [...new Set(expenseCategoryNames.map((name) => String(name || "").trim()).filter(Boolean))],
+    expenseCategories: configuredExpenseCategories(raw.expenseCategories),
     productionOrders: productionOrders.map((order) => ({
       ...order,
       jobNumber: productionJobNumber(order),
@@ -3616,7 +3622,7 @@ function renderDropdowns() {
 
   if (els.expenseCategory) {
     const editingExpense = state.expenses.find((expense) => expense.id === editingExpenseId);
-    const categories = [...new Set([...defaultExpenseCategories, ...(editingExpense ? [expenseCategoryName(editingExpense.category)] : [])])];
+    const categories = [...new Set([...state.expenseCategories, ...(editingExpense ? [expenseCategoryName(editingExpense.category)] : [])])];
     populateSelect(
       els.expenseCategory,
       categories.map((name) => ({ value: name, label: name })),
@@ -3629,7 +3635,7 @@ function renderDropdowns() {
 
   if (els.expenseCategoryFilter) {
     const expenseFilterCategories = [...new Set([
-      ...defaultExpenseCategories,
+      ...state.expenseCategories,
       ...state.expenses.map((expense) => expenseCategoryName(expense.category)),
     ])].sort((a, b) => a.localeCompare(b));
     populateSelect(
@@ -8167,8 +8173,9 @@ function removeSubCategory(categoryId, subCategory) {
 
 function addExpenseCategory(form) {
   if (!hasPermission("settings")) return;
-  const name = form.name.value.trim();
-  if (!name) return;
+  const input = form.name.value.trim();
+  if (!input) return;
+  const name = expenseCategoryName(input);
   const exists = state.expenseCategories.some((category) => category.toLowerCase() === name.toLowerCase());
   if (!exists) state.expenseCategories.push(name);
   saveState();
@@ -8177,14 +8184,15 @@ function addExpenseCategory(form) {
 }
 
 function editExpenseCategory(currentName) {
-  if (!hasPermission("settings")) return;
+  if (!hasPermission("settings") || currentName === "Delivery") return;
   const existingCategory = state.expenseCategories.find((category) => category === currentName);
   if (!existingCategory) return;
 
   const enteredName = prompt("Expense category name အသစ်ထည့်ပါ", existingCategory);
   if (enteredName === null) return;
-  const nextName = enteredName.trim();
-  if (!nextName || nextName === existingCategory) return;
+  if (!enteredName.trim()) return;
+  const nextName = expenseCategoryName(enteredName);
+  if (nextName === existingCategory) return;
 
   const duplicate = state.expenseCategories.some(
     (category) => category !== existingCategory && category.toLowerCase() === nextName.toLowerCase()
@@ -8203,7 +8211,7 @@ function editExpenseCategory(currentName) {
   state.expenseCategories[categoryIndex] = nextName;
   let updatedExpenseCount = 0;
   state.expenses.forEach((expense) => {
-    if ((expense.category || "Uncategorized") !== existingCategory) return;
+    if (expenseCategoryName(expense.category) !== existingCategory || expense.deliverySaleId) return;
     expense.category = nextName;
     updatedExpenseCount += 1;
   });
@@ -8220,17 +8228,7 @@ function editExpenseCategory(currentName) {
 }
 
 function removeExpenseCategory(name) {
-  if (!hasPermission("settings")) return;
-  const isUsed = state.expenses.some((expense) => (expense.category || "Uncategorized") === name);
-  if (isUsed) {
-    showActionNotice({
-      type: "warning",
-      eyebrow: "Expense Category",
-      title: "Category ကိုဖျက်မရသေးပါ",
-      message: `${name} category သုံးထားသော expense records ရှိနေပါတယ်။`,
-    });
-    return;
-  }
+  if (!hasPermission("settings") || name === "Delivery") return;
   state.expenseCategories = state.expenseCategories.filter((category) => category !== name);
   saveState();
   renderAll();
@@ -11321,10 +11319,10 @@ function renderSettings() {
             (category) => `
               <div class="mini-row">
                 <span>${escapeHtml(category)}</span>
-                <div class="row-actions">
+                ${category === "Delivery" ? "" : `<div class="row-actions">
                   <button class="icon-button" type="button" data-edit-expense-category="${escapeHtml(category)}" title="Edit expense category" aria-label="Edit ${escapeHtml(category)}">${lucideMarkup("pencil")}</button>
-                  <button class="icon-button danger" type="button" data-remove-expense-category="${escapeHtml(category)}" title="Delete expense category" aria-label="Delete ${escapeHtml(category)}">${lucideMarkup("trash-2")}</button>
-                </div>
+                  <button class="icon-button danger" type="button" data-remove-expense-category="${escapeHtml(category)}" title="Hide from new expenses" aria-label="Hide ${escapeHtml(category)} from new expenses">${lucideMarkup("eye-off")}</button>
+                </div>`}
               </div>`
           )
           .join("")
@@ -12472,7 +12470,6 @@ function importExpenseRows(rows) {
     const amount = Number(row.amount || 0);
     if (!amount && !row.description) return;
     const category = row.category || "Uncategorized";
-    if (!state.expenseCategories.includes(category)) state.expenseCategories.push(category);
     state.expenses.unshift({
       id: uid("expense"),
       expenseDate: row.expenseDate || today,
