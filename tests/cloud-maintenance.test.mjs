@@ -212,10 +212,15 @@ test("expenses support managed categories across entry, reporting, import, and e
   assert.match(html, /id="expenseCategoryFilter"/);
   assert.match(html, /id="expenseCategoryForm"/);
   assert.match(html, /id="reportExpenseCategorySummary"/);
-  assert.match(app, /const defaultExpenseCategories = \[/);
+  const entryCategories = app.match(/const defaultExpenseCategories = (\[[\s\S]*?\]);/)?.[1];
+  assert.deepEqual([...entryCategories.matchAll(/"([^"]+)"/g)].map((match) => match[1]),
+    ["ပန်း / ကုန်ကြမ်း", "Cake", "Delivery", "ဝန်ထမ်းစရိတ်", "ဆိုင်အသုံးစရိတ်", "Boss အသုံးစရိတ်", "Refund"]);
+  assert.match(app, /\["Delivery \/ Transport", "Delivery"\]/);
+  assert.match(app, /\["Voucher Delivery", "Delivery"\]/);
+  assert.match(app, /form\.category\.value === "Delivery"/);
   assert.match(app, /category: form\.category\.value \|\| "Uncategorized"/);
   assert.match(app, /previousExpenseCategoryFilter/);
-  assert.match(app, /!selectedCategory \|\| \(expense\.category \|\| "Uncategorized"\) === selectedCategory/);
+  assert.match(app, /!selectedCategory \|\| expenseCategoryName\(expense\.category\) === selectedCategory/);
   assert.match(app, /expenseCategoryFilter\?\.addEventListener\("change", renderExpenseTable\)/);
   assert.match(styles, /\.expense-heading-controls/);
   assert.match(app, /function expenseTotalsByCategory\(expenses\)/);

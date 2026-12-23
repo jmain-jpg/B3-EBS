@@ -106,17 +106,27 @@ const paymentTypes = ["Cash", "KBZPay", "WavePay", "AYA Pay", "Bank Transfer"];
 const defaultFinanceAccounts = paymentTypes.map((name) => ({ name, openingDate: "", openingBalance: 0 }));
 const defaultExpenseCategories = [
   "ပန်း / ကုန်ကြမ်း",
-  "Cake / Gift",
-  "Delivery / Transport",
-  "ဝန်ထမ်းစားစရိတ်",
-  "အိမ်ငှား / မီး / ရေ",
-  "လစာ",
-  "Marketing",
-  "ပြုပြင်ထိန်းသိမ်း",
-  "Refund / ပြန်အမ်းငွေ",
-  "Other",
+  "Cake",
+  "Delivery",
+  "ဝန်ထမ်းစရိတ်",
+  "ဆိုင်အသုံးစရိတ်",
+  "Boss အသုံးစရိတ်",
+  "Refund",
 ];
-const voucherDeliveryCategory = "Voucher Delivery";
+const expenseCategoryAliases = new Map([
+  ["Delivery / Transport", "Delivery"],
+  ["Voucher Delivery", "Delivery"],
+  ["Cake / Gift", "Cake"],
+  ["ဝန်ထမ်းစားစရိတ်", "ဝန်ထမ်းစရိတ်"],
+  ["အိမ်ငှား / မီး / ရေ", "ဆိုင်အသုံးစရိတ်"],
+  ["Other", "Boss အသုံးစရိတ်"],
+  ["Refund / ပြန်အမ်းငွေ", "Refund"],
+]);
+
+function expenseCategoryName(category) {
+  const name = String(category || "").trim();
+  return expenseCategoryAliases.get(name) || name || "Uncategorized";
+}
 
 const codeFreeDescriptionKeywords = [
   "deli",
@@ -3605,7 +3615,8 @@ function renderDropdowns() {
   renderSalePerson();
 
   if (els.expenseCategory) {
-    const categories = [...new Set([...state.expenseCategories, ...(staffSessionEnabled ? [voucherDeliveryCategory] : [])])];
+    const editingExpense = state.expenses.find((expense) => expense.id === editingExpenseId);
+    const categories = [...new Set([...defaultExpenseCategories, ...(editingExpense ? [expenseCategoryName(editingExpense.category)] : [])])];
     populateSelect(
       els.expenseCategory,
       categories.map((name) => ({ value: name, label: name })),
@@ -3618,8 +3629,8 @@ function renderDropdowns() {
 
   if (els.expenseCategoryFilter) {
     const expenseFilterCategories = [...new Set([
-      ...state.expenseCategories,
-      ...state.expenses.map((expense) => expense.category || "Uncategorized"),
+      ...defaultExpenseCategories,
+      ...state.expenses.map((expense) => expenseCategoryName(expense.category)),
     ])].sort((a, b) => a.localeCompare(b));
     populateSelect(
       els.expenseCategoryFilter,
@@ -6951,8 +6962,12 @@ function deleteVoucher(id) {
   showSaleNotice("success", "Voucher ဖျက်ပြီးပါပြီ", `${sale.voucherNumber} ကိုဖျက်ပြီး Stock status ပြန်ဖွင့်ပြီးပါပြီ`);
 }
 
+function isDeliveryExpenseEntry(form) {
+  return staffSessionEnabled && !editingExpenseId && form.category.value === "Delivery";
+}
+
 function deliveryExpenseSelection(form) {
-  if (!staffSessionEnabled || form.category.value !== voucherDeliveryCategory) return {};
+  if (!isDeliveryExpenseEntry(form)) return {};
   const number = form.deliveryVoucher.value.trim().toLowerCase();
   const sale = number && state.sales.find((item) => String(item.voucherNumber).trim().toLowerCase() === number);
   const items = (sale?.items || []).filter((item) => !item.stockId && /^(?:deli(?:very)?\b|ပို့ခ|ပို့ဆောင်ခ)/iu.test(String(item.description || "").trim()));
@@ -6962,7 +6977,7 @@ function deliveryExpenseSelection(form) {
 
 function renderDeliveryExpenseFields() {
   const form = els.expenseForm;
-  const enabled = staffSessionEnabled && form.category.value === voucherDeliveryCategory;
+  const enabled = isDeliveryExpenseEntry(form);
   const fields = document.querySelector("#deliveryExpenseFields");
   fields.hidden = !enabled;
   form.deliveryVoucher.required = enabled;
@@ -7049,7 +7064,8 @@ function editExpense(id) {
   if (!expense || expense.deliverySaleId) return;
   editingExpenseId = id;
   els.expenseDate.value = expense.expenseDate;
-  els.expenseForm.category.value = expense.category || "Uncategorized";
+  renderDropdowns();
+  els.expenseForm.category.value = expenseCategoryName(expense.category);
   els.expenseForm.description.value = expense.description || "";
   els.expenseForm.amount.value = expense.amount || "";
   els.expenseForm.paidBy.value = expensePaidBy(expense);
@@ -7079,7 +7095,7 @@ function renderExpenseTable() {
   const selectedCategory = els.expenseCategoryFilter?.value || "";
   const rows = state.expenses
     .filter((expense) => expense.expenseDate === selectedDate)
-    .filter((expense) => !selectedCategory || (expense.category || "Uncategorized") === selectedCategory)
+    .filter((expense) => !selectedCategory || expenseCategoryName(expense.category) === selectedCategory)
     .sort((a, b) => byDateDesc(a, b, "createdAt"));
   const total = rows.reduce((sum, expense) => sum + Number(expense.amount || 0), 0);
   els.expenseTableTotal.textContent = money(total);
@@ -7092,7 +7108,7 @@ function renderExpenseTable() {
           (expense, index) => `
             <tr>
               <td>${index + 1}</td>
-              <td><span class="stock-badge">${escapeHtml(expense.category || "Uncategorized")}</span></td>
+              <td><span class="stock-badge">${escapeHtml(expenseCategoryName(expense.category))}</span></td>
               <td>${escapeHtml(expense.description || "-")}${expense.deliverySaleId ? `<br>${voucherPopupButton(state.sales.find((sale) => sale.id === expense.deliverySaleId), expense.deliveryVoucherNumber)}<br><small>Customer Deli ခ ${money(expense.deliveryCharge)} · ကွာဟချက် ${money(expense.amount - expense.deliveryCharge)}${expense.deliveryReason ? ` · ${escapeHtml(expense.deliveryReason)}` : ""}<br>${escapeHtml(expense.createdBy || "")} · ${escapeHtml(expense.createdAt || "")}</small>` : ""}</td>
               <td>${escapeHtml(expensePaidBy(expense))}</td>
               <td><strong>${money(expense.amount)}</strong></td>
@@ -9486,7 +9502,7 @@ function expenseTotalsByPayment(expenses) {
 
 function expenseTotalsByCategory(expenses) {
   return expenses.reduce((map, expense) => {
-    const category = expense.category || "Uncategorized";
+    const category = expenseCategoryName(expense.category);
     map[category] = (map[category] || 0) + Number(expense.amount || 0);
     return map;
   }, {});
@@ -10874,7 +10890,7 @@ function renderFinance() {
     )
     .join("");
 
-  const expenseGrouped = groupSum(expenses, (expense) => expense.category || "Uncategorized", (expense) => expense.amount);
+  const expenseGrouped = groupSum(expenses, (expense) => expenseCategoryName(expense.category), (expense) => expense.amount);
   const expenseEntries = Object.entries(expenseGrouped).sort((a, b) => Number(b[1]) - Number(a[1]));
   els.financeExpenseBreakdown.innerHTML = expenseEntries.length
     ? expenseEntries
@@ -11330,7 +11346,7 @@ function renderHistory() {
     .slice(0, 6)
     .map(
       (expense) =>
-        `<div class="mini-row"><span>${escapeHtml(expense.expenseDate)} • ${escapeHtml(expense.category || "Uncategorized")} • ${escapeHtml(expensePaidBy(expense))}<br>${escapeHtml(expense.description || "-")}</span><strong>${money(expense.amount)}</strong></div>`
+        `<div class="mini-row"><span>${escapeHtml(expense.expenseDate)} • ${escapeHtml(expenseCategoryName(expense.category))} • ${escapeHtml(expensePaidBy(expense))}<br>${escapeHtml(expense.description || "-")}</span><strong>${money(expense.amount)}</strong></div>`
     );
 
   els.salesHistory.innerHTML = salesRows.length ? salesRows.join("") : `<div class="empty">Sale record မရှိသေးပါ</div>`;
@@ -12184,8 +12200,9 @@ function exportRows({ exportType, startDate, endDate, stockStatus, salePerson = 
   if (exportType === "summary_expenses") {
     const expenses = state.expenses.filter((expense) => inDateRange(expense.expenseDate, startDate, endDate));
     const grouped = expenses.reduce((map, expense) => {
-      const key = `${expense.category || "Uncategorized"}||${expense.description || "-"}||${expensePaidBy(expense)}`;
-      if (!map[key]) map[key] = { category: expense.category || "Uncategorized", description: expense.description || "-", paidBy: expensePaidBy(expense), amount: 0 };
+      const category = expenseCategoryName(expense.category);
+      const key = `${category}||${expense.description || "-"}||${expensePaidBy(expense)}`;
+      if (!map[key]) map[key] = { category, description: expense.description || "-", paidBy: expensePaidBy(expense), amount: 0 };
       map[key].amount += Number(expense.amount || 0);
       return map;
     }, {});
@@ -12201,7 +12218,7 @@ function exportRows({ exportType, startDate, endDate, stockStatus, salePerson = 
     headers: ["Date", "Category", "Description", "Payment Method", "Amount"],
     rows: state.expenses
       .filter((expense) => inDateRange(expense.expenseDate, startDate, endDate))
-      .map((expense) => [expense.expenseDate, expense.category || "Uncategorized", expense.description, expensePaidBy(expense), expense.amount]),
+      .map((expense) => [expense.expenseDate, expenseCategoryName(expense.category), expense.description, expensePaidBy(expense), expense.amount]),
   };
 }
 
@@ -13286,12 +13303,8 @@ els.salePaymentLineList.addEventListener("click", (event) => {
 
 els.expenseForm.addEventListener("submit", (event) => {
   event.preventDefault();
-  if (staffSessionEnabled && event.currentTarget.category.value === voucherDeliveryCategory) {
-    if (!editingExpenseId) void saveDeliveryExpense(event.currentTarget);
-    else {
-      els.expenseSyncStatus.hidden = false;
-      els.expenseSyncStatus.textContent = "Voucher Delivery ကို Expense အသစ်အဖြစ် ထည့်ပါ။";
-    }
+  if (isDeliveryExpenseEntry(event.currentTarget)) {
+    void saveDeliveryExpense(event.currentTarget);
     return;
   }
   addExpense(event.currentTarget);
@@ -13303,6 +13316,7 @@ els.expenseDate.addEventListener("change", (event) => {
   editingExpenseId = "";
   els.expenseForm.reset();
   els.expenseDate.value = selectedDate;
+  renderDropdowns();
   renderDeliveryExpenseFields();
   setButtonIconLabel(els.expenseForm.querySelector("button[type=\"submit\"]"), "plus", "Expense ထည့်မယ်");
   renderExpenseTable();
