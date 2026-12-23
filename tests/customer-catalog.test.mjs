@@ -71,6 +71,6 @@ test("staff can reserve bouquets and cashier blocks reserved products", async ()
   assert.match(app, /Customer catalog မှာ ဒီပန်းစည်း မပေါ်တော့ပါ/);
   assert.match(app, /stockItem\.status === "reserved"/);
   assert.match(app, /data-action="reserve"/);
-  assert.match(app, /item\.status !== "sold"\)\)\n    \.map\(\(item\) => \(\{ stockId:/);
+  assert.match(app, /item\.status !== "sold"\)\)\r?\n    \.map\(\(item\) => \(\{ stockId:/);
   assert.match(app, /else if \(item\.status !== "sold"\) \{\s*totals\.bouquetCash \+= stockUnitCost\(item\);/);
 });
