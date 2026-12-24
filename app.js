@@ -7120,7 +7120,7 @@ function renderExpenseTable() {
     ? rows
         .map(
           (expense, index) => `
-            <tr>
+            <tr class="expense-record">
               <td>${index + 1}</td>
               <td><span class="stock-badge">${escapeHtml(expenseCategoryName(expense.category))}</span></td>
               <td>${escapeHtml(expense.description || "-")}${expense.deliverySaleId ? `<br>${voucherPopupButton(state.sales.find((sale) => sale.id === expense.deliverySaleId), expense.deliveryVoucherNumber)}<br><small>Customer Deli ခ ${money(expense.deliveryCharge)} · ကွာဟချက် ${money(expense.amount - expense.deliveryCharge)}${expense.deliveryReason ? ` · ${escapeHtml(expense.deliveryReason)}` : ""}<br>${escapeHtml(expense.createdBy || "")} · ${escapeHtml(expense.createdAt || "")}</small>` : ""}</td>
@@ -7138,9 +7138,9 @@ function renderExpenseTable() {
         .join("")
     : `<tr><td colspan="6"><div class="empty">${escapeHtml(selectedDate)}${selectedCategory ? ` • ${escapeHtml(selectedCategory)}` : ""} အတွက် Expense မရှိသေးပါ</div></td></tr>`;
   const grouped = Object.entries(expenseTotalsByPayment(rows)).sort((a, b) => Number(b[1]) - Number(a[1]));
-  els.expensePaymentSummary.innerHTML = grouped.length
-    ? grouped.map(([type, amount]) => `<tr><td>${escapeHtml(type)}</td><td><strong>${money(amount)}</strong></td></tr>`).join("")
-    : `<tr><td colspan="2"><div class="empty">Payment method အလိုက် expense မရှိသေးပါ</div></td></tr>`;
+  els.expensePaymentSummary.innerHTML = grouped
+    .map(([type, amount]) => `<li><span>${escapeHtml(type)}</span><strong>${money(amount)}</strong></li>`)
+    .join("");
 }
 
 function addCashFloatAllocation(form) {

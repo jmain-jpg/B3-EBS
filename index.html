@@ -1495,7 +1495,7 @@
                 <input name="deliveryReason" maxlength="500" />
               </label>
             </div>
-            <label class="wide">
+            <label class="expense-description-field">
               Description
               <input name="description" placeholder="ဘာအတွက်သုံးလိုက်လဲ" required />
             </label>
@@ -1518,19 +1518,9 @@
             </div>
             <p class="wide" id="expenseSyncStatus" role="status" hidden></p>
           </form>
+          <ul id="expensePaymentSummary" role="list" aria-label="Expense totals by payment method"></ul>
           <div class="table-wrap expense-table-wrap">
-            <table class="compact-record-table">
-              <thead>
-                <tr>
-                  <th>Payment Method</th>
-                  <th>Outgoing Total</th>
-                </tr>
-              </thead>
-              <tbody id="expensePaymentSummary"></tbody>
-            </table>
-          </div>
-          <div class="table-wrap expense-table-wrap">
-            <table class="compact-record-table">
+            <table class="compact-record-table" role="table" aria-label="Daily expenses">
               <thead>
                 <tr>
                   <th>No.</th>
