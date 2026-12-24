@@ -382,7 +382,7 @@ test("cash float restarts on September 16 and deducts money bouquet items", asyn
   assert.match(app, /previousTotals\.productionAvailable/);
   assert.match(app, /Closing Balance ကို အလိုအလျောက်ယူထားသည်/);
   assert.match(app, /2026-09-16 မှ စတင်သော မူလ Production Cash စာရင်း/);
-  assert.match(app, /#adminCashSection"\)\?\.addEventListener\("change"/);
+  assert.match(app, /els\.adminCashSection\?\.addEventListener\("change"/);
   assert.match(app, /productionCashUsageRows\(month\)/);
   assert.match(app, /const BUSINESS_CASH_CHANNELS = \[/);
   assert.match(app, /function normalizeBusinessCashBalances\(rawBalances, legacyCash = 0\)/);
@@ -452,7 +452,7 @@ test("dashboard and report COGS preserve pending bouquet cash before and after c
   const [html, app] = await Promise.all([read("index.html"), read("app.js")]);
   assert.match(html, /<span>Cost of Goods Sold<\/span>/);
   assert.doesNotMatch(html, /Cost of Goods Sold \(Bouquet Cash\)/);
-  assert.match(app, /const costTotal = soldItemCostInCurrentPeriod\(\)/);
+  assert.match(app, /const costTotal = soldItemCostForSales\(sales\)/);
   assert.match(app, /cashReceived - costTotal - expenseTotal/);
   assert.match(app, /Total Cost of Goods Sold/);
   assert.match(app, /function savedSaleItemUnitCost\(item\)[\s\S]*pendingBouquetCash[\s\S]*savedUnitCost/);

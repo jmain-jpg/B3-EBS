@@ -612,6 +612,7 @@ const els = {
   cashFloatEquation: document.querySelector("#cashFloatEquation"),
   cashFloatLedger: document.querySelector("#cashFloatLedger"),
   adminCashManager: document.querySelector("#adminCashManager"),
+  adminCashSection: document.querySelector("#adminCashSection"),
   adminCashMonth: document.querySelector("#adminCashMonth"),
   adminCashPreviousMonth: document.querySelector("#adminCashPreviousMonth"),
   adminCashNextMonth: document.querySelector("#adminCashNextMonth"),
@@ -3591,64 +3592,71 @@ function renderPermissions() {
   });
 }
 
-function renderDropdowns() {
-  renderBouquetShapeOptions(els.stockForm);
-  const previousCategory = els.stockCategory.value;
-  const previousExpenseCategory = els.expenseCategory?.value;
-  const previousExpenseCategoryFilter = els.expenseCategoryFilter?.value;
-  const previousInventoryCategory = els.inventoryCategoryFilter.value;
-  const previousInventorySubCategory = els.inventorySubCategoryFilter.value;
-
-  populateSelect(
-    els.stockCategory,
-    state.categories.map((category) => ({ value: category.name, label: category.name })),
-    "အမျိုးအစားရွေးပါ"
-  );
-  if (previousCategory) els.stockCategory.value = previousCategory;
-  renderSubcategories();
-
-  populateSelect(
-    els.stockFlorist,
-    stockFloristOptions(),
-    "Florist ရွေးပါ"
-  );
-  populateSelect(
-    els.editStockFlorist,
-    stockFloristOptions(),
-    "Choose florist"
-  );
-
-  renderSalePerson();
-
-  if (els.expenseCategory) {
-    const editingExpense = state.expenses.find((expense) => expense.id === editingExpenseId);
-    const categories = [...new Set([...state.expenseCategories, ...(editingExpense ? [expenseCategoryName(editingExpense.category)] : [])])];
+function renderDropdowns(view = activeRenderView) {
+  if (view === "stock") {
+    renderBouquetShapeOptions(els.stockForm);
+    const previousCategory = els.stockCategory.value;
     populateSelect(
-      els.expenseCategory,
-      categories.map((name) => ({ value: name, label: name })),
-      "Expense category ရွေးပါ"
+      els.stockCategory,
+      state.categories.map((category) => ({ value: category.name, label: category.name })),
+      "အမျိုးအစားရွေးပါ"
     );
-    if (previousExpenseCategory && categories.includes(previousExpenseCategory)) {
-      els.expenseCategory.value = previousExpenseCategory;
+    if (previousCategory) els.stockCategory.value = previousCategory;
+    renderSubcategories();
+
+    populateSelect(
+      els.stockFlorist,
+      stockFloristOptions(),
+      "Florist ရွေးပါ"
+    );
+    renderStockCashValueField();
+  }
+
+  if (view === "expense") {
+    const previousExpenseCategory = els.expenseCategory?.value;
+    const previousExpenseCategoryFilter = els.expenseCategoryFilter?.value;
+    if (els.expenseCategory) {
+      const editingExpense = state.expenses.find((expense) => expense.id === editingExpenseId);
+      const categories = [...new Set([...state.expenseCategories, ...(editingExpense ? [expenseCategoryName(editingExpense.category)] : [])])];
+      populateSelect(
+        els.expenseCategory,
+        categories.map((name) => ({ value: name, label: name })),
+        "Expense category ရွေးပါ"
+      );
+      if (previousExpenseCategory && categories.includes(previousExpenseCategory)) {
+        els.expenseCategory.value = previousExpenseCategory;
+      }
+    }
+
+    if (els.expenseCategoryFilter) {
+      const expenseFilterCategories = [...new Set([
+        ...state.expenseCategories,
+        ...state.expenses.map((expense) => expenseCategoryName(expense.category)),
+      ])].sort((a, b) => a.localeCompare(b));
+      populateSelect(
+        els.expenseCategoryFilter,
+        expenseFilterCategories.map((name) => ({ value: name, label: name })),
+        "Category အားလုံး"
+      );
+      if (previousExpenseCategoryFilter && expenseFilterCategories.includes(previousExpenseCategoryFilter)) {
+        els.expenseCategoryFilter.value = previousExpenseCategoryFilter;
+      }
     }
   }
 
-  if (els.expenseCategoryFilter) {
-    const expenseFilterCategories = [...new Set([
-      ...state.expenseCategories,
-      ...state.expenses.map((expense) => expenseCategoryName(expense.category)),
-    ])].sort((a, b) => a.localeCompare(b));
+  if (["inventory", "shop-inventory", "stock-inventory"].includes(view)) {
+    const previousInventoryCategory = els.inventoryCategoryFilter.value;
+    const previousInventorySubCategory = els.inventorySubCategoryFilter.value;
     populateSelect(
-      els.expenseCategoryFilter,
-      expenseFilterCategories.map((name) => ({ value: name, label: name })),
-      "Category အားလုံး"
+      els.inventoryCategoryFilter,
+      state.categories.map((category) => ({ value: category.name, label: category.name })),
+      "All Categories"
     );
-    if (previousExpenseCategoryFilter && expenseFilterCategories.includes(previousExpenseCategoryFilter)) {
-      els.expenseCategoryFilter.value = previousExpenseCategoryFilter;
-    }
+    if (previousInventoryCategory) els.inventoryCategoryFilter.value = previousInventoryCategory;
+    renderInventorySubcategoryFilter(previousInventorySubCategory);
   }
 
-  if (activeRenderView === "sticker") {
+  if (view === "sticker") {
     populateSelect(
       els.stickerStockSelect,
       state.stock
@@ -3665,28 +3673,26 @@ function renderDropdowns() {
       .map((item) => `<option value="${escapeHtml(item.productCode)}">${escapeHtml(item.description || "")}</option>`)
       .join("");
   } else {
-    els.stickerStockSelect.replaceChildren();
-    els.stickerCodeOptions.replaceChildren();
+    if (els.stickerStockSelect.firstChild) els.stickerStockSelect.replaceChildren();
+    if (els.stickerCodeOptions.firstChild) els.stickerCodeOptions.replaceChildren();
   }
-  if (els.stockSkuOptions) {
+
+  if (view === "stock" && els.stockSkuOptions) {
     els.stockSkuOptions.innerHTML = state.stock
       .filter((item) => item.itemType === "sku")
       .sort((a, b) => String(a.productCode || "").localeCompare(String(b.productCode || ""), undefined, { numeric: true }))
       .map((item) => `<option value="${escapeHtml(item.productCode)}" label="${escapeHtml(isCashInventoryItem(item) ? `${item.description || ""} | Non-stock` : `${item.description || ""} | Available ${item.quantityAvailable || 0}`)}"></option>`)
       .join("");
+  } else if (els.stockSkuOptions?.firstChild) {
+    els.stockSkuOptions.replaceChildren();
   }
-  if (activeRenderView === "sale") renderSaleCodeOptions();
-  else els.saleProductCodeOptions?.replaceChildren();
 
-  populateSelect(
-    els.inventoryCategoryFilter,
-    state.categories.map((category) => ({ value: category.name, label: category.name })),
-    "All Categories"
-  );
-  if (previousInventoryCategory) els.inventoryCategoryFilter.value = previousInventoryCategory;
-  renderInventorySubcategoryFilter(previousInventorySubCategory);
-  renderStockEditCategoryOptions();
-  renderStockCashValueField();
+  if (view === "sale") {
+    renderSalePerson();
+    renderSaleCodeOptions();
+  } else if (els.saleProductCodeOptions?.firstChild) {
+    els.saleProductCodeOptions.replaceChildren();
+  }
 }
 
 function renderSaleCodeOptions() {
@@ -4656,6 +4662,7 @@ function editStock(id) {
 
   editingStockId = id;
   editStockPhotoDraft = null;
+  populateSelect(els.editStockFlorist, stockFloristOptions(), "Choose florist");
   renderStockEditCategoryOptions(item.category, item.subCategory || "");
   renderStockBouquetFields(els.stockEditForm, false, false);
   const bouquet = editableMoneyBouquet(item);
@@ -4858,7 +4865,7 @@ function renderSaleItemMode() {
   });
   els.saleProductCode.placeholder = "Product code / SKU (optional)";
   els.manualDescription.placeholder = "Code မရှိရင် Item အမည်ရေးပါ";
-  renderSaleCodeOptions();
+  if (activeRenderView === "sale") renderSaleCodeOptions();
   renderStockLookup();
 }
 
@@ -7736,7 +7743,29 @@ function renderAdminCashManager() {
   const shortage = Object.values(accountTotals.businessByChannel).some((amount) => amount < 0) || accountTotals.personalAvailable < 0 || accountTotals.productionAvailable < 0;
   els.adminCashStatus.textContent = shortage ? `${month} Cash account တစ်ခုတွင် လက်ကျန်မလုံလောက်ပါ` : `${monthStart} မှစတင်သော လစဉ်စာရင်း`;
   els.adminCashStatus.dataset.state = shortage ? "error" : "ok";
+  renderAdminCashSection();
+}
 
+function renderAdminCashSection() {
+  const month = selectedAdminCashMonth();
+  const selected = els.adminCashSection.value;
+  const bodies = {
+    "production-transfer": els.adminBusinessTransferLedger,
+    "summary-imports": els.adminCashSummaryImports,
+    "business-added": els.adminCashBusinessAdded,
+    shortfall: els.adminCashShortfall,
+    ledger: els.adminCashLedger,
+    usage: els.adminProductionCashUsage,
+    daily: els.adminProductionDailyTotals,
+  };
+  Object.entries(bodies).forEach(([section, body]) => {
+    if (section !== selected && body?.firstChild) body.replaceChildren();
+  });
+  if (selected === "accounts") return;
+  if (selected === "usage" || selected === "daily") {
+    renderAdminProductionCashDetails(selected, month);
+    return;
+  }
   const legacyRows = (state.cashFloatAllocations || [])
     .filter((item) => dateInCashMonth(item.allocationDate, month))
     .map((item) => ({
@@ -7822,14 +7851,21 @@ function renderAdminCashManager() {
       `;
     }).join("");
   };
-  els.adminBusinessTransferLedger.innerHTML = ledgerCardsHtml(businessTransferRows, `${month} အတွက် Business → Production Cash transfer မရှိသေးပါ`);
-  els.adminCashSummaryImports.innerHTML = ledgerCardsHtml(summaryImportRows, `${month} အတွက် စာရင်းချုပ်မှဝင်လာသော စာရင်းမရှိသေးပါ`);
-  els.adminCashBusinessAdded.innerHTML = ledgerCardsHtml(businessAddedRows, `${month} အတွက် Business ပေါင်းစာရင်းမရှိသေးပါ`);
-  els.adminCashShortfall.innerHTML = ledgerCardsHtml(shortfallRows, `${month} အတွက် Shortfall စာရင်းမရှိသေးပါ`);
-  els.adminCashLedger.innerHTML = ledgerCardsHtml(otherCashRows, `${month} အတွက် အခြား Cash movement မရှိသေးပါ`);
+  const ledgers = {
+    "production-transfer": [businessTransferRows, "Business → Production Cash transfer"],
+    "summary-imports": [summaryImportRows, "စာရင်းချုပ်မှဝင်လာသော စာရင်း"],
+    "business-added": [businessAddedRows, "Business ပေါင်းစာရင်း"],
+    shortfall: [shortfallRows, "Shortfall စာရင်း"],
+    ledger: [otherCashRows, "အခြား Cash movement"],
+  };
+  const [ledgerRows, label] = ledgers[selected];
+  bodies[selected].innerHTML = ledgerCardsHtml(ledgerRows, `${month} အတွက် ${label} မရှိသေးပါ`);
+}
 
+function renderAdminProductionCashDetails(section, month) {
   const usageRows = productionCashUsageRows(month);
-  els.adminProductionCashUsage.innerHTML = usageRows.length
+  if (section === "usage") {
+    els.adminProductionCashUsage.innerHTML = usageRows.length
     ? usageRows.map((row) => `
         <tr>
           <td>${escapeHtml(row.date)}</td>
@@ -7841,6 +7877,8 @@ function renderAdminCashManager() {
         </tr>
       `).join("")
     : `<tr><td colspan="6"><div class="empty">${month} အတွက် Production Cash အသုံးမရှိသေးပါ</div></td></tr>`;
+    return;
+  }
 
   const dailyTotals = productionCashUsageDailyTotals(usageRows);
   els.adminProductionDailyTotals.innerHTML = dailyTotals.length
@@ -8236,6 +8274,15 @@ function removeExpenseCategory(name) {
 }
 
 function renderMetrics() {
+  const isAdminDashboard = currentStaff()?.role === "admin";
+  if (els.dashboardLegacyHeader) els.dashboardLegacyHeader.hidden = isAdminDashboard;
+  if (els.dashboardMetricGrid) els.dashboardMetricGrid.hidden = isAdminDashboard;
+  if (els.dashboardHistoryPanel) {
+    els.dashboardHistoryPanel.hidden = isAdminDashboard || !hasPermission("sale");
+  }
+  renderAdminCashManager();
+  if (isAdminDashboard) return;
+
   const todayPayments = allPayments().filter((payment) => payment.paymentDate === today);
   const todayExpenses = state.expenses.filter((expense) => expense.expenseDate === today);
   const cashReceived = paymentTotal(todayPayments);
@@ -8253,13 +8300,6 @@ function renderMetrics() {
   els.metricNet.textContent = money(cashReceived - costTotal - expenseTotal);
   els.metricProductionPending.textContent = pendingProduction;
   els.metricFulfillmentDue.textContent = fulfillmentDue;
-  const isAdminDashboard = currentStaff()?.role === "admin";
-  if (els.dashboardLegacyHeader) els.dashboardLegacyHeader.hidden = isAdminDashboard;
-  if (els.dashboardMetricGrid) els.dashboardMetricGrid.hidden = isAdminDashboard;
-  if (els.dashboardHistoryPanel) {
-    els.dashboardHistoryPanel.hidden = isAdminDashboard || !hasPermission("sale");
-  }
-  renderAdminCashManager();
 }
 
 function quickActionsForCurrentRole() {
@@ -9303,7 +9343,7 @@ async function startProductionCodeEntry(orderId) {
   els.stockForm.salePrice.value = Number(target.item.unitPrice ?? target.item.price ?? 0) || "";
   stockPhotoDraft = null;
   els.stockPhotoInput.value = "";
-  renderDropdowns();
+  renderDropdowns("stock");
   const preferredCategory = String(target.item.category || "");
   if (state.categories.some((category) => category.name === preferredCategory)) {
     els.stockCategory.value = preferredCategory;
@@ -9515,19 +9555,20 @@ function saleBalance(sale) {
   return Math.max(0, saleOutstanding(sale));
 }
 
-function allPayments() {
-  return state.sales.flatMap((sale) =>
-    (sale.payments || []).map((payment) => ({
-      ...payment,
-      saleId: sale.id,
-      voucherNumber: sale.voucherNumber,
-      salePerson: sale.salePerson,
-    }))
-  );
+function allPayments(matches = null) {
+  const payments = [];
+  for (const sale of state.sales) {
+    for (const payment of sale.payments || []) {
+      if (!matches || matches(payment)) {
+        payments.push({ ...payment, saleId: sale.id, voucherNumber: sale.voucherNumber, salePerson: sale.salePerson });
+      }
+    }
+  }
+  return payments;
 }
 
 function periodPayments() {
-  return allPayments().filter((payment) => isInPeriod(payment.paymentDate));
+  return allPayments((payment) => isInPeriod(payment.paymentDate));
 }
 
 function paidSaleIdsForPayments(payments) {
@@ -9535,9 +9576,14 @@ function paidSaleIdsForPayments(payments) {
 }
 
 function firstPaymentDate(sale) {
-  return [...(sale.payments || [])]
-    .filter((payment) => Number(payment.amount || 0) > 0)
-    .sort((a, b) => String(a.paymentDate || "").localeCompare(String(b.paymentDate || "")))[0]?.paymentDate;
+  let first;
+  for (const payment of sale.payments || []) {
+    if (Number(payment.amount || 0) > 0 && (!first ||
+        String(payment.paymentDate || "").localeCompare(String(first.paymentDate || "")) < 0)) {
+      first = payment;
+    }
+  }
+  return first?.paymentDate;
 }
 
 function saleCostDate(sale) {
@@ -9601,10 +9647,6 @@ function soldItemCostForSales(sales) {
     if (!firstPaymentDate(sale)) return sum;
     return sum + saleProductionCost(sale);
   }, 0);
-}
-
-function soldItemCostInCurrentPeriod() {
-  return soldItemCostForSales(state.sales.filter((sale) => isInPeriod(saleCostDate(sale))));
 }
 
 function cashBouquetValueForSales(sales) {
@@ -10379,8 +10421,7 @@ function dailyTransferBreakdown(transferDate, includeEmpty = false) {
     ["wave", { businessChannel: "wave", label: "Wave", received: 0, expense: 0 }],
     ["banking", { businessChannel: "banking", label: "Banking", received: 0, expense: 0 }],
   ]);
-  allPayments()
-    .filter((payment) => payment.paymentDate === transferDate)
+  allPayments((payment) => payment.paymentDate === transferDate)
     .forEach((payment) => {
       const channel = dailyTransferPaymentChannel(payment.paymentType);
       if (rowsByChannel.has(channel)) rowsByChannel.get(channel).received += Number(payment.amount || 0);
@@ -10476,8 +10517,7 @@ function renderDailyTransferPanel() {
 
   const rows = dailyTransferEditableRows(transferDate);
   const completed = dailyTransferForDate(transferDate);
-  const sourceRows = dailyTransferBreakdown(transferDate);
-  const sourceChanged = completed && dailyTransferFingerprint(completed.rows) !== dailyTransferFingerprint(sourceRows);
+  const sourceChanged = completed && dailyTransferFingerprint(completed.rows) !== dailyTransferFingerprint(rows);
   const totalReceived = rows.reduce((sum, row) => sum + row.received, 0);
   const totalExpense = rows.reduce((sum, row) => sum + row.expense, 0);
   const totalAdjustment = rows.reduce((sum, row) => sum + row.adjustment, 0);
@@ -10615,7 +10655,7 @@ function renderSummary() {
   const expenses = state.expenses.filter((expense) => isInPeriod(expense.expenseDate));
   const payments = periodPayments();
   const cashReceived = paymentTotal(payments);
-  const costTotal = soldItemCostInCurrentPeriod();
+  const costTotal = soldItemCostForSales(sales);
   const expenseTotal = expenses.reduce((sum, expense) => sum + Number(expense.amount || 0), 0);
 
   els.summarySale.textContent = money(cashReceived);
@@ -11104,7 +11144,7 @@ function renderExpenseCategorySummary(expenses) {
     : `<div class="empty">ဒီ period အတွက် expense category မရှိသေးပါ</div>`;
 }
 
-function renderPaymentDetailList(payments, paymentType = "") {
+function renderPaymentDetailList(payments, paymentType = "", visibleCount = 50) {
   if (!paymentType) {
     els.paymentDetailList.innerHTML = "";
     return;
@@ -11116,13 +11156,14 @@ function renderPaymentDetailList(payments, paymentType = "") {
   els.paymentDetailList.innerHTML = rows.length
     ? [
         `<h3>${escapeHtml(paymentType)} Voucher Breakdown</h3>`,
-        ...rows.map(
+        ...rows.slice(0, visibleCount).map(
           (payment) =>
             `<button class="mini-row payment-voucher-row" type="button" data-summary-voucher="${payment.saleId}">
               <span>${escapeHtml(payment.paymentDate)} • ${escapeHtml(payment.voucherNumber)}<br>${escapeHtml(payment.salePerson || "-")}</span>
               <strong>${money(payment.amount)}</strong>
             </button>`
         ),
+        ...(rows.length > visibleCount ? [`<button class="button secondary" type="button" data-more-report-payments="${escapeHtml(paymentType)}" data-payment-count="${visibleCount + 50}">နောက်ထပ်ကြည့်ရန် · ${visibleCount}/${rows.length}</button>`] : []),
       ].join("")
     : "";
 }
@@ -12572,7 +12613,10 @@ function renderActiveView() {
   }
   switch (sectionView) {
     case "home": renderHome(); break;
-    case "dashboard": renderMetrics(); renderHistory(); break;
+    case "dashboard":
+      renderMetrics();
+      if (!els.dashboardHistoryPanel?.hidden) renderHistory();
+      break;
     case "stock": renderStockCashValueField(); break;
     case "sticker": renderSticker(); break;
     case "sale": updateSaleStepNav(); renderSaleItems(); renderVoucherPaymentDetails(); renderSaleDrafts(); break;
@@ -12847,8 +12891,6 @@ document.querySelectorAll(".side-nav a").forEach((link) => {
 function openHomeRoot() {
   activeHomeGroup = "";
   goToView("home");
-  renderHome();
-  showView("home");
   window.scrollTo({ top: 0, behavior: "smooth" });
 }
 
@@ -12865,8 +12907,6 @@ function returnToHomeGroup() {
   }
   activeHomeGroup = homeGroupForView(currentView);
   goToView("home");
-  renderHome();
-  showView("home");
   window.scrollTo({ top: 0, behavior: "smooth" });
 }
 
@@ -12881,7 +12921,6 @@ els.homeGroupGrid?.addEventListener("click", (event) => {
   const button = event.target.closest("[data-home-group]");
   if (!button) return;
   activeHomeGroup = button.dataset.homeGroup;
-  renderHome();
   showView("home");
   window.scrollTo({ top: 0, behavior: "smooth" });
 });
@@ -13394,12 +13433,13 @@ function moveAdminCashMonth(offset) {
 }
 els.adminCashPreviousMonth?.addEventListener("click", () => moveAdminCashMonth(-1));
 els.adminCashNextMonth?.addEventListener("click", () => moveAdminCashMonth(1));
-document.querySelector("#adminCashSection")?.addEventListener("change", (event) => {
+els.adminCashSection?.addEventListener("change", (event) => {
   document.querySelectorAll("[data-admin-cash-panel]").forEach((panel) => {
     const isActive = panel.dataset.adminCashPanel === event.currentTarget.value;
     panel.hidden = !isActive;
     panel.classList.toggle("is-active", isActive);
   });
+  renderAdminCashSection();
 });
 document.querySelector("#adminCashEntryType")?.addEventListener("change", (event) => {
   const transfer = event.currentTarget.value === "transfer";
@@ -14024,6 +14064,11 @@ els.paymentSummary.addEventListener("click", (event) => {
 });
 
 els.paymentDetailList.addEventListener("click", (event) => {
+  const more = event.target.closest("[data-more-report-payments]");
+  if (more) {
+    renderPaymentDetailList(periodPayments(), more.dataset.moreReportPayments, Number(more.dataset.paymentCount));
+    return;
+  }
   const button = event.target.closest("[data-summary-voucher]");
   if (!button) return;
   openPaymentHistoryModal(button.dataset.summaryVoucher);

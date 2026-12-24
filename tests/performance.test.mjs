@@ -40,6 +40,39 @@ test('Back from the Admin Home Reports shortcut returns to the main Home menu', 
   assert.equal(homeOpened, 1);
 });
 
+test('Home leaves inactive stock and sale dropdowns unbuilt', () => {
+  const cleared = [];
+  const optionList = (id) => ({ firstChild: {}, replaceChildren: () => cleared.push(id) });
+  const ctx = context(['renderDropdowns'], {
+    activeRenderView: 'home',
+    els: {
+      stickerStockSelect: optionList('sticker-select'),
+      stickerCodeOptions: optionList('sticker-codes'),
+      stockSkuOptions: optionList('stock-skus'),
+      saleProductCodeOptions: optionList('sale-codes'),
+    },
+    state: { get stock() { throw new Error('Home should not read stock to build dropdowns'); } },
+  });
+  ctx.renderDropdowns();
+  assert.deepEqual(cleared, ['sticker-select', 'sticker-codes', 'stock-skus', 'sale-codes']);
+});
+
+test('Reports initially render only 50 payment detail rows', () => {
+  const els = { paymentDetailList: {} };
+  const ctx = context(['renderPaymentDetailList'], {
+    els, byDateDesc: () => 0, escapeHtml: String, money: String,
+  });
+  const payments = Array.from({ length: 85 }, (_, id) => ({
+    saleId: id, paymentType: 'Cash', voucherNumber: id, amount: 1000,
+  }));
+  ctx.renderPaymentDetailList(payments, 'Cash');
+  assert.equal((els.paymentDetailList.innerHTML.match(/data-summary-voucher=/g) || []).length, 50);
+  assert.match(els.paymentDetailList.innerHTML, /data-payment-count="100"/);
+  ctx.renderPaymentDetailList(payments, 'Cash', 100);
+  assert.equal((els.paymentDetailList.innerHTML.match(/data-summary-voucher=/g) || []).length, 85);
+  assert.doesNotMatch(els.paymentDetailList.innerHTML, /data-more-report-payments/);
+});
+
 test('refresh preserves the requested page until staff permissions are restored', () => {
   let staff = null;
   const location = { hash: '#vouchers' };
@@ -386,6 +419,7 @@ test('cash management navigates into future months and accepts dates through the
     adminCashPeriod: () => ({}),
     adminCashTotals: () => ({ businessByChannel: { cash: 0 }, businessOpeningByChannel: { cash: 0 } }),
     syncAdminCashTransferChannel() {}, productionCashUsageRows: () => [],
+    renderAdminCashSection() {},
     productionCashUsageDailyTotals: () => [],
     normalizeDateValue: value => value, escapeHtml: String, money: String,
   });
@@ -612,6 +646,7 @@ test('render routing runs only the active view and clears read-only hidden rows'
   const called=[],cleared=[];
   const ctx=context(['renderActiveView'],{
     currentStaff:()=>({id:'test'}),activeRenderView:'stock',
+    els: {},
     document:{getElementById:id=>({childNodes:[{}],replaceChildren:()=>cleared.push(id)})},
     ...Object.fromEntries(renderers.map(n=>[n,()=>called.push(n)])),
   });
