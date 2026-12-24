@@ -7124,14 +7124,19 @@ function renderExpenseTable() {
         .map((expense, index) => {
           const category = expenseCategoryName(expense.category);
           const description = expense.description?.trim() || "";
-          const summary = description && description.toLowerCase() !== category.toLowerCase()
-            ? `${category} · ${description}`
+          const deliverySale = expense.deliverySaleId
+            ? state.sales.find((sale) => sale.id === expense.deliverySaleId)
+            : null;
+          const voucherNumber = String(deliverySale?.voucherNumber || expense.deliveryVoucherNumber || "").trim();
+          const summaryDetail = voucherNumber ? `#${voucherNumber.replace(/^#/, "")}` : description;
+          const summary = summaryDetail && summaryDetail.toLowerCase() !== category.toLowerCase()
+            ? `${category} · ${summaryDetail}`
             : category;
           return `
             <tr class="expense-record">
               <td><span class="expense-record-number">${index + 1}</span><span class="expense-record-summary">${escapeHtml(summary)}</span></td>
               <td><span class="stock-badge">${escapeHtml(category)}</span></td>
-              <td>${escapeHtml(expense.description || "-")}${expense.deliverySaleId ? `<br>${voucherPopupButton(state.sales.find((sale) => sale.id === expense.deliverySaleId), expense.deliveryVoucherNumber)}<br><small>Customer Deli ခ ${money(expense.deliveryCharge)} · ကွာဟချက် ${money(expense.amount - expense.deliveryCharge)}${expense.deliveryReason ? ` · ${escapeHtml(expense.deliveryReason)}` : ""}<br>${escapeHtml(expense.createdBy || "")} · ${escapeHtml(expense.createdAt || "")}</small>` : ""}</td>
+              <td>${escapeHtml(expense.description || "-")}${expense.deliverySaleId ? `<br>${voucherPopupButton(deliverySale, expense.deliveryVoucherNumber)}<br><small>Customer Deli ခ ${money(expense.deliveryCharge)} · ကွာဟချက် ${money(expense.amount - expense.deliveryCharge)}${expense.deliveryReason ? ` · ${escapeHtml(expense.deliveryReason)}` : ""}<br>${escapeHtml(expense.createdBy || "")} · ${escapeHtml(expense.createdAt || "")}</small>` : ""}</td>
               <td>${escapeHtml(expensePaidBy(expense))}</td>
               <td class="expense-record-amount">
                 <strong>${money(expense.amount)}</strong>
