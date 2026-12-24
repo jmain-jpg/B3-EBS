@@ -390,7 +390,7 @@ test("cash float restarts on September 16 and deducts money bouquet items", asyn
   assert.match(app, /businessChannel: normalizeBusinessCashChannel/);
   assert.match(app, /toBusinessChannel: normalizeBusinessCashChannel/);
   assert.match(app, /function addAdminCashTransfer\(form\)/);
-  assert.match(app, /fromAccount === "business" && toAccount === "production"[\s\S]*?\? "cash"/);
+  assert.match(app, /fromAccount === "business" && cashTransferNeedsBusinessNotes\(toAccount\)[\s\S]*?\? "cash"/);
   assert.match(app, /function syncAdminCashTransferChannel\(\)/);
   assert.match(app, /productionEffectiveDate: CASH_FLOAT_START_DATE/);
   assert.match(app, /function saveAdminDailyCashSale\(form\)/);
@@ -504,7 +504,7 @@ test("cash movement selector separates summary imports, business additions, shor
   assert.match(app, /const summaryImportRows = rows\.filter\(\(item\) => item\.isDailySummary\);/);
   assert.match(app, /const businessAddedRows = rows\.filter\(\(item\) => item\.type === "sale" && item\.settlementType === "deposit"\);/);
   assert.match(app, /const shortfallRows = rows\.filter\(\(item\) => item\.type === "sale" && item\.settlementType === "expense_shortfall"\);/);
-  assert.match(app, /const otherCashRows = rows\.filter\(\(item\) => !item\.isBusinessToProduction && item\.type !== "sale"\);/);
+  assert.match(app, /const otherCashRows = rows\.filter\(\(item\) => !item\.isBusinessToProduction && !item\.isNewNotesTransfer && item\.type !== "sale"\);/);
   assert.match(app, /const rowsByDate = new Map\(\);/);
   assert.match(app, /<article class="admin-cash-daily-card/);
   assert.match(app, /data-toggle-admin-cash-card aria-expanded="false"/);

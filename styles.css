@@ -11887,7 +11887,7 @@ html.glass-ui .sidebar :is(.theme-toggle-icon, .logout-icon) svg {
 }
 
 .admin-cash-manager .cash-float-summary {
-  grid-template-columns: repeat(5, minmax(0, 1fr));
+  grid-template-columns: repeat(6, minmax(0, 1fr));
   gap: 6px;
 }
 
@@ -11904,6 +11904,10 @@ html.glass-ui .sidebar :is(.theme-toggle-icon, .logout-icon) svg {
 .admin-cash-manager .cash-float-summary strong {
   font-size: 1rem;
   overflow-wrap: anywhere;
+}
+
+.admin-cash-manager #adminNewNotesCash.is-negative {
+  color: var(--danger);
 }
 
 .cash-float-summary article.shortfall {

@@ -619,11 +619,13 @@ const els = {
   adminCashAccountsSection: document.querySelector("#adminCashAccountsSection"),
   adminCashAccountsForm: document.querySelector("#adminCashAccountsForm"),
   adminCashTransferForm: document.querySelector("#adminCashTransferForm"),
+  adminCashNewNotesHint: document.querySelector("#adminCashNewNotesHint"),
   adminDailyCashSaleForm: document.querySelector("#adminDailyCashSaleForm"),
   adminBusinessCash: document.querySelector("#adminBusinessCash"),
   adminBusinessCashBreakdown: document.querySelector("#adminBusinessCashBreakdown"),
   adminPersonalCash: document.querySelector("#adminPersonalCash"),
   adminProductionCash: document.querySelector("#adminProductionCash"),
+  adminNewNotesCash: document.querySelector("#adminNewNotesCash"),
   adminProductionOpeningLabel: document.querySelector("#adminProductionOpeningLabel"),
   adminProductionOpeningHint: document.querySelector("#adminProductionOpeningHint"),
   adminCashUsed: document.querySelector("#adminCashUsed"),
@@ -634,6 +636,7 @@ const els = {
   adminCashBusinessAdded: document.querySelector("#adminCashBusinessAdded"),
   adminCashShortfall: document.querySelector("#adminCashShortfall"),
   adminCashLedger: document.querySelector("#adminCashLedger"),
+  adminNewNotesLedger: document.querySelector("#adminNewNotesLedger"),
   adminProductionCashUsage: document.querySelector("#adminProductionCashUsage"),
   adminProductionDailyTotals: document.querySelector("#adminProductionDailyTotals"),
   productionCashDailyModal: document.querySelector("#productionCashDailyModal"),
@@ -1182,8 +1185,8 @@ function normalizeState(raw) {
           ...transfer,
           id: transfer.id || uid("cash-transfer"),
           transferDate: normalizeDateValue(transfer.transferDate || transfer.createdAt, today),
-          fromAccount: ["business", "personal", "production"].includes(transfer.fromAccount) ? transfer.fromAccount : "business",
-          toAccount: ["business", "personal", "production", "outside"].includes(transfer.toAccount) ? transfer.toAccount : "production",
+          fromAccount: ["business", "personal", "production", "new_notes"].includes(transfer.fromAccount) ? transfer.fromAccount : "business",
+          toAccount: ["business", "personal", "production", "new_notes", "outside"].includes(transfer.toAccount) ? transfer.toAccount : "production",
           businessChannel: normalizeBusinessCashChannel(transfer.businessChannel),
           toBusinessChannel: normalizeBusinessCashChannel(transfer.toBusinessChannel || transfer.businessChannel),
           amount: Number(transfer.amount || 0),
@@ -7323,6 +7326,10 @@ function cashAccountMovementLabel(account, businessChannel = "cash") {
   return account === "business" ? businessCashAccountLabel(businessChannel) : cashAccountLabel(account);
 }
 
+function cashTransferNeedsBusinessNotes(toAccount) {
+  return toAccount === "production" || toAccount === "new_notes";
+}
+
 function adminCashTotals(monthValue = "") {
   const month = String(monthValue || (typeof selectedAdminCashMonth === "function" ? selectedAdminCashMonth() : ADMIN_CASH_START_DATE.slice(0, 7)));
   const isInMonth = (dateValue) => normalizeDateValue(dateValue).slice(0, 7) === month;
@@ -7364,32 +7371,31 @@ function adminCashTotals(monthValue = "") {
   });
   businessByChannel.cash -= businessAllocated;
   let personalAvailable = personalOpening - personalAllocated;
-  (state.adminCashTransfers || [])
-    .filter((transfer) => isInMonth(transfer.transferDate))
-    .forEach((transfer) => {
-      const amount = Number(transfer.amount || 0);
-      const fromBusinessChannel = normalizeBusinessCashChannel(transfer.businessChannel);
-      const toBusinessChannel = normalizeBusinessCashChannel(transfer.toBusinessChannel || transfer.businessChannel);
-      if (transfer.fromAccount === "business") businessByChannel[fromBusinessChannel] -= amount;
-      if (transfer.fromAccount === "personal") personalAvailable -= amount;
-      if (transfer.toAccount === "business") businessByChannel[toBusinessChannel] += amount;
-      if (transfer.toAccount === "personal") personalAvailable += amount;
-    });
+  let productionNetTransfers = 0;
+  let newNotesAvailable = previousTotals?.newNotesAvailable || 0;
+  for (const transfer of state.adminCashTransfers || []) {
+    if (!isInMonth(transfer.transferDate)) continue;
+    const { fromAccount, toAccount } = transfer;
+    const amount = Number(transfer.amount || 0);
+    if (fromAccount === "business") businessByChannel[normalizeBusinessCashChannel(transfer.businessChannel)] -= amount;
+    if (toAccount === "business") businessByChannel[normalizeBusinessCashChannel(transfer.toBusinessChannel || transfer.businessChannel)] += amount;
+    if (fromAccount === "personal") personalAvailable -= amount;
+    if (toAccount === "personal") personalAvailable += amount;
+    if (fromAccount === "production") productionNetTransfers -= amount;
+    if (toAccount === "production") productionNetTransfers += amount;
+    if (fromAccount === "new_notes") newNotesAvailable -= amount;
+    if (toAccount === "new_notes") newNotesAvailable += amount;
+  }
   const businessAvailable = businessCashBalancesTotal(businessByChannel);
-  const productionTransfers = (state.adminCashTransfers || []).filter((transfer) => isInMonth(transfer.transferDate));
-  const productionTransfersIn = productionTransfers
-    .filter((transfer) => transfer.toAccount === "production")
-    .reduce((sum, transfer) => sum + Number(transfer.amount || 0), 0);
-  const productionTransfersOut = productionTransfers
-    .filter((transfer) => transfer.fromAccount === "production")
-    .reduce((sum, transfer) => sum + Number(transfer.amount || 0), 0);
   const productionUsed = Array.isArray(state.adminCashPeriods)
     ? productionCashUsageRows(month).reduce((sum, row) => sum + Number(row.amount || 0), 0)
     : 0;
   const productionOpening = previousTotals
     ? previousTotals.productionAvailable
     : Number(accounts.productionOpening || 0);
-  const productionAvailable = productionOpening + allocations.reduce((sum, item) => sum + Number(item.amount || 0), 0) + productionTransfersIn - productionTransfersOut - productionUsed;
+  const productionAvailable = Array.isArray(state.adminCashPeriods)
+    ? productionOpening + businessAllocated + personalAllocated + productionNetTransfers - productionUsed
+    : cashFloatTotals().available;
   return {
     businessOpening: businessCashBalancesTotal(businessOpeningByChannel),
     businessOpeningByChannel,
@@ -7403,7 +7409,8 @@ function adminCashTotals(monthValue = "") {
     businessAvailable,
     personalAvailable,
     productionUsed,
-    productionAvailable: Array.isArray(state.adminCashPeriods) ? productionAvailable : cashFloatTotals().available,
+    productionAvailable,
+    newNotesAvailable,
   };
 }
 
@@ -7412,6 +7419,7 @@ function cashAccountLabel(account) {
     business: "Business Cash",
     personal: "Personal Cash",
     production: "Production Cash",
+    new_notes: "ငွေစက္ကူအသစ်",
     outside: "Cash Use / အပြင်ထုတ်",
   }[account] || account;
 }
@@ -7474,7 +7482,7 @@ function addAdminCashTransfer(form) {
   const transferDate = normalizeDateValue(form.transferDate.value);
   const fromAccount = form.fromAccount.value;
   const toAccount = form.toAccount.value;
-  const businessChannel = fromAccount === "business" && toAccount === "production"
+  const businessChannel = fromAccount === "business" && cashTransferNeedsBusinessNotes(toAccount)
     ? "cash"
     : normalizeBusinessCashChannel(form.businessChannel.value);
   const toBusinessChannel = normalizeBusinessCashChannel(form.toBusinessChannel?.value || businessChannel);
@@ -7519,7 +7527,10 @@ function syncAdminCashTransferChannel() {
   if (!form) return;
   const fromBusiness = form.fromAccount.value === "business";
   const toBusiness = form.toAccount.value === "business";
-  const cashOnly = form.fromAccount.value === "business" && form.toAccount.value === "production";
+  const cashOnly = fromBusiness && cashTransferNeedsBusinessNotes(form.toAccount.value);
+  if (els.adminCashNewNotesHint) {
+    els.adminCashNewNotesHint.hidden = form.fromAccount.value !== "new_notes" && form.toAccount.value !== "new_notes";
+  }
   if (cashOnly) form.businessChannel.value = "cash";
   form.businessChannel.disabled = !fromBusiness || cashOnly;
   const fromLabel = form.businessChannel.closest("label");
@@ -7716,6 +7727,11 @@ function renderAdminCashManager() {
   `).join("");
   els.adminPersonalCash.textContent = money(accountTotals.personalAvailable);
   els.adminProductionCash.textContent = money(accountTotals.productionAvailable);
+  const newNotes = els.adminNewNotesCash;
+  if (newNotes) {
+    newNotes.textContent = money(accountTotals.newNotesAvailable);
+    newNotes.classList.toggle("is-negative", accountTotals.newNotesAvailable < 0);
+  }
   els.adminCashUsed.textContent = money(accountTotals.productionUsed);
   els.adminExpenseShortfall.textContent = money(accountTotals.expenseShortfall);
   els.adminCashAccountsForm.effectiveDate.value = monthStart;
@@ -7756,7 +7772,8 @@ function renderAdminCashManager() {
   if (!els.adminDailyCashSaleForm.saleDate.value || !dateInCashMonth(els.adminDailyCashSaleForm.saleDate.value, month)) {
     els.adminDailyCashSaleForm.saleDate.value = month === currentMonth ? today : monthStart;
   }
-  const shortage = Object.values(accountTotals.businessByChannel).some((amount) => amount < 0) || accountTotals.personalAvailable < 0 || accountTotals.productionAvailable < 0;
+  const shortage = Object.values(accountTotals.businessByChannel).some((amount) => amount < 0)
+    || accountTotals.personalAvailable < 0 || accountTotals.productionAvailable < 0 || accountTotals.newNotesAvailable < 0;
   els.adminCashStatus.textContent = shortage ? `${month} Cash account တစ်ခုတွင် လက်ကျန်မလုံလောက်ပါ` : `${monthStart} မှစတင်သော လစဉ်စာရင်း`;
   els.adminCashStatus.dataset.state = shortage ? "error" : "ok";
   renderAdminCashSection();
@@ -7771,6 +7788,7 @@ function renderAdminCashSection() {
     "business-added": els.adminCashBusinessAdded,
     shortfall: els.adminCashShortfall,
     ledger: els.adminCashLedger,
+    "new-notes": els.adminNewNotesLedger,
     usage: els.adminProductionCashUsage,
     daily: els.adminProductionDailyTotals,
   };
@@ -7802,6 +7820,8 @@ function renderAdminCashSection() {
     amount: Number(item.amount || 0),
     note: item.note || "Transfer / Give",
     isBusinessToProduction: item.fromAccount === "business" && item.toAccount === "production",
+    isNewNotesTransfer: item.fromAccount === "new_notes" || item.toAccount === "new_notes",
+    amountPrefix: item.fromAccount === "new_notes" ? "−" : "",
   }));
   const saleRows = (state.adminDailyCashSales || []).filter((item) => dateInCashMonth(item.saleDate, month)).map((item) => ({
     id: item.id,
@@ -7824,7 +7844,8 @@ function renderAdminCashSection() {
   const summaryImportRows = rows.filter((item) => item.isDailySummary);
   const businessAddedRows = rows.filter((item) => item.type === "sale" && item.settlementType === "deposit");
   const shortfallRows = rows.filter((item) => item.type === "sale" && item.settlementType === "expense_shortfall");
-  const otherCashRows = rows.filter((item) => !item.isBusinessToProduction && item.type !== "sale");
+  const otherCashRows = rows.filter((item) => !item.isBusinessToProduction && !item.isNewNotesTransfer && item.type !== "sale");
+  const newNotesRows = rows.filter((item) => item.isNewNotesTransfer);
   const ledgerCardsHtml = (ledgerRows, emptyMessage) => {
     if (!ledgerRows.length) return `<div class="empty">${escapeHtml(emptyMessage)}</div>`;
     const rowsByDate = new Map();
@@ -7873,6 +7894,7 @@ function renderAdminCashSection() {
     "business-added": [businessAddedRows, "Business ပေါင်းစာရင်း"],
     shortfall: [shortfallRows, "Shortfall စာရင်း"],
     ledger: [otherCashRows, "အခြား Cash movement"],
+    "new-notes": [newNotesRows, "ငွေစက္ကူအသစ် အဝင်/အထွက်"],
   };
   const [ledgerRows, label] = ledgers[selected];
   bodies[selected].innerHTML = ledgerCardsHtml(ledgerRows, `${month} အတွက် ${label} မရှိသေးပါ`);
@@ -13498,7 +13520,7 @@ const handleAdminCashLedgerClick = (event) => {
   const recordButton = event.target.closest("[data-delete-admin-cash-record]");
   if (recordButton) deleteAdminCashRecord(recordButton.dataset.recordType, recordButton.dataset.deleteAdminCashRecord);
 };
-[els.adminBusinessTransferLedger, els.adminCashSummaryImports, els.adminCashBusinessAdded, els.adminCashShortfall, els.adminCashLedger]
+[els.adminBusinessTransferLedger, els.adminCashSummaryImports, els.adminCashBusinessAdded, els.adminCashShortfall, els.adminCashLedger, els.adminNewNotesLedger]
   .forEach((ledger) => ledger?.addEventListener("click", handleAdminCashLedgerClick));
 els.adminProductionDailyTotals?.addEventListener("click", (event) => {
   const card = event.target.closest("[data-production-cash-date]");

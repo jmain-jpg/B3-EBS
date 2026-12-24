@@ -405,6 +405,7 @@ test('cash management navigates into future months and accepts dates through the
     adminCashAccountsSection: { dataset: {} },
     adminCashTransferForm: { transferDate: {} },
     adminDailyCashSaleForm: { saleDate: {} },
+    adminNewNotesCash: { classList: { toggle() {} } },
   });
   const ctx = context([
     'cashMonthStart', 'cashMonthEnd', 'adminCashPeriodStart', 'previousCashMonth',
@@ -442,7 +443,51 @@ test('cash management navigates into future months and accepts dates through the
   assert.equal(els.adminCashTransferForm.transferDate.max, '2028-02-29');
 });
 
-test('business to production transfer is always recorded against Cash',()=>{
+test('new notes stay separate until manually transferred into production and carry to the next month', () => {
+  const state = {
+    adminCashPeriods: [{ month: '2026-12', businessOpeningByChannel: { cash: 1000 }, productionOpening: 500 }],
+    adminCashTransfers: [
+      { transferDate: '2026-12-24', fromAccount: 'business', toAccount: 'new_notes', businessChannel: 'cash', amount: 250 },
+    ],
+    stock: [
+      { productionDate: '2026-12-20', cashValue: 50 },
+      { productionDate: '2026-12-21', cashValue: 100 },
+      { productionDate: '2027-01-02', cashValue: 80 },
+    ],
+    sales: [],
+  };
+  const ctx = context([
+    'normalizeDateValue', 'normalizeBusinessCashChannel', 'normalizeBusinessCashBalances', 'cashMonthStart',
+    'previousCashMonth', 'dateInCashMonth', 'businessCashBalancesTotal', 'adminCashTotals',
+    'productionCashUsageRows', 'cashFloatTotals',
+  ], {
+    state, ADMIN_CASH_START_DATE: '2026-10-01', ADMIN_CASH_FIRST_MONTH: '2026-09',
+    ADMIN_CASH_RESET_MONTH: '2026-12', CASH_FLOAT_START_DATE: '2026-09-16', today: '2026-12-31',
+    BUSINESS_CASH_CHANNELS: [{ id: 'cash', label: 'Cash' }],
+    adminCashPeriod: (month) => state.adminCashPeriods.find((period) => period.month === month),
+  });
+  const beforeTransfer = ctx.adminCashTotals('2026-12');
+  assert.equal(beforeTransfer.newNotesAvailable, 250);
+  assert.equal(beforeTransfer.productionAvailable, 350);
+  assert.equal(beforeTransfer.businessAvailable, 750);
+  assert.equal(ctx.cashFloatTotals().transfersIn, 0);
+
+  state.adminCashTransfers.push({ transferDate: '2026-12-26', fromAccount: 'new_notes', toAccount: 'production', amount: 120 });
+  const december = ctx.adminCashTotals('2026-12');
+  assert.equal(december.newNotesAvailable, 130);
+  assert.equal(december.productionAvailable, 470);
+  assert.equal(december.businessAvailable, 750);
+  const float = ctx.cashFloatTotals();
+  assert.equal(float.transfersIn, 120);
+  assert.equal(float.transfersOut, 0);
+  assert.equal(float.available, 470);
+
+  const january = ctx.adminCashTotals('2027-01');
+  assert.equal(january.newNotesAvailable, 130);
+  assert.equal(january.productionAvailable, 390);
+});
+
+test('business transfers to Production Float or the new-note reserve use physical Cash',()=>{
   const state={adminCashTransfers:[]};
   const els={adminCashStatus:{textContent:''}};
   const form={
@@ -450,7 +495,7 @@ test('business to production transfer is always recorded against Cash',()=>{
     businessChannel:{value:'kpay'},toBusinessChannel:{value:'aya_pay'},amount:{value:'250'},note:{value:''},
     reset(){},
   };
-  const ctx=context(['normalizeBusinessCashChannel','addAdminCashTransfer'],{
+  const ctx=context(['normalizeBusinessCashChannel','addAdminCashTransfer','cashTransferNeedsBusinessNotes'],{
     state,els,ADMIN_CASH_START_DATE:'2026-10-01',defaultAdminCashDate:'2026-10-01',
     currentStaff:()=>({role:'admin',name:'Admin'}),normalizeDateValue:value=>value,
     uid:()=> 'transfer-1',saveState:()=>{},renderAll:()=>{},
@@ -458,6 +503,12 @@ test('business to production transfer is always recorded against Cash',()=>{
   });
   ctx.addAdminCashTransfer(form);
   assert.equal(state.adminCashTransfers.length,1);
+  assert.equal(state.adminCashTransfers[0].businessChannel,'cash');
+  form.transferDate.value = '2026-10-01';
+  form.toAccount.value = 'new_notes';
+  form.businessChannel.value = 'kpay';
+  ctx.addAdminCashTransfer(form);
+  assert.equal(state.adminCashTransfers[0].toAccount,'new_notes');
   assert.equal(state.adminCashTransfers[0].businessChannel,'cash');
 });
 
@@ -469,7 +520,7 @@ test('business cash can transfer between different channels without changing the
     businessChannel:{value:'kpay'},toBusinessChannel:{value:'aya_pay'},amount:{value:'10000000'},note:{value:'KPay limit'},
     reset(){},
   };
-  const ctx=context(['normalizeBusinessCashChannel','addAdminCashTransfer'],{
+  const ctx=context(['normalizeBusinessCashChannel','addAdminCashTransfer','cashTransferNeedsBusinessNotes'],{
     state,els,ADMIN_CASH_START_DATE:'2026-10-01',defaultAdminCashDate:'2026-10-01',
     currentStaff:()=>({role:'admin',name:'Admin'}),normalizeDateValue:value=>value,
     uid:()=> 'transfer-2',saveState:()=>{},renderAll:()=>{},
