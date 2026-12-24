@@ -14021,6 +14021,10 @@ html.glass-ui:not([data-theme="dark"]) #home #adminDirectActions .quick-action-c
   padding: 6px 8px;
 }
 
+#expense :is(.expense-record-summary, .expense-record-toggle) {
+  display: none;
+}
+
 @media (min-width: 1000px) {
   #expenseForm {
     grid-template-columns: minmax(0, 1fr) minmax(0, 2fr) repeat(2, minmax(0, 1fr));
@@ -14075,28 +14079,54 @@ html.glass-ui:not([data-theme="dark"]) #home #adminDirectActions .quick-action-c
     overflow-wrap: anywhere;
   }
 
-  #expense .expense-record td:first-child,
+  #expense .expense-record-number,
   #expense .expense-table-wrap tfoot td:last-child {
     display: none;
   }
 
-  #expense .expense-record td:nth-child(3) {
+  #expense .expense-record td:first-child {
     grid-area: 1 / 1 / 2 / 3;
+    min-width: 0;
+  }
+
+  #expense .expense-record-summary {
+    display: block;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
     font-weight: 700;
   }
 
-  #expense .expense-record td:nth-child(3) small {
-    font-weight: 400;
-  }
-
-  #expense .expense-record td:nth-child(5) {
+  #expense .expense-record-amount {
     grid-area: 1 / 3;
-    align-self: start;
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 6px;
     text-align: right;
   }
 
+  #expense .expense-record-toggle {
+    display: inline-grid;
+    flex: none;
+    width: 44px;
+    height: 44px;
+  }
+
+  #expense .expense-record-toggle[aria-expanded="true"] svg {
+    transform: rotate(180deg);
+  }
+
+  #expense .expense-record:has(.expense-record-toggle[aria-expanded="false"]) > :not(:first-child, .expense-record-amount) {
+    display: none;
+  }
+
+  #expense .expense-record td:nth-child(3) {
+    grid-area: 2 / 1 / 3 / -1;
+  }
+
   #expense .expense-record :is(td:nth-child(2), td:nth-child(4), td:nth-child(6)) {
-    grid-row: 2;
+    grid-row: 3;
   }
 
   #expense .expense-record td:nth-child(4) {

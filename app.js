@@ -7116,16 +7116,27 @@ function renderExpenseTable() {
   if (els.expenseTableTotalLabel) {
     els.expenseTableTotalLabel.textContent = selectedCategory ? `${selectedCategory} Total` : "Daily Total";
   }
+  const expandedExpenses = new Set(
+    Array.from(els.expenseTable.querySelectorAll('[data-expense-details][aria-expanded="true"]'), (button) => button.dataset.expenseDetails),
+  );
   els.expenseTable.innerHTML = rows.length
     ? rows
-        .map(
-          (expense, index) => `
+        .map((expense, index) => {
+          const category = expenseCategoryName(expense.category);
+          const description = expense.description?.trim() || "";
+          const summary = description && description.toLowerCase() !== category.toLowerCase()
+            ? `${category} · ${description}`
+            : category;
+          return `
             <tr class="expense-record">
-              <td>${index + 1}</td>
-              <td><span class="stock-badge">${escapeHtml(expenseCategoryName(expense.category))}</span></td>
+              <td><span class="expense-record-number">${index + 1}</span><span class="expense-record-summary">${escapeHtml(summary)}</span></td>
+              <td><span class="stock-badge">${escapeHtml(category)}</span></td>
               <td>${escapeHtml(expense.description || "-")}${expense.deliverySaleId ? `<br>${voucherPopupButton(state.sales.find((sale) => sale.id === expense.deliverySaleId), expense.deliveryVoucherNumber)}<br><small>Customer Deli ခ ${money(expense.deliveryCharge)} · ကွာဟချက် ${money(expense.amount - expense.deliveryCharge)}${expense.deliveryReason ? ` · ${escapeHtml(expense.deliveryReason)}` : ""}<br>${escapeHtml(expense.createdBy || "")} · ${escapeHtml(expense.createdAt || "")}</small>` : ""}</td>
               <td>${escapeHtml(expensePaidBy(expense))}</td>
-              <td><strong>${money(expense.amount)}</strong></td>
+              <td class="expense-record-amount">
+                <strong>${money(expense.amount)}</strong>
+                <button type="button" class="icon-button expense-record-toggle" data-expense-details="${escapeHtml(expense.id)}" aria-expanded="${expandedExpenses.has(String(expense.id))}" aria-label="Expense အသေးစိတ်" title="Expense အသေးစိတ်">${lucideMarkup("chevron-down")}</button>
+              </td>
               <td>
                 <div class="row-actions">
                   ${expense.deliverySaleId ? "" : `<button class="icon-button" type="button" data-edit-expense="${escapeHtml(expense.id)}" title="Edit expense">E</button>`}
@@ -7133,8 +7144,8 @@ function renderExpenseTable() {
                 </div>
               </td>
             </tr>
-          `
-        )
+          `;
+        })
         .join("")
     : `<tr><td colspan="6"><div class="empty">${escapeHtml(selectedDate)}${selectedCategory ? ` • ${escapeHtml(selectedCategory)}` : ""} အတွက် Expense မရှိသေးပါ</div></td></tr>`;
   const grouped = Object.entries(expenseTotalsByPayment(rows)).sort((a, b) => Number(b[1]) - Number(a[1]));
@@ -13367,6 +13378,12 @@ els.expenseDate.addEventListener("change", (event) => {
 els.expenseCategoryFilter?.addEventListener("change", renderExpenseTable);
 
 els.expenseTable.addEventListener("click", (event) => {
+  const detailsButton = event.target.closest("[data-expense-details]");
+  if (detailsButton) {
+    detailsButton.setAttribute("aria-expanded", String(detailsButton.getAttribute("aria-expanded") === "false"));
+    return;
+  }
+
   const editButton = event.target.closest("[data-edit-expense]");
   if (editButton) {
     editExpense(editButton.dataset.editExpense);
