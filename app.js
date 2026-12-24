@@ -8411,7 +8411,7 @@ function renderHome() {
   els.saleAccountActions.dataset.homeGroup = "sale";
   els.quickActionGrid.dataset.homeGroup = activeHomeGroup || "";
   els.saleAccountActions.innerHTML = saleAccount && !personalSale ? quickActionCardsHtml(allowedActions.filter((action) => action.group === "sale")) : "";
-  const adminDirectActionOrder = ["reports", "adminCash", "vouchers", "stock-inventory", "shop-inventory"];
+  const adminDirectActionOrder = ["reports", "adminCash", "vouchers", "expense", "stock-inventory", "shop-inventory"];
   const adminDirectActions = adminDirectActionOrder
     .map((key) => allowedActions.find((action) => (action.action || action.view) === key))
     .filter(Boolean);
@@ -12858,7 +12858,8 @@ function returnToHomeGroup() {
     if (activeHomeGroup) openHomeRoot();
     return;
   }
-  if (isPersonalSaleAccount() && ["sale", "vouchers"].includes(currentView)) {
+  if (history.state?.adminHomeShortcut === currentView ||
+      (isPersonalSaleAccount() && ["sale", "vouchers"].includes(currentView))) {
     openHomeRoot();
     return;
   }
@@ -12888,7 +12889,11 @@ els.homeGroupGrid?.addEventListener("click", (event) => {
 async function handleQuickActionClick(event) {
   const button = event.target.closest("[data-quick-view]");
   if (!button) return;
-  goToView(button.dataset.quickView);
+  const view = button.dataset.quickView;
+  goToView(view);
+  if (event.currentTarget === els.adminDirectActions) {
+    history.replaceState({ ...history.state, adminHomeShortcut: view }, "");
+  }
   if (button.dataset.quickAction === "newSale" && await loadPageWorkspace()) startNewVoucher();
   if (button.dataset.quickAction === "adminCash" && await loadPageWorkspace()) {
     els.adminCashManager?.scrollIntoView({ behavior: "smooth", block: "start" });

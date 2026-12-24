@@ -16,6 +16,30 @@ function context(names, extra = {}) {
   return sandbox;
 }
 
+test('Back from the Admin Home Reports shortcut returns to the main Home menu', async () => {
+  let view = 'home';
+  let homeOpened = 0;
+  const navigate = (next) => { view = next; history.state = null; };
+  const history = { state: null, replaceState: (state) => { history.state = state; } };
+  const adminDirectActions = {};
+  const ctx = context(['handleQuickActionClick', 'returnToHomeGroup'], {
+    els: { adminDirectActions }, history, requestedView: () => view, goToView: navigate,
+    openHomeRoot: () => { homeOpened++; navigate('home'); },
+    isPersonalSaleAccount: () => false, homeGroupForView: () => 'finance',
+    activeHomeGroup: '', renderHome: () => {}, showView: () => {}, window: { scrollTo: () => {} },
+  });
+  const target = { closest: () => ({ dataset: { quickView: 'reports' } }) };
+  await ctx.handleQuickActionClick({ target, currentTarget: adminDirectActions });
+  ctx.returnToHomeGroup();
+  assert.equal(view, 'home');
+  assert.equal(homeOpened, 1);
+
+  await ctx.handleQuickActionClick({ target, currentTarget: {} });
+  ctx.returnToHomeGroup();
+  assert.equal(ctx.activeHomeGroup, 'finance');
+  assert.equal(homeOpened, 1);
+});
+
 test('refresh preserves the requested page until staff permissions are restored', () => {
   let staff = null;
   const location = { hash: '#vouchers' };
