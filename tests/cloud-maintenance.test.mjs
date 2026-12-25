@@ -389,7 +389,7 @@ test("cash float restarts on September 16 and deducts money bouquet items", asyn
   assert.match(app, /businessOpeningByChannel/);
   assert.match(app, /businessChannel: normalizeBusinessCashChannel/);
   assert.match(app, /toBusinessChannel: normalizeBusinessCashChannel/);
-  assert.match(app, /function addAdminCashTransfer\(form\)/);
+  assert.match(app, /function addAdminCashTransfer\(form, \{ newNotesDeposit = false \} = \{\}\)/);
   assert.match(app, /fromAccount === "business" && cashTransferNeedsBusinessNotes\(toAccount\)[\s\S]*?\? "cash"/);
   assert.match(app, /function syncAdminCashTransferChannel\(\)/);
   assert.match(app, /productionEffectiveDate: CASH_FLOAT_START_DATE/);

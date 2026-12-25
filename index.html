@@ -272,6 +272,7 @@
                     လုပ်ဆောင်ချက်
                     <select id="adminCashEntryType">
                       <option value="transfer">Cash အလွှဲအပြောင်း</option>
+                      <option value="new-notes-deposit">New Cash အဝင်</option>
                       <option value="closing">Business Cash ပေါင်း / Shortfall</option>
                     </select>
                   </label>
@@ -318,7 +319,7 @@
                     </select>
                   </label>
                   <label>
-                    <span class="label-title">Transfer Date</span>
+                    <span class="label-title" id="adminCashTransferDateLabel">Transfer Date</span>
                     <input name="transferDate" type="date" min="2026-10-01" required />
                   </label>
                   <label>

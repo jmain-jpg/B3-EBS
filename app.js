@@ -622,6 +622,8 @@ const els = {
   adminCashAccountsSection: document.querySelector("#adminCashAccountsSection"),
   adminCashAccountsForm: document.querySelector("#adminCashAccountsForm"),
   adminCashTransferForm: document.querySelector("#adminCashTransferForm"),
+  adminCashEntryType: document.querySelector("#adminCashEntryType"),
+  adminCashTransferDateLabel: document.querySelector("#adminCashTransferDateLabel"),
   adminCashNewNotesHint: document.querySelector("#adminCashNewNotesHint"),
   adminDailyCashSaleForm: document.querySelector("#adminDailyCashSaleForm"),
   adminBusinessCash: document.querySelector("#adminBusinessCash"),
@@ -1189,8 +1191,9 @@ function normalizeState(raw) {
           ...transfer,
           id: transfer.id || uid("cash-transfer"),
           transferDate: normalizeDateValue(transfer.transferDate || transfer.createdAt, today),
-          fromAccount: ["business", "personal", "production", "new_notes"].includes(transfer.fromAccount) ? transfer.fromAccount : "business",
-          toAccount: ["business", "personal", "production", "new_notes", "outside"].includes(transfer.toAccount) ? transfer.toAccount : "production",
+          fromAccount: ["business", "personal", "production", "new_notes", "new_notes_deposit"].includes(transfer.fromAccount) ? transfer.fromAccount : "business",
+          toAccount: transfer.fromAccount === "new_notes_deposit" ? "new_notes"
+            : ["business", "personal", "production", "new_notes", "outside"].includes(transfer.toAccount) ? transfer.toAccount : "production",
           businessChannel: normalizeBusinessCashChannel(transfer.businessChannel),
           toBusinessChannel: normalizeBusinessCashChannel(transfer.toBusinessChannel || transfer.businessChannel),
           amount: Number(transfer.amount || 0),
@@ -7831,12 +7834,12 @@ function saveAdminCashAccounts(form) {
   if (els.adminCashAccountsSection) els.adminCashAccountsSection.open = false;
 }
 
-function addAdminCashTransfer(form) {
+function addAdminCashTransfer(form, { newNotesDeposit = false } = {}) {
   if (currentStaff()?.role !== "admin") return;
   const month = typeof selectedAdminCashMonth === "function" ? selectedAdminCashMonth() : ADMIN_CASH_START_DATE.slice(0, 7);
   const transferDate = normalizeDateValue(form.transferDate.value);
-  const fromAccount = form.fromAccount.value;
-  const toAccount = form.toAccount.value;
+  const fromAccount = newNotesDeposit ? "new_notes_deposit" : form.fromAccount.value;
+  const toAccount = newNotesDeposit ? "new_notes" : form.toAccount.value;
   const businessChannel = fromAccount === "business" && cashTransferNeedsBusinessNotes(toAccount)
     ? "cash"
     : normalizeBusinessCashChannel(form.businessChannel.value);
@@ -7846,7 +7849,8 @@ function addAdminCashTransfer(form) {
   const isBusinessChannelTransfer = fromAccount === "business" && toAccount === "business";
   const invalidSameAccount = fromAccount === toAccount && !isBusinessChannelTransfer;
   const invalidSameBusinessChannel = isBusinessChannelTransfer && businessChannel === toBusinessChannel;
-  if (normalizeDateValue(transferDate).slice(0, 7) !== month || transferDate < periodStart || amount <= 0 || invalidSameAccount || invalidSameBusinessChannel) {
+  if (normalizeDateValue(transferDate).slice(0, 7) !== month || transferDate < periodStart ||
+      !Number.isSafeInteger(amount) || amount <= 0 || invalidSameAccount || invalidSameBusinessChannel) {
     els.adminCashStatus.textContent = invalidSameBusinessChannel
       ? "ပေးမည့် Business Cash Channel နှင့် လက်ခံမည့် Channel မတူရပါ"
       : invalidSameAccount
@@ -7874,17 +7878,27 @@ function addAdminCashTransfer(form) {
   form.businessChannel.value = "cash";
   if (form.toBusinessChannel) form.toBusinessChannel.value = "aya_pay";
   renderAll();
-  els.adminCashStatus.textContent = `${cashAccountMovementLabel(fromAccount, businessChannel)} → ${cashAccountMovementLabel(toAccount, toBusinessChannel)} ${money(amount)} လွှဲပြီး`;
+  els.adminCashStatus.textContent = newNotesDeposit
+    ? `New Cash အဝင် ${money(amount)} သိမ်းပြီးပါပြီ။`
+    : `${cashAccountMovementLabel(fromAccount, businessChannel)} → ${cashAccountMovementLabel(toAccount, toBusinessChannel)} ${money(amount)} လွှဲပြီး`;
 }
 
 function syncAdminCashTransferChannel() {
   const form = els.adminCashTransferForm;
   if (!form) return;
-  const fromBusiness = form.fromAccount.value === "business";
-  const toBusiness = form.toAccount.value === "business";
+  const newNotesDeposit = els.adminCashEntryType?.value === "new-notes-deposit";
+  for (const field of [form.fromAccount, form.toAccount]) {
+    field.disabled = newNotesDeposit;
+    field.closest("label").hidden = newNotesDeposit;
+  }
+  if (els.adminCashTransferDateLabel) els.adminCashTransferDateLabel.textContent = newNotesDeposit ? "အဝင်ရက်" : "Transfer Date";
+  form.querySelector('button[type="submit"]').textContent = newNotesDeposit ? "New Cash အဝင် သိမ်းမယ်" : "Transfer / Give သိမ်းမယ်";
+  form.note.placeholder = newNotesDeposit ? "ဥပမာ - ငွေစက္ကူအသစ် လက်ခံရရှိ" : "ဥပမာ - Production အတွက်ထုတ်ပေး";
+  const fromBusiness = !newNotesDeposit && form.fromAccount.value === "business";
+  const toBusiness = !newNotesDeposit && form.toAccount.value === "business";
   const cashOnly = fromBusiness && cashTransferNeedsBusinessNotes(form.toAccount.value);
   if (els.adminCashNewNotesHint) {
-    els.adminCashNewNotesHint.hidden = form.fromAccount.value !== "new_notes" && form.toAccount.value !== "new_notes";
+    els.adminCashNewNotesHint.hidden = newNotesDeposit || (form.fromAccount.value !== "new_notes" && form.toAccount.value !== "new_notes");
   }
   if (cashOnly) form.businessChannel.value = "cash";
   form.businessChannel.disabled = !fromBusiness || cashOnly;
@@ -8171,9 +8185,11 @@ function renderAdminCashSection() {
     type: "transfer",
     date: item.transferDate,
     createdAt: item.createdAt,
-    movement: `${cashAccountMovementLabel(item.fromAccount, item.businessChannel)} → ${cashAccountMovementLabel(item.toAccount, item.toBusinessChannel || item.businessChannel)}`,
+    movement: item.fromAccount === "new_notes_deposit"
+      ? "New Cash အဝင်"
+      : `${cashAccountMovementLabel(item.fromAccount, item.businessChannel)} → ${cashAccountMovementLabel(item.toAccount, item.toBusinessChannel || item.businessChannel)}`,
     amount: Number(item.amount || 0),
-    note: item.note || "Transfer / Give",
+    note: item.note || (item.fromAccount === "new_notes_deposit" ? "" : "Transfer / Give"),
     isBusinessToProduction: item.fromAccount === "business" && item.toAccount === "production",
     isNewNotesTransfer: item.fromAccount === "new_notes" || item.toAccount === "new_notes",
     amountPrefix: item.fromAccount === "new_notes" ? "−" : "",
@@ -8223,7 +8239,7 @@ function renderAdminCashSection() {
         <div class="admin-cash-daily-row ${item.settlementType ? `is-${item.settlementType}` : ""}">
           <div class="admin-cash-daily-copy">
             <strong>${escapeHtml(item.movement)}</strong>
-            <small>${escapeHtml(item.note)}</small>
+            ${item.note ? `<small>${escapeHtml(item.note)}</small>` : ""}
           </div>
           <div class="admin-cash-daily-action">
             ${item.settlementType ? `<span class="admin-cash-kind-badge ${item.settlementType}">${item.settlementType === "expense_shortfall" ? "Shortfall" : "Business ပေါင်း"}</span>` : ""}
@@ -13933,14 +13949,15 @@ els.adminCashSection?.addEventListener("change", (event) => {
   });
   renderAdminCashSection();
 });
-document.querySelector("#adminCashEntryType")?.addEventListener("change", (event) => {
-  const transfer = event.currentTarget.value === "transfer";
-  els.adminCashTransferForm.hidden = !transfer;
-  els.adminDailyCashSaleForm.hidden = transfer;
+els.adminCashEntryType?.addEventListener("change", (event) => {
+  const closing = event.currentTarget.value === "closing";
+  els.adminCashTransferForm.hidden = closing;
+  els.adminDailyCashSaleForm.hidden = !closing;
+  syncAdminCashTransferChannel();
 });
 els.adminCashTransferForm?.addEventListener("submit", (event) => {
   event.preventDefault();
-  addAdminCashTransfer(event.currentTarget);
+  addAdminCashTransfer(event.currentTarget, { newNotesDeposit: els.adminCashEntryType.value === "new-notes-deposit" });
 });
 els.adminCashTransferForm?.fromAccount.addEventListener("change", syncAdminCashTransferChannel);
 els.adminCashTransferForm?.toAccount.addEventListener("change", syncAdminCashTransferChannel);

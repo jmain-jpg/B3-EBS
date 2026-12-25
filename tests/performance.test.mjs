@@ -448,7 +448,7 @@ test('new notes stay separate until manually transferred into production and car
     adminCashPeriods: [{ month: '2026-12', businessOpeningByChannel: { cash: 1000 }, productionOpening: 500 }],
     purchases: [{ date: '2026-12-24', payments: [{ date: '2027-01-02', channel: 'cash', amount: 200 }] }],
     adminCashTransfers: [
-      { transferDate: '2026-12-24', fromAccount: 'business', toAccount: 'new_notes', businessChannel: 'cash', amount: 250 },
+      { transferDate: '2026-12-24', fromAccount: 'new_notes_deposit', toAccount: 'new_notes', amount: 250 },
     ],
     stock: [
       { productionDate: '2026-12-20', cashValue: 50 },
@@ -470,22 +470,22 @@ test('new notes stay separate until manually transferred into production and car
   const beforeTransfer = ctx.adminCashTotals('2026-12');
   assert.equal(beforeTransfer.newNotesAvailable, 250);
   assert.equal(beforeTransfer.productionAvailable, 350);
-  assert.equal(beforeTransfer.businessAvailable, 750);
+  assert.equal(beforeTransfer.businessAvailable, 1000);
   assert.equal(ctx.cashFloatTotals().transfersIn, 0);
 
   state.adminCashTransfers.push({ transferDate: '2026-12-26', fromAccount: 'new_notes', toAccount: 'production', amount: 120 });
   const december = ctx.adminCashTotals('2026-12');
   assert.equal(december.newNotesAvailable, 130);
   assert.equal(december.productionAvailable, 470);
-  assert.equal(december.businessAvailable, 750);
+  assert.equal(december.businessAvailable, 1000);
   const float = ctx.cashFloatTotals();
   assert.equal(float.transfersIn, 120);
   assert.equal(float.transfersOut, 0);
   assert.equal(float.available, 470);
 
   const january = ctx.adminCashTotals('2027-01');
-  assert.equal(january.businessOpening, 750);
-  assert.equal(january.businessAvailable, 550);
+  assert.equal(january.businessOpening, 1000);
+  assert.equal(january.businessAvailable, 800);
   assert.equal(january.newNotesAvailable, 130);
   assert.equal(january.productionAvailable, 390);
 });
