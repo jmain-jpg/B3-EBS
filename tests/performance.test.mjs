@@ -57,6 +57,31 @@ test('Home leaves inactive stock and sale dropdowns unbuilt', () => {
   assert.deepEqual(cleared, ['sticker-select', 'sticker-codes', 'stock-skus', 'sale-codes']);
 });
 
+test('stock dropdown refresh preserves the selected florist', () => {
+  const florist = { options: [], value: "" };
+  let populated = 0;
+  const ctx = context(['renderDropdowns'], {
+    activeRenderView: 'stock',
+    state: { categories: [] },
+    els: { stockForm: {}, stockCategory: { value: "Flowers" }, stockFlorist: florist, stickerStockSelect: {}, stickerCodeOptions: {} },
+    renderBouquetShapeOptions() {},
+    renderSubcategories() {},
+    renderStockCashValueField() {},
+    stockFloristOptions: () => [{ value: "Wati", label: "Wati" }],
+    populateSelect(select, options) {
+      select.options = options;
+      select.value = "";
+      if (select === florist) populated++;
+    },
+  });
+
+  ctx.renderDropdowns();
+  florist.value = "Wati";
+  ctx.renderDropdowns();
+  assert.equal(florist.value, "Wati");
+  assert.equal(populated, 1);
+});
+
 test('Reports initially render only 50 payment detail rows', () => {
   const els = { paymentDetailList: {} };
   const ctx = context(['renderPaymentDetailList'], {

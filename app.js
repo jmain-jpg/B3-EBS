@@ -3652,11 +3652,9 @@ function renderDropdowns(view = activeRenderView) {
     if (previousCategory) els.stockCategory.value = previousCategory;
     renderSubcategories();
 
-    populateSelect(
-      els.stockFlorist,
-      stockFloristOptions(),
-      "Florist ရွေးပါ"
-    );
+    if (!els.stockFlorist.options.length) {
+      populateSelect(els.stockFlorist, stockFloristOptions(), "Florist ရွေးပါ");
+    }
     renderStockCashValueField();
   }
 
