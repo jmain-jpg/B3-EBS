@@ -3329,8 +3329,29 @@ html[data-theme="dark"] .girlfriend-order-group.completed .girlfriend-order-grou
   padding: 8px 12px;
 }
 
-#purchase .purchase-supplier-group > summary small {
-  margin-inline-start: 8px;
+#purchase .purchase-supplier-summary {
+  display: inline-flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 4px 16px;
+  width: calc(100% - 1.25rem);
+  vertical-align: top;
+}
+
+#purchase .purchase-supplier-name,
+#purchase .purchase-supplier-totals {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 12px;
+}
+
+#purchase .purchase-supplier-totals > span {
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+#purchase .purchase-supplier-summary small {
   color: var(--muted);
 }
 

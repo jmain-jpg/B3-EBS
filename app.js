@@ -7310,8 +7310,12 @@ function renderPurchase(preferredSupplier = "") {
   history.innerHTML = [...groups.entries()].map(([key, purchases]) => {
     const label = suppliers.get(key);
     const open = (preferredSupplier && key === purchaseSupplierKey(preferredSupplier)) || (previousGroups.get(key) ?? groups.size === 1);
+    let total = 0;
+    let totalPaid = 0;
     const entries = purchases.map((purchase) => {
       const paid = purchasePaid(purchase);
+      total += purchase.total;
+      totalPaid += paid;
       const paymentStatus = paid === 0 ? "မပေးရသေး" : paid < purchase.total ? "တစ်စိတ်တစ်ပိုင်းပေးပြီး" : "အပြည့်ပေးပြီး";
       return `<tr>
         <td>${escapeHtml(purchase.date)}</td><td>${money(purchase.total)}</td>
@@ -7320,7 +7324,16 @@ function renderPurchase(preferredSupplier = "") {
       </tr>`;
     }).join("");
     return `<details class="purchase-supplier-group" data-purchase-supplier="${escapeHtml(key)}"${open ? " open" : ""}>
-      <summary><strong>${escapeHtml(label)}</strong> <small>${purchases.length} စာရင်း</small></summary>
+      <summary>
+        <span class="purchase-supplier-summary">
+          <span class="purchase-supplier-name"><strong>${escapeHtml(label)}</strong><small>${purchases.length} စာရင်း</small></span>
+          <span class="purchase-supplier-totals">
+            <span><small>စုစုပေါင်းဝယ်ငွေ</small> <strong>${money(total)}</strong></span>
+            <span><small>ပေးပြီးငွေ</small> <strong>${money(totalPaid)}</strong></span>
+            <span><small>ကျန်ငွေ</small> <strong>${money(total - totalPaid)}</strong></span>
+          </span>
+        </span>
+      </summary>
       <div class="table-wrap">
         <table class="compact-record-table" aria-label="${escapeHtml(label)} အဝယ်မှတ်တမ်း">
           <thead><tr><th>ရက်စွဲ</th><th>ဝယ်ငွေ</th><th>ပေးပြီး</th><th>ကျန်ငွေ</th><th aria-label="အသေးစိတ်"></th></tr></thead>
