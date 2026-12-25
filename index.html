@@ -1587,15 +1587,8 @@
             <fieldset class="purchase-settlement">
               <legend>ဘောက်ချာ ပေးချေမှု</legend>
               <div class="purchase-fields">
-                <label>အခြေအနေ
-                  <select name="paymentMode">
-                    <option value="unpaid">မပေးရသေး</option>
-                    <option value="paid">အပြည့်ပေးပြီး</option>
-                    <option value="partial">တစ်စိတ်တစ်ပိုင်းပေးပြီး</option>
-                  </select>
-                </label>
+                <label>ပေးငွေ <input name="paidAmount" type="number" min="0" step="1" placeholder="0" /></label>
                 <label>Business Cash account <select name="channel" disabled></select></label>
-                <label>ပေးငွေ <input name="paidAmount" type="number" min="1" step="1" disabled /></label>
               </div>
             </fieldset>
             <div class="purchase-toolbar">
@@ -1633,24 +1626,23 @@
                 <div><dt>ပေးပြီး</dt><dd id="purchaseSavedPaid"></dd></div>
                 <div><dt>ကျန်ငွေ</dt><dd id="purchaseSavedBalance"></dd></div>
               </dl>
-              <div class="table-wrap">
-                <table class="compact-record-table" aria-label="ဘောက်ချာပစ္စည်းများ">
-                  <thead><tr><th>ပစ္စည်း</th><th>SKU</th><th>အရေအတွက်</th><th>ဝယ်ဈေး</th><th>စုစုပေါင်း</th></tr></thead>
-                  <tbody id="purchaseSavedItems"></tbody>
-                </table>
-              </div>
-              <div class="table-wrap">
-                <table class="compact-record-table" aria-label="Purchase ပေးချေမှုမှတ်တမ်း">
-                  <thead><tr><th>ပေးချေရက်</th><th>Business Cash account</th><th>ပေးငွေ</th><th>သိမ်းသူ</th></tr></thead>
-                  <tbody id="purchasePaymentHistory"></tbody>
-                </table>
-              </div>
-              <form class="purchase-fields purchase-payment-fields" id="purchasePaymentForm" autocomplete="off">
-                <label>ပေးချေရက် <input name="date" type="date" required /></label>
-                <label>Business Cash account <select name="channel" required></select></label>
-                <label>ပေးမည့်ငွေ <input name="amount" type="number" min="1" step="1" required /></label>
-                <button class="button primary" type="submit">ပေးချေမှု သိမ်းမယ်</button>
-              </form>
+              <section class="purchase-detail-section" aria-labelledby="purchaseItemsTitle">
+                <h4 id="purchaseItemsTitle">ပစ္စည်းများ</h4>
+                <ul class="purchase-detail-list" id="purchaseSavedItems"></ul>
+              </section>
+              <section class="purchase-detail-section" aria-labelledby="purchasePaymentsTitle">
+                <h4 id="purchasePaymentsTitle">ပေးချေမှု</h4>
+                <ul class="purchase-detail-list" id="purchasePaymentHistory"></ul>
+              </section>
+              <details id="purchaseBalancePayment" hidden>
+                <summary>ကျန်ငွေ ပေးချေမယ်</summary>
+                <form class="purchase-fields purchase-payment-fields" id="purchasePaymentForm" autocomplete="off">
+                  <label>ပေးချေရက် <input name="date" type="date" required /></label>
+                  <label>Business Cash account <select name="channel" required></select></label>
+                  <label>ပေးမည့်ငွေ <input name="amount" type="number" min="1" step="1" required /></label>
+                  <button class="button primary" type="submit">ပေးချေမှု သိမ်းမယ်</button>
+                </form>
+              </details>
               <p id="purchasePaymentStatus" role="status" hidden></p>
           </dialog>
         </section>

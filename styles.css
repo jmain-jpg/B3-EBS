@@ -3288,7 +3288,13 @@ html[data-theme="dark"] .girlfriend-order-group.completed .girlfriend-order-grou
 }
 
 #purchase .purchase-payment-fields:not([hidden]) {
-  grid-template-columns: repeat(3, minmax(130px, 1fr)) auto;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  margin-top: 8px;
+}
+
+#purchase .purchase-payment-fields button {
+  grid-column: 1 / -1;
+  justify-self: end;
 }
 
 #purchase .purchase-toolbar,
@@ -3395,6 +3401,10 @@ html[data-theme="dark"] .girlfriend-order-group.completed .girlfriend-order-grou
   font-weight: 700;
 }
 
+#purchase .purchase-settlement .purchase-fields {
+  grid-template-columns: minmax(120px, 180px) minmax(0, 240px);
+}
+
 #purchase .purchase-totals {
   display: flex;
   flex-wrap: wrap;
@@ -3417,7 +3427,7 @@ html[data-theme="dark"] .girlfriend-order-group.completed .girlfriend-order-grou
 
 #purchaseDetails {
   inset: 0;
-  width: min(1080px, calc(100vw - 32px));
+  width: min(660px, calc(100vw - 32px));
   max-height: min(88vh, 900px);
   margin: auto;
   color: var(--ink);
@@ -3438,6 +3448,49 @@ html[data-theme="dark"] .girlfriend-order-group.completed .girlfriend-order-grou
 #purchaseDetailsDate {
   margin-block: 0 8px;
   color: var(--muted);
+}
+
+#purchase .purchase-detail-section {
+  margin-block: 12px;
+  border-top: 1px solid var(--line);
+}
+
+#purchase .purchase-detail-section h4 {
+  margin: 8px 0 3px;
+}
+
+#purchase .purchase-detail-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+#purchase .purchase-detail-list li {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 6px 16px;
+  padding-block: 4px;
+}
+
+#purchase .purchase-detail-list li + li {
+  border-top: 1px solid var(--line);
+}
+
+#purchase .purchase-detail-list small {
+  display: block;
+  color: var(--muted);
+}
+
+#purchase .purchase-detail-list li > strong {
+  flex: none;
+}
+
+#purchaseBalancePayment > summary {
+  cursor: pointer;
+  width: fit-content;
+  font-weight: 700;
+  color: var(--brand-pink);
 }
 
 @media (max-width: 720px) {

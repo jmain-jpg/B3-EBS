@@ -7219,18 +7219,13 @@ function renderPurchaseDraftTotal() {
     row.querySelector("[data-purchase-line-total]").textContent = money(amount);
     total += amount;
   }
-  const mode = form.paymentMode.value;
-  const paid = mode === "paid" ? total : mode === "partial" ? Number(form.paidAmount.value || 0) : 0;
-  form.channel.disabled = mode === "unpaid";
-  form.channel.required = mode !== "unpaid";
-  form.paidAmount.disabled = mode === "unpaid";
-  form.paidAmount.required = mode === "partial";
-  form.paidAmount.readOnly = mode !== "partial";
-  form.paidAmount.max = mode === "partial" ? Math.max(0, total - 1) : total;
-  if (mode !== "partial") form.paidAmount.value = paid || "";
+  const paid = Number(form.paidAmount.value || 0);
+  form.channel.disabled = paid <= 0;
+  form.channel.required = paid > 0;
+  form.paidAmount.max = total;
   document.querySelector("#purchaseDraftTotal").textContent = money(total);
   document.querySelector("#purchaseDraftPaid").textContent = money(paid);
-  document.querySelector("#purchaseDraftBalance").textContent = money(total - paid);
+  document.querySelector("#purchaseDraftBalance").textContent = money(Math.max(0, total - paid));
   return { total, paid };
 }
 
@@ -7283,13 +7278,18 @@ function renderPurchaseDetails() {
   document.querySelector("#purchaseSavedTotal").textContent = money(purchase.total);
   document.querySelector("#purchaseSavedPaid").textContent = money(paid);
   document.querySelector("#purchaseSavedBalance").textContent = money(balance);
-  document.querySelector("#purchaseSavedItems").innerHTML = purchase.items.map((item) => `<tr>
-    <td>${escapeHtml(item.name)}</td><td>${escapeHtml(item.productCode || "–")}</td>
-    <td>${item.quantity} ${escapeHtml(item.unit)}</td><td>${money(item.unitPrice)}</td><td>${money(item.total)}</td></tr>`).join("");
-  document.querySelector("#purchasePaymentHistory").innerHTML = purchase.payments.map((payment) => `<tr>
-    <td>${escapeHtml(payment.date)}</td><td>${escapeHtml(businessCashAccountLabel(payment.channel))}</td>
-    <td>${money(payment.amount)}</td><td>${escapeHtml(payment.createdBy)}</td></tr>`).join("")
-    || '<tr><td colspan="4">ပေးချေမှု မရှိသေးပါ။</td></tr>';
+  document.querySelector("#purchaseSavedItems").innerHTML = purchase.items.map((item) => `<li>
+    <div><strong>${escapeHtml(item.name)}</strong>
+      <small>${item.quantity} ${escapeHtml(item.unit)} × ${money(item.unitPrice)}${item.productCode ? ` · ${escapeHtml(item.productCode)}` : ""}</small>
+    </div>
+    <strong>${money(item.total)}</strong>
+  </li>`).join("");
+  document.querySelector("#purchasePaymentHistory").innerHTML = purchase.payments.map((payment) => `<li>
+    <div><strong>${escapeHtml(businessCashChannelLabel(payment.channel))}</strong>
+      <small>${escapeHtml(payment.date)}${payment.createdBy ? ` · ${escapeHtml(payment.createdBy)}` : ""}</small>
+    </div>
+    <strong>${money(payment.amount)}</strong>
+  </li>`).join("") || "<li>မပေးရသေးပါ။</li>";
   const form = document.querySelector("#purchasePaymentForm");
   populatePurchaseCashAccounts(form.channel);
   form.date.min = purchase.date > ADMIN_CASH_START_DATE ? purchase.date : ADMIN_CASH_START_DATE;
@@ -7298,7 +7298,9 @@ function renderPurchaseDetails() {
     form.date.value = paymentDate < form.date.min ? form.date.min : paymentDate;
   }
   form.amount.max = balance;
-  form.hidden = balance <= 0;
+  const balancePayment = document.querySelector("#purchaseBalancePayment");
+  balancePayment.hidden = balance <= 0;
+  if (balancePayment.hidden) balancePayment.open = false;
 }
 
 function openPurchase(id) {
@@ -7307,6 +7309,7 @@ function openPurchase(id) {
   selectedPurchaseId = id;
   document.querySelector("#purchaseHistoryMonth").value = purchase.date.slice(0, 7);
   document.querySelector("#purchasePaymentForm").reset();
+  document.querySelector("#purchaseBalancePayment").open = false;
   document.querySelector("#purchasePaymentStatus").hidden = true;
   if (requestedView() !== "purchase") goToView("purchase");
   renderPurchase();
@@ -13615,10 +13618,6 @@ els.expenseCategoryFilter?.addEventListener("change", renderExpenseTable);
 
 document.querySelector("#purchaseAddItem").addEventListener("click", () => addPurchaseItem(true));
 document.querySelector("#purchaseItems").addEventListener("input", renderPurchaseDraftTotal);
-document.querySelector("#purchaseForm").paymentMode.addEventListener("change", (event) => {
-  event.target.form.paidAmount.value = "";
-  renderPurchaseDraftTotal();
-});
 document.querySelector("#purchaseForm").paidAmount.addEventListener("input", renderPurchaseDraftTotal);
 document.querySelector("#purchaseItems").addEventListener("change", (event) => {
   const field = event.target;
@@ -13645,7 +13644,7 @@ document.querySelector("#purchaseForm").addEventListener("submit", async (event)
   const form = event.currentTarget;
   const status = document.querySelector("#purchaseStatus");
   const { total, paid } = renderPurchaseDraftTotal();
-  if (total <= 0 || (form.paymentMode.value !== "unpaid" && paid <= 0) || paid > total) {
+  if (total <= 0 || !Number.isSafeInteger(paid) || paid < 0 || paid > total) {
     status.hidden = false;
     status.textContent = "အဝယ်စုစုပေါင်းနဲ့ ပေးငွေကို စစ်ပါ။";
     return;
