@@ -366,8 +366,8 @@ test("cash float restarts on September 16 and deducts money bouquet items", asyn
   assert.match(html, /id="adminCashTransferForm"/);
   assert.match(html, /name="toBusinessChannel"/);
   assert.match(html, /id="adminDailyCashSaleForm"/);
-  assert.match(html, /name="settlementType"/);
-  assert.match(html, /Expense Shortfall — Business Cash က လျှော့မယ်/);
+  assert.match(html, /<option value="shortfall">Expense Shortfall<\/option>/);
+  assert.doesNotMatch(html, /name="settlementType"/);
   assert.match(html, /id="adminExpenseShortfall"/);
   assert.match(html, /id="adminProductionCashUsage"/);
   assert.match(html, /Product Code \/ Voucher SKU MM/);
@@ -393,7 +393,7 @@ test("cash float restarts on September 16 and deducts money bouquet items", asyn
   assert.match(app, /fromAccount === "business" && cashTransferNeedsBusinessNotes\(toAccount\)[\s\S]*?\? "cash"/);
   assert.match(app, /function syncAdminCashTransferChannel\(\)/);
   assert.match(app, /productionEffectiveDate: CASH_FLOAT_START_DATE/);
-  assert.match(app, /function saveAdminDailyCashSale\(form\)/);
+  assert.match(app, /function saveAdminDailyCashSale\(form, isShortfall = false\)/);
   assert.match(app, /function deleteAdminCashRecord\(type, id\)/);
   assert.match(app, /function productionCashUsageRows\(/);
   assert.match(app, /source: "Voucher SKU MM"/);

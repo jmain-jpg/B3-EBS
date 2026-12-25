@@ -273,7 +273,8 @@
                     <select id="adminCashEntryType">
                       <option value="transfer">Cash အလွှဲအပြောင်း</option>
                       <option value="new-notes-deposit">New Cash အဝင်</option>
-                      <option value="closing">Business Cash ပေါင်း / Shortfall</option>
+                      <option value="closing">Business Cash ပေါင်း</option>
+                      <option value="shortfall">Expense Shortfall</option>
                     </select>
                   </label>
                 <form class="form-grid compact-form" id="adminCashTransferForm" autocomplete="off">
@@ -338,15 +339,8 @@
 
                 <form class="form-grid compact-form" id="adminDailyCashSaleForm" autocomplete="off" hidden>
                   <label>
-                    <span class="label-title">ရောင်းသည့်ရက်</span>
+                    <span class="label-title" id="adminDailyCashDateLabel">ရောင်းသည့်ရက်</span>
                     <input name="saleDate" type="date" min="2026-10-01" required />
-                  </label>
-                  <label>
-                    <span class="label-title">စာရင်းပိတ်လုပ်ဆောင်ချက်</span>
-                    <select name="settlementType">
-                      <option value="deposit">Business Cash ထဲ ပေါင်းမယ်</option>
-                      <option value="expense_shortfall">Expense Shortfall — Business Cash က လျှော့မယ်</option>
-                    </select>
                   </label>
                   <label>
                     <span class="label-title">Business Cash Account</span>

@@ -7917,16 +7917,16 @@ function syncAdminCashTransferChannel() {
   }
 }
 
-function saveAdminDailyCashSale(form) {
+function saveAdminDailyCashSale(form, isShortfall = false) {
   if (currentStaff()?.role !== "admin") return;
   const month = selectedAdminCashMonth();
   const saleDate = normalizeDateValue(form.saleDate.value);
-  const settlementType = form.settlementType.value === "expense_shortfall" ? "expense_shortfall" : "deposit";
+  const settlementType = isShortfall ? "expense_shortfall" : "deposit";
   const businessChannel = normalizeBusinessCashChannel(form.businessChannel.value);
   const amount = Number(form.amount.value || 0);
   const periodStart = adminCashPeriodStart(month);
-  if (!dateInCashMonth(saleDate, month) || saleDate < periodStart || amount < 0 || (settlementType === "expense_shortfall" && amount <= 0)) {
-    els.adminCashStatus.textContent = "ရွေးထားသောလအတွင်း နေ့စွဲ၊ ပေါင်း/လျော့ ရွေးချယ်မှုနှင့် ငွေပမာဏကိုစစ်ပါ";
+  if (!dateInCashMonth(saleDate, month) || saleDate < periodStart || !Number.isSafeInteger(amount) || amount < (isShortfall ? 1 : 0)) {
+    els.adminCashStatus.textContent = "ရွေးထားသောလအတွင်း နေ့စွဲနဲ့ ငွေပမာဏကို စစ်ပါ။";
     return;
   }
   const createdAt = new Date().toISOString();
@@ -7945,7 +7945,6 @@ function saveAdminDailyCashSale(form) {
   saveState();
   form.reset();
   form.saleDate.value = month === currentMonth ? today : `${month}-01`;
-  form.settlementType.value = "deposit";
   form.businessChannel.value = "cash";
   renderAll();
   els.adminCashStatus.textContent = settlementType === "expense_shortfall"
@@ -13950,10 +13949,20 @@ els.adminCashSection?.addEventListener("change", (event) => {
   renderAdminCashSection();
 });
 els.adminCashEntryType?.addEventListener("change", (event) => {
-  const closing = event.currentTarget.value === "closing";
+  const action = event.currentTarget.value;
+  const isShortfall = action === "shortfall";
+  const closing = action === "closing" || isShortfall;
   els.adminCashTransferForm.hidden = closing;
-  els.adminDailyCashSaleForm.hidden = !closing;
-  syncAdminCashTransferChannel();
+  const form = els.adminDailyCashSaleForm;
+  form.hidden = !closing;
+  if (closing) {
+    document.querySelector("#adminDailyCashDateLabel").textContent = isShortfall ? "Shortfall ရက်စွဲ" : "ရောင်းသည့်ရက်";
+    form.amount.min = isShortfall ? "1" : "0";
+    form.note.placeholder = isShortfall ? "ဥပမာ - Cash Expense ပိုသုံးထားသည့် လိုငွေ" : "";
+    form.querySelector('button[type="submit"]').textContent = isShortfall ? "Shortfall သိမ်းမယ်" : "Business Cash ပေါင်းမယ်";
+  } else {
+    syncAdminCashTransferChannel();
+  }
 });
 els.adminCashTransferForm?.addEventListener("submit", (event) => {
   event.preventDefault();
@@ -13963,7 +13972,7 @@ els.adminCashTransferForm?.fromAccount.addEventListener("change", syncAdminCashT
 els.adminCashTransferForm?.toAccount.addEventListener("change", syncAdminCashTransferChannel);
 els.adminDailyCashSaleForm?.addEventListener("submit", (event) => {
   event.preventDefault();
-  saveAdminDailyCashSale(event.currentTarget);
+  saveAdminDailyCashSale(event.currentTarget, els.adminCashEntryType.value === "shortfall");
 });
 const handleAdminCashLedgerClick = (event) => {
   const toggleButton = event.target.closest("[data-toggle-admin-cash-card]");
