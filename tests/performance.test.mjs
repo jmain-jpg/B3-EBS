@@ -40,6 +40,25 @@ test('Back from the Admin Home Reports shortcut returns to the main Home menu', 
   assert.equal(homeOpened, 1);
 });
 
+test('a pending local stock change keeps units received by a concurrent purchase', () => {
+  const ctx = context([
+    'entityKey', 'syncEntityKey', 'sameSharedState', 'deleteIntentSet', 'mergeEntityArray',
+    'syncRecordTimestamp', 'cloneSharedState', 'mergeSharedWithoutBase',
+  ]);
+  const base = { id: 'stock-1', productCode: 'SKU-1', quantityTotal: 10, quantityAvailable: 10 };
+  const local = { ...base, quantityAvailable: 8, updatedAt: 3 };
+  const remote = { ...base, quantityTotal: 15, quantityAvailable: 15, purchaseReceivedQuantity: 5, updatedAt: 2 };
+  const [merged] = ctx.mergeEntityArray('stock', [base], [local], [remote], {});
+  assert.equal(merged.quantityTotal, 15);
+  assert.equal(merged.quantityAvailable, 13);
+  assert.equal(merged.purchaseReceivedQuantity, 5);
+
+  const [recovered] = ctx.mergeSharedWithoutBase({ stock: [local] }, { stock: [remote] }, {}, 1).stock;
+  assert.equal(recovered.quantityTotal, 15);
+  assert.equal(recovered.quantityAvailable, 13);
+  assert.equal(recovered.purchaseReceivedQuantity, 5);
+});
+
 test('Home leaves inactive stock and sale dropdowns unbuilt', () => {
   const cleared = [];
   const optionList = (id) => ({ firstChild: {}, replaceChildren: () => cleared.push(id) });

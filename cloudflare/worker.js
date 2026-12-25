@@ -571,6 +571,87 @@ function validPurchasePayment(date, amount, channel) {
     ["cash", "kpay", "aya_pay", "aya_banking", "wave", "banking"].includes(channel);
 }
 
+async function purchaseStockChanges(db, quantities) {
+  if (!quantities.size) return { changes: {}, stockIds: new Map() };
+  const { results } = await db.prepare(`
+    SELECT entity_key, updated_at, data FROM app_entities
+    WHERE section = 'stock' AND deleted = 0
+      AND upper(trim(entity_key)) IN (SELECT value FROM json_each(?))
+  `).bind(JSON.stringify([...quantities.keys()])).all();
+  const stockRows = new Map();
+  for (const row of results || []) {
+    const code = row.entity_key.trim().toUpperCase();
+    stockRows.set(code, stockRows.has(code) ? null : row);
+  }
+  const changes = Object.create(null);
+  const stockIds = new Map();
+  for (const [code, quantity] of quantities) {
+    const row = stockRows.get(code);
+    const stock = parseStoredJson(row?.data);
+    if (!stock?.id || stock.itemType !== "sku" || stock.trackQuantity === false ||
+        String(stock.category || "").trim() === "ငွေသား") {
+      return { error: `${code} ကို Inventory မှာ အရေအတွက်တွက်တဲ့ SKU အဖြစ် အရင်ထည့်ပါ။` };
+    }
+    const total = Number(stock.quantityTotal || stock.quantity || stock.quantityAvailable || 0) + quantity;
+    const available = Number(stock.quantityAvailable ?? stock.quantityTotal ?? stock.quantity ?? 0) + quantity;
+    const received = Number(stock.purchaseReceivedQuantity || 0) + quantity;
+    if (![total, available, received].every(Number.isSafeInteger) || available < quantity || total < available) {
+      return { error: `${code} ရဲ့ Inventory အရေအတွက်ကို စစ်ပါ။` };
+    }
+    changes[row.entity_key] = { version: Number(row.updated_at), total, available, received };
+    stockIds.set(code, stock.id);
+  }
+  return { changes, stockIds };
+}
+
+async function createPurchaseWithStock(env, purchase, quantities, read) {
+  for (let attempt = 0; attempt < 3; attempt++) {
+    if (attempt > 0) {
+      const previous = parseStoredJson((await read())?.data);
+      if (previous) return json({ purchase: previous });
+    }
+    const { changes, stockIds, error } = await purchaseStockChanges(env.DB, quantities);
+    if (error) {
+      const previous = parseStoredJson((await read())?.data);
+      return previous ? json({ purchase: previous }) : json({ error }, 400);
+    }
+    const received = {
+      ...purchase,
+      items: purchase.items.map((item) => stockIds.has(item.productCode)
+        ? { ...item, stockId: stockIds.get(item.productCode) } : item),
+    };
+    const stockChanges = JSON.stringify(changes);
+    const [, saved] = await env.DB.batch([
+      advanceSyncVersion(env),
+      env.DB.prepare(`INSERT INTO app_entities (section, entity_key, sort_order, updated_at, deleted, data)
+        SELECT 'purchases', ?1, 0, (SELECT version FROM sync_meta WHERE id = 1), 0, ?2
+        WHERE NOT EXISTS (
+          SELECT 1 FROM json_each(?3) AS change
+          LEFT JOIN app_entities AS stock ON stock.section = 'stock' AND stock.entity_key = change.key
+          WHERE stock.entity_key IS NULL OR stock.deleted = 1 OR stock.updated_at <> json_extract(change.value, '$.version')
+        )
+        ON CONFLICT(section, entity_key) DO NOTHING`)
+        .bind(purchase.id, JSON.stringify(received), stockChanges),
+      // A replay keeps the purchase's original version, so it never increments stock again.
+      env.DB.prepare(`UPDATE app_entities AS stock SET
+        updated_at = (SELECT version FROM sync_meta WHERE id = 1),
+        data = json_set(stock.data,
+          '$.quantityTotal', json_extract(change.value, '$.total'),
+          '$.quantityAvailable', json_extract(change.value, '$.available'),
+          '$.purchaseReceivedQuantity', json_extract(change.value, '$.received'),
+          '$.status', 'available', '$.trackQuantity', json('true'),
+          '$.lastStockEntryAt', ?2, '$.updatedAt', ?2)
+        FROM json_each(?1) AS change
+        WHERE stock.section = 'stock' AND stock.entity_key = change.key
+          AND EXISTS (SELECT 1 FROM app_entities WHERE section = 'purchases' AND entity_key = ?3
+            AND updated_at = (SELECT version FROM sync_meta WHERE id = 1) AND deleted = 0)`)
+        .bind(stockChanges, purchase.createdAt, purchase.id),
+    ]);
+    if (saved.meta?.changes) return json({ purchase: received });
+  }
+  return json({ error: "Inventory စာရင်း ပြောင်းသွားပါတယ်။ ပြန်စစ်ပြီး ထပ်သိမ်းပါ။" }, 409);
+}
+
 export async function savePurchase(request, env, staff) {
   if (staff?.role !== "admin") return json({ error: "Purchase ကို Admin သာ အသုံးပြုနိုင်ပါတယ်။" }, 403);
   const input = await request.json().catch(() => null);
@@ -582,6 +663,8 @@ export async function savePurchase(request, env, staff) {
   const audit = { createdAt: now, createdBy: staff.name, createdByStaffId: staff.id };
 
   if (action === "create") {
+    const previous = parseStoredJson((await read())?.data);
+    if (previous) return json({ purchase: previous });
     const { date, items } = input;
     const supplier = purchaseText(input.supplier);
     const invoice = purchaseText(input.invoice);
@@ -589,15 +672,21 @@ export async function savePurchase(request, env, staff) {
       return json({ error: "အဝယ်ရက်၊ Supplier၊ ဘောက်ချာနံပါတ်နဲ့ ပစ္စည်းစာရင်းကို စစ်ပါ။" }, 400);
     }
     const lines = [];
+    const quantities = new Map();
     for (const item of items) {
       const { kind, quantity, unitPrice } = item || {};
       const name = purchaseText(item?.name);
       const unit = purchaseText(item?.unit, 40);
-      const productCode = kind === "sku" ? purchaseText(item?.productCode, 80) : "";
+      const productCode = kind === "sku" ? purchaseText(item?.productCode, 80).toUpperCase() : "";
       const total = Math.round(quantity * unitPrice);
-      if (!name || !unit || !["material", "sku"].includes(kind) || (kind === "sku" && !productCode) ||
+      if (!name || !unit || !["material", "sku"].includes(kind) || (kind === "sku" && (!productCode || !Number.isSafeInteger(quantity))) ||
           !Number.isFinite(quantity) || quantity < 0.001 || !Number.isSafeInteger(unitPrice) || unitPrice < 0 || !Number.isSafeInteger(total)) {
         return json({ error: "ပစ္စည်းအမည်၊ ယူနစ်၊ အရေအတွက်၊ ဝယ်ဈေးနဲ့ SKU code ကို စစ်ပါ။" }, 400);
+      }
+      if (productCode) {
+        const count = (quantities.get(productCode) || 0) + quantity;
+        if (!Number.isSafeInteger(count)) return json({ error: "SKU အရေအတွက်ကို စစ်ပါ။" }, 400);
+        quantities.set(productCode, count);
       }
       lines.push({ kind, name, productCode, unit, quantity, unitPrice, total });
     }
@@ -612,14 +701,7 @@ export async function savePurchase(request, env, staff) {
       payments.push({ id: `${id}-initial`, date, amount, channel, ...audit });
     }
     const purchase = { id, date, supplier, invoice, items: lines, total, payments, ...audit, updatedAt: now };
-    const [, saved] = await env.DB.batch([
-      advanceSyncVersion(env),
-      env.DB.prepare(`INSERT INTO app_entities (section, entity_key, sort_order, updated_at, deleted, data)
-        VALUES ('purchases', ?1, 0, (SELECT version FROM sync_meta WHERE id = 1), 0, ?2)
-        ON CONFLICT(section, entity_key) DO NOTHING`).bind(id, JSON.stringify(purchase)),
-    ]);
-    const existing = saved.meta?.changes ? purchase : parseStoredJson((await read())?.data);
-    return existing ? json({ purchase: existing }) : json({ error: "အဝယ်ဘောက်ချာ သိမ်းလို့မရပါ။" }, 409);
+    return createPurchaseWithStock(env, purchase, quantities, read);
   }
 
   const { paymentId, date, amount, channel } = input;

@@ -1567,6 +1567,13 @@ function mergeEntityArray(section, baseItems, localItems, remoteItems, deleteInt
           });
           continue;
         }
+        if (section === "stock" && ["quantityTotal", "quantityAvailable"].includes(field)) {
+          const received = Number(remoteItem.purchaseReceivedQuantity || 0) - Number(baseItem.purchaseReceivedQuantity || 0);
+          if (received > 0 && Number.isFinite(Number(localItem[field]))) {
+            mergedItem[field] = Number(localItem[field]) + received;
+            continue;
+          }
+        }
         if (field in localItem) mergedItem[field] = localItem[field];
         else delete mergedItem[field];
       }
@@ -1810,6 +1817,7 @@ function mergeSharedWithoutBase(
       const remoteItems = Array.isArray(remote[key]) ? remote[key] : [];
       const localItems = Array.isArray(local[key]) ? local[key] : [];
       const mergedMap = new Map(remoteItems.map((item) => [syncEntityKey(key, item), item]));
+      const localChanges = new Set();
       deleteIntentSet(key, deleteIntents).forEach((itemKey) => mergedMap.delete(itemKey));
       localItems.forEach((item) => {
         const itemKey = syncEntityKey(key, item);
@@ -1822,13 +1830,21 @@ function mergeSharedWithoutBase(
         // created or edited after this device's last cloud cursor are local
         // changes; everything else remains cloud-authoritative.
         if (localTimestamp > Number(lastKnownCursor || 0) && localTimestamp > remoteTimestamp) {
-          mergedMap.set(itemKey, item);
+          const received = key === "stock"
+            ? Number(remoteItem?.purchaseReceivedQuantity || 0) - Number(item.purchaseReceivedQuantity || 0)
+            : 0;
+          mergedMap.set(itemKey, received > 0 ? {
+            ...item,
+            quantityTotal: Number(item.quantityTotal || 0) + received,
+            quantityAvailable: Number(item.quantityAvailable || 0) + received,
+            purchaseReceivedQuantity: remoteItem.purchaseReceivedQuantity,
+          } : item);
+          localChanges.add(itemKey);
         }
       });
       const localOrder = [...new Set(localItems
-        .filter((item) => mergedMap.get(syncEntityKey(key, item)) === item)
         .map((item) => syncEntityKey(key, item))
-        .filter(Boolean))];
+        .filter((itemKey) => localChanges.has(itemKey)))];
       merged[key] = [
         ...localOrder.map((itemKey) => mergedMap.get(itemKey)).filter(Boolean),
         ...[...mergedMap].filter(([itemKey]) => !localOrder.includes(itemKey)).map(([, item]) => item),
@@ -7321,7 +7337,7 @@ function renderPurchase(preferredSupplier = "") {
   syncPurchaseSupplierInput(form);
   if (purchaseSkuSource !== state.stock) {
     purchaseSkuSource = state.stock;
-    const skus = new Map(state.stock.filter((item) => item.itemType === "sku" && item.productCode)
+    const skus = new Map(state.stock.filter((item) => isQuantityTrackedSku(item) && item.trackQuantity !== false && item.productCode)
       .map((item) => [item.productCode, item.description || ""]));
     document.querySelector("#purchaseSkuOptions").innerHTML = [...skus]
       .map(([code, label]) => `<option value="${escapeHtml(code)}">${escapeHtml(label)}</option>`).join("");
@@ -7391,7 +7407,7 @@ function renderPurchaseDetails() {
   document.querySelector("#purchaseSavedBalance").textContent = money(balance);
   document.querySelector("#purchaseSavedItems").innerHTML = purchase.items.map((item) => `<li>
     <div><strong>${escapeHtml(item.name)}</strong>
-      <small>${item.quantity} ${escapeHtml(item.unit)} × ${money(item.unitPrice)}${item.productCode ? ` · ${escapeHtml(item.productCode)}` : ""}</small>
+      <small>${item.quantity} ${escapeHtml(item.unit)} × ${money(item.unitPrice)}${item.productCode ? ` · ${escapeHtml(item.productCode)}` : ""}${item.stockId ? " · Inventory တိုးပြီး" : ""}</small>
     </div>
     <strong>${money(item.total)}</strong>
   </li>`).join("");
@@ -7533,7 +7549,9 @@ async function submitPurchaseRequest(form, status, fields) {
       return null;
     }
     writePendingPurchase(key, null);
-    status.textContent = "Cloud မှာ သိမ်းပြီးပါပြီ။";
+    status.textContent = fields.action === "create" && result.purchase.items.some((item) => item.stockId)
+      ? "အဝယ် သိမ်းပြီး SKU လက်ကျန် ပေါင်းပြီးပါပြီ။"
+      : "Cloud မှာ သိမ်းပြီးပါပြီ။";
     renderPurchase();
     return result.purchase;
   } finally {
@@ -13997,9 +14015,11 @@ document.querySelector("#purchaseItems").addEventListener("change", (event) => {
   if (field.name === "kind") {
     code.disabled = field.value !== "sku";
     code.required = !code.disabled;
+    const quantity = row.querySelector('[name="quantity"]');
+    quantity.min = quantity.step = code.disabled ? "0.001" : "1";
   }
   if (field === code) {
-    const sku = state.stock.find((item) => item.itemType === "sku" && normalizeCode(item.productCode) === normalizeCode(code.value));
+    const sku = state.stock.find((item) => isQuantityTrackedSku(item) && item.trackQuantity !== false && normalizeCode(item.productCode) === normalizeCode(code.value));
     if (sku) row.querySelector('[name="name"]').value = sku.description || sku.productCode;
   }
 });
