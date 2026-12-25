@@ -249,15 +249,14 @@ test("cash denomination stock is excluded from every inventory valuation", async
   assert.match(app, /function isCashInventoryItem\(item\)/);
   assert.match(app, /String\(item\?\.category \|\| ""\)\.trim\(\) === "ငွေသား"/);
   assert.match(app, /function currentInventoryValue\(stockItems = state\.stock\)[\s\S]*?if \(isCashInventoryItem\(item\).*?\) continue;/);
-  assert.match(app, /function stockValueAt\(dateValue\)[\s\S]*?\.filter\(\(item\) => !isCashInventoryItem\(item\)\)/);
-  assert.match(app, /function stockPurchaseValueInRange\(startDate, endDate\)[\s\S]*?\.filter\(\(item\) => !isCashInventoryItem\(item\)\)/);
+  assert.match(app, /function stockValueAt\(dateValue, business = state\)[\s\S]*?\.filter\(\(item\) => !isCashInventoryItem\(item\)\)/);
 });
 
 test("cash denominations are non-stock while voucher quantity still drives cost", async () => {
   const app = await read("app.js");
   assert.match(app, /function isQuantityTrackedSku\(item\)/);
   assert.match(app, /item\?\.itemType === "sku" && !isCashInventoryItem\(item\)/);
-  assert.match(app, /if \(isQuantityTrackedSku\(stockItem\) && availableQuantity < quantity\)/);
+  assert.match(app, /if \(isQuantityTrackedSku\(stockItem\) && \(!Number\.isSafeInteger\(quantity\) \|\| availableQuantity < quantity\)\)/);
   assert.match(app, /if \(isCashInventoryItem\(stockItem\)\)[\s\S]*?stockItem\.quantityAvailable = 0;[\s\S]*?stockItem\.status = "available";/);
   assert.match(app, /const resolvedUnitCost = stockCost > 0 \? stockCost : unitCostInput/);
   assert.match(app, /cost: resolvedUnitCost \* quantity/);
@@ -452,8 +451,8 @@ test("dashboard and report COGS preserve pending bouquet cash before and after c
   const [html, app] = await Promise.all([read("index.html"), read("app.js")]);
   assert.match(html, /<span>Cost of Goods Sold<\/span>/);
   assert.doesNotMatch(html, /Cost of Goods Sold \(Bouquet Cash\)/);
-  assert.match(app, /const costTotal = soldItemCostForSales\(sales\)/);
-  assert.match(app, /cashReceived - costTotal - expenseTotal/);
+  assert.match(app, /const \{ revenue, cogs \} = voucherProfitTotals\(sales\)/);
+  assert.match(app, /revenue - cogs - expenseTotal/);
   assert.match(app, /Total Cost of Goods Sold/);
   assert.match(app, /function savedSaleItemUnitCost\(item\)[\s\S]*pendingBouquetCash[\s\S]*savedUnitCost/);
   assert.match(app, /function resolvedSaleItemCostState\(item, stockItem\)[\s\S]*stockCost > 0 \? stockCost : pendingCost[\s\S]*"pending-cash"/);
@@ -462,12 +461,11 @@ test("dashboard and report COGS preserve pending bouquet cash before and after c
   assert.match(app, /function saleProductionCost\(sale\) \{\s*return \(sale\.items \|\| \[\]\)\.reduce\(\(sum, item\) => sum \+ saleItemCost\(item\), 0\);\s*\}/);
 });
 
-test("COGS starts only when a voucher receives its first positive payment", async () => {
+test("cash reporting retains the first positive payment date while Finance uses the voucher date", async () => {
   const app = await read("app.js");
   assert.match(app, /function saleCostDate\(sale\) \{\s*return firstPaymentDate\(sale\) \|\| "";\s*\}/);
   assert.match(app, /function soldItemCostForSales\(sales\) \{[\s\S]*?if \(!firstPaymentDate\(sale\)\) return sum;[\s\S]*?saleProductionCost\(sale\)/);
-  assert.match(app, /const paidSalesForCogs = state\.sales\.filter\(\(sale\) => String\(saleCostDate\(sale\)\)\.slice\(0, 7\) === month\);/);
-  assert.match(app, /const cogs = soldItemCostForSales\(paidSalesForCogs\);/);
+  assert.match(app, /function renderFinance\(\)[\s\S]*?const sales = state\.sales\.filter\(\(sale\) => String\(sale\.saleDate \|\| ""\)\.slice\(0, 7\) === month\)[\s\S]*?voucherProfitTotals\(sales\)/);
 
   const firstPaymentDateSource = app.match(/function firstPaymentDate\(sale\) \{[\s\S]*?\n\}/)?.[0];
   const saleCostDateSource = app.match(/function saleCostDate\(sale\) \{[\s\S]*?\n\}/)?.[0];

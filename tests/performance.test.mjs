@@ -153,7 +153,7 @@ test('refresh preserves the requested page until staff permissions are restored'
 });
 
 test('finance inventory separates unsold bouquet cash from the cost of remaining retail SKUs', () => {
-  const ctx = context(['normalizeCode','isCashInventoryItem','isMoneyBouquetCategory','stockUnitCost','currentInventoryValue']);
+  const ctx = context(['normalizeCode','isCashInventoryItem','isMoneyBouquetCategory','stockUnitCost','skuInventoryUnitCost','currentInventoryValue']);
   const { bouquetCash, skuCost } = ctx.currentInventoryValue([
     { productCode: 'M001', status: 'available', cashValue: 50000 },
     { productCode: 'M002', status: 'reserved', category: 'ငွေသားပန်းစည်း', productionCost: 20000 },
@@ -196,7 +196,7 @@ test('indexed item costs preserve live, manual, cash, zero and legacy duplicate 
 test('SKU voucher profit uses the cost when saved, including after restock, reload and edits', () => {
   const stock = [{id:'sku-1',productCode:'SKU1',itemType:'sku',unitCost:1000}];
   const ctx = context(['normalizeCode','isMoneyBouquetCategory','isCashInventoryItem','isQuantityTrackedSku',
-    'stockUnitCost','saleStockUnitCost','savedSaleItemUnitCost','resolvedSaleItemCostState','finalizeSkuSaleItem',
+    'stockUnitCost','skuInventoryUnitCost','saleStockUnitCost','savedSaleItemUnitCost','resolvedSaleItemCostState','finalizeSkuSaleItem',
     'buildStockCostLookup','saleItemCost','repairSaleItemCostsFromStock','saleProductionCost'], {state:{stock}});
   const draft = {id:'line-1',stockId:'sku-1',productCode:'SKU1',type:'sku_stock',quantity:4,unitCost:900};
   const sale = {totalPrice:8000,items:[ctx.finalizeSkuSaleItem(draft,stock[0])]};
@@ -229,6 +229,46 @@ test('SKU voucher profit uses the cost when saved, including after restock, relo
   ctx.repairSaleItemCostsFromStock([cashLine],[cash],undefined,true);
   assert.equal(ctx.finalizeSkuSaleItem(cashLine,cash).skuCostAtSale,undefined);
   assert.equal(ctx.saleItemCost(cashLine,[cash]),20000);
+});
+
+test('an edited voucher can reuse its reserved SKU units exactly once across multiple lines', () => {
+  const ctx = context(['availableSkuQuantityForVoucher']);
+  const stock = {id:'sku-1',quantityAvailable:5};
+  const line = {id:'line-1',type:'sku_stock',stockId:'sku-1',quantity:4};
+  assert.equal(ctx.availableSkuQuantityForVoucher(stock,[line],[],'line-2'),1);
+  assert.equal(ctx.availableSkuQuantityForVoucher(stock,[line],[],'line-1'),5);
+  assert.equal(ctx.availableSkuQuantityForVoucher(stock,[line],[line],'line-2'),5);
+});
+
+test('P&L export combines sales and frozen costs in the voucher month and values dated stock and purchases', () => {
+  const sku = {id:'sku-1',productCode:'SKU1',itemType:'sku',productionDate:'2026-12-20',
+    quantityAvailable:13,quantityTotal:14,unitCost:1150,skuAverageUnitCost:15000 / 13};
+  const sale = {saleDate:'2026-12-25',totalPrice:2000,productionCost:1250,
+    payments:[{paymentDate:'2027-01-03',amount:2000}],
+    items:[{type:'sku_stock',stockId:'sku-1',quantity:1,skuCostAtSale:1250,skuInventoryUnitCostAtSale:1000}]};
+  const state = {stock:[sku],sales:[sale],expenses:[],purchases:[
+    {date:'2026-12-20',total:10000,items:[{stockId:'sku-1',quantity:10,total:10000}]},
+    {date:'2027-01-02',total:6000,items:[{stockId:'sku-1',quantity:4,total:6000}]},
+  ]};
+  const ctx = context(['exportRows','financialStatementRange','previousDate','inDateRange','groupSum',
+    'voucherProfitTotals','skuInventoryUnitCost','stockValueAt','stockPurchaseValueInRange','isCashInventoryItem'], {
+    state, saleProductionCost: value=>value.items[0].skuCostAtSale, sectionRow: title=>[title,0,0],
+  });
+  const get = (startDate,endDate)=>Object.fromEntries(ctx.exportRows({exportType:'summary_profit',startDate,endDate})
+    .rows.map(([label,debit,credit])=>[label,[debit,credit]]));
+  const december = get('2026-12-01','2026-12-31');
+  const january = get('2027-01-01','2027-01-31');
+  assert.deepEqual(december['Net Sales'],[0,2000]);
+  assert.deepEqual(december['Cost of goods sold'],[1250,0]);
+  assert.deepEqual(december['Gross Profit'],[0,750]);
+  assert.deepEqual(december['Total Purchase Amount'],[10000,0]);
+  assert.deepEqual(december['Closing Stock'],[0,9000]);
+  assert.deepEqual(january['Opening Stock'],[9000,0]);
+  assert.deepEqual(january['Closing Stock'],[0,15000]);
+  assert.deepEqual(january['Net Sales'],[0,0]);
+  assert.deepEqual(january['Cost of goods sold'],[0,0]);
+  assert.deepEqual(january['Total Purchase Amount'],[6000,0]);
+  assert.equal(ctx.stockValueAt('2026-12-24'),10000);
 });
 
 test('voucher MM SKU usage is itemized and deducted by denomination times quantity',()=>{
@@ -343,10 +383,9 @@ test('chocolate summary reports discount-adjusted sales, cost and profit',()=>{
   assert.deepEqual(JSON.parse(JSON.stringify(result)),{sales:9000,cost:4600,profit:4400,quantity:2});
 });
 
-test('report chocolate summary uses the first payment date as its sale period',()=>{
+test('report chocolate summary uses the voucher date as its sale period',()=>{
   const body=source('renderSummary');
-  assert.match(body,/state\.sales\.filter\(\(sale\) => isInPeriod\(saleCostDate\(sale\)\)\)/);
-  assert.doesNotMatch(body,/isInPeriod\(sale\.saleDate\)/);
+  assert.match(body,/state\.sales\.filter\(\(sale\) => isInPeriod\(sale\.saleDate\)\)/);
 });
 
 test('production cash usage is grouped into one reconciliation total per day',()=>{

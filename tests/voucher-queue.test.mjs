@@ -12,7 +12,7 @@ test("a queued voucher and payment commit once, including stock and production c
   }
   const insert = database.prepare("INSERT INTO app_entities VALUES (?, ?, 0, 10, 0, ?)");
   insert.run("staff", "staff-1", JSON.stringify({ id: "staff-1", name: "Cashier", role: "cashier", password: "fixture" }));
-  insert.run("stock", "S-1", JSON.stringify({ id: "stock-1", productCode: "S-1", quantityAvailable: 2 }));
+  insert.run("stock", "S-1", JSON.stringify({ id: "stock-1", productCode: "S-1", itemType: "sku", quantityAvailable: 2 }));
   const db = {
     prepare(sql) {
       const statement = database.prepare(sql);
@@ -52,12 +52,24 @@ test("a queued voucher and payment commit once, including stock and production c
   const payload = {
     voucherCommit: { baseCursor: 10, existing: false, revision: "rev-1" },
     patch: { arrays: {
-      sales: { upserts: [{ id: "sale-1", voucherNumber: "V-1", syncRevision: "rev-1", payments: [{ id: "payment-1", amount: 5000 }] }] },
-      stock: { upserts: [{ id: "stock-1", productCode: "S-1", quantityAvailable: 1 }] },
+      sales: { upserts: [{ id: "sale-1", voucherNumber: "V-1", syncRevision: "rev-1",
+        items: [{ id: "line-1", type: "sku_stock", stockId: "stock-1", quantity: 1, skuCostAtSale: 1000 }],
+        payments: [{ id: "payment-1", amount: 5000 }] }] },
+      stock: { upserts: [{ id: "stock-1", productCode: "S-1", itemType: "sku", quantityAvailable: 1 }] },
       productionOrders: { upserts: [{ id: "job-1", sourceSaleId: "sale-1", status: "new" }] },
     } },
   };
   const send = (request) => post("/api/sync", request, cookie);
+  const overstock = structuredClone(payload);
+  const originalLine = overstock.patch.arrays.sales.upserts[0].items[0];
+  overstock.patch.arrays.sales.upserts[0].items = [
+    { ...originalLine, quantity: 2 },
+    { ...originalLine, id: "line-2", quantity: 2 },
+  ];
+  overstock.patch.arrays.stock.upserts[0].quantityAvailable = 0;
+  assert.equal((await send(overstock)).status, 409);
+  assert.equal(database.prepare("SELECT COUNT(*) AS count FROM voucher_save_receipts").get().count, 0);
+
   const first = await send(payload);
   assert.equal(first.status, 200, await first.clone().text());
   assert.deepEqual(await first.json(), { savedRevision: "rev-1", verifiedPaymentCount: 1 });
@@ -82,4 +94,13 @@ test("a queued voucher and payment commit once, including stock and production c
   assert.deepEqual(await replay.json(), { savedRevision: "rev-1", verifiedPaymentCount: 1 });
   assert.equal(database.prepare("SELECT version FROM sync_meta WHERE id=1").get().version, version);
   assert.equal(database.prepare("SELECT COUNT(*) AS count FROM voucher_save_receipts").get().count, 1);
+
+  const edit = structuredClone(payload);
+  edit.voucherCommit = { baseCursor: version, existing: true, revision: "rev-3" };
+  const editedSale = edit.patch.arrays.sales.upserts[0];
+  editedSale.syncRevision = "rev-3";
+  editedSale.items.push({ ...editedSale.items[0], id: "line-2" });
+  edit.patch.arrays.stock.upserts[0].quantityAvailable = 0;
+  assert.equal((await send(edit)).status, 200);
+  assert.equal(stock(), 0);
 });

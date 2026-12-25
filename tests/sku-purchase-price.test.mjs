@@ -31,13 +31,20 @@ test("stock unit cost returns the saved SKU purchase price", () => {
 
 test("SKU restock uses remaining units and supports a legacy cost or zero-price purchase", () => {
   assert.deepEqual(skuRestockCosts({ productionCost: 1000 }, 10, 5, 10000),
-    { unitCost: 1330, productionCost: 1330, latestPurchaseUnitCost: 2000 });
+    { unitCost: 1330, productionCost: 1330, latestPurchaseUnitCost: 2000, skuAverageUnitCost: 20000 / 15 });
   assert.deepEqual(skuRestockCosts({ unitCost: 10000 }, 60, 1, 25000),
-    { unitCost: 10250, productionCost: 10250, latestPurchaseUnitCost: 25000 });
+    { unitCost: 10250, productionCost: 10250, latestPurchaseUnitCost: 25000, skuAverageUnitCost: 625000 / 61 });
   assert.deepEqual(skuRestockCosts({ unitCost: 10000 }, 0, 2, 20490),
-    { unitCost: 10245, productionCost: 10245, latestPurchaseUnitCost: 10245 });
+    { unitCost: 10245, productionCost: 10245, latestPurchaseUnitCost: 10245, skuAverageUnitCost: 10245 });
   assert.deepEqual(skuRestockCosts({ unitCost: 1000 }, 0, 5, 0),
-    { unitCost: 0, productionCost: 0, latestPurchaseUnitCost: 0 });
+    { unitCost: 0, productionCost: 0, latestPurchaseUnitCost: 0, skuAverageUnitCost: 0 });
+});
+
+test("ten small restocks accumulate to 1020 instead of rounding away each increase", () => {
+  let stock = { unitCost: 1000 };
+  for (let available = 10; available < 20; available++) stock = skuRestockCosts(stock, available, 1, 1040);
+  assert.equal(stock.unitCost, 1020);
+  assert.ok(Math.abs(stock.skuAverageUnitCost - 1020) < 0.000001);
 });
 
 test("SKU import accepts purchase price aliases and keeps the field optional", () => {

@@ -4562,11 +4562,13 @@ async function addStock(form) {
   }
   if (mode === "sku" && duplicateItem) {
     let restockCosts;
+    const restockDate = normalizeDateValue(form.productionDate.value);
+    const restockValue = (hasSkuUnitCost ? unitCost : skuInventoryUnitCost(duplicateItem)) * quantity;
     if (hasSkuUnitCost && !isCashDenomination) {
       submitButton.disabled = true;
       try {
-        const { skuRestockCosts } = await import("./assets/sku-restock-cost.mjs?v=2");
-        restockCosts = skuRestockCosts(duplicateItem, Number(duplicateItem.quantityAvailable || 0), quantity, unitCost * quantity);
+        const { skuRestockCosts } = await import("./assets/sku-restock-cost.mjs?v=3");
+        restockCosts = skuRestockCosts(duplicateItem, Number(duplicateItem.quantityAvailable || 0), quantity, restockValue);
       } catch {
         els.stockStatus.textContent = "ဝယ်ရင်းဈေး မတွက်နိုင်ပါ။ ပြန်စမ်းပါ။";
         return;
@@ -4574,8 +4576,12 @@ async function addStock(form) {
         submitButton.disabled = false;
       }
     }
+    if (!isCashDenomination) {
+      duplicateItem.skuFirstStockDate ||= duplicateItem.productionDate;
+      (duplicateItem.skuStockChanges ||= []).push({ date: restockDate, quantity, value: restockValue });
+    }
     duplicateItem.itemType = "sku";
-    duplicateItem.productionDate = normalizeDateValue(form.productionDate.value);
+    duplicateItem.productionDate = restockDate;
     duplicateItem.description = form.description.value.trim();
     duplicateItem.category = form.category.value;
     duplicateItem.subCategory = form.subCategory.value;
@@ -4863,6 +4869,16 @@ async function saveStockEdit(form) {
     nextPhoto = null;
   }
 
+  if (quantityCorrection?.valid) {
+    const previousQuantity = Number(item.quantityAvailable || 0);
+    const previousCost = skuInventoryUnitCost(item);
+    if (unitCost !== stockUnitCost(item)) item.skuAverageUnitCost = unitCost;
+    const quantity = quantityCorrection.quantityAvailable - previousQuantity;
+    const value = quantityCorrection.quantityAvailable * skuInventoryUnitCost(item) - previousQuantity * previousCost;
+    if (quantity || value) {
+      (item.skuStockChanges ||= []).push({ date: yangonCalendarDate(), quantity, value });
+    }
+  }
   Object.assign(item, {
     productCode,
     productionDate: normalizeDateValue(form.productionDate.value),
@@ -4958,6 +4974,11 @@ function stockUnitCost(stockItem) {
   return isLegacyMoneyBouquet ? Number(stockItem?.productionCost || stockItem?.unitCost || 0) : 0;
 }
 
+function skuInventoryUnitCost(stockItem) {
+  const cost = Number(stockItem.skuAverageUnitCost ?? stockItem.unitCost ?? stockItem.productionCost ?? 0);
+  return Number.isFinite(cost) && cost > 0 ? cost : 0;
+}
+
 function saleStockUnitCost(stockItem) {
   if (isCashInventoryItem(stockItem)) {
     return Math.max(0, Number(stockItem?.unitCost || stockItem?.productionCost || stockItem?.salePrice || 0));
@@ -5003,10 +5024,14 @@ function finalizeSkuSaleItem(item, stockItem, originalItem) {
   const finalized = { ...item };
   if (original?.costSource === "sku-unverified") {
     delete finalized.skuCostAtSale;
+    delete finalized.skuInventoryUnitCostAtSale;
     finalized.unitCost = resolvedSaleItemCostState(original, stockItem).unitCost;
     finalized.costSource = "sku-unverified";
   } else {
     finalized.skuCostAtSale = original?.skuCostAtSale ?? stockUnitCost(stockItem);
+    finalized.skuInventoryUnitCostAtSale = original
+      ? (original.skuInventoryUnitCostAtSale ?? original.skuCostAtSale)
+      : skuInventoryUnitCost(stockItem);
     finalized.unitCost = finalized.skuCostAtSale;
     finalized.costSource = "sku-at-sale";
   }
@@ -5210,6 +5235,17 @@ function originalSavedSaleItem(itemId) {
   return state.sales.find((sale) => sale.id === editingSaleId)?.items?.find((item) => item.id === itemId) || null;
 }
 
+function availableSkuQuantityForVoucher(stockItem, draftItems, savedItems, editingItemId = "") {
+  const units = (items) => items.reduce((sum, item) =>
+    sum + (item.type === "sku_stock" && item.stockId === stockItem.id ? Number(item.quantity ?? 1) : 0), 0);
+  return Number(stockItem.quantityAvailable || 0) + units(savedItems) -
+    units(draftItems.filter((item) => item.id !== editingItemId));
+}
+
+function editedVoucherItems() {
+  return (editingSaleId && state.sales.find((sale) => sale.id === editingSaleId)?.items) || [];
+}
+
 function applyFulfillmentMethodPreset() {
   if (els.fulfillmentMethod.value === "walkin") {
     els.fulfillmentDate.value = els.saleForm.saleDate.value || today;
@@ -5270,9 +5306,8 @@ function addSaleItem() {
 
   if (stockItem?.itemType === "sku") {
     const originalItem = originalSavedSaleItem(itemId);
-    const availableQuantity = Number(stockItem.quantityAvailable || 0) +
-      (originalItem?.stockId === stockItem.id ? Number(originalItem.quantity || 0) : 0);
-    if (isQuantityTrackedSku(stockItem) && availableQuantity < quantity) {
+    const availableQuantity = availableSkuQuantityForVoucher(stockItem, saleItems, editedVoucherItems(), itemId);
+    if (isQuantityTrackedSku(stockItem) && (!Number.isSafeInteger(quantity) || availableQuantity < quantity)) {
       els.saleStatus.textContent = `SKU ပြင်နိုင်တဲ့အရေအတွက် ${availableQuantity} ခုပဲရှိပါတယ်`;
       return;
     }
@@ -5391,13 +5426,15 @@ function linkSaleItemToStock(itemId) {
     els.saleStatus.textContent = "ဒီ Product Code က ရောင်းပြီးသား / voucher ထဲပါပြီးသားဖြစ်သည်";
     return;
   }
-  if (isQuantityTrackedSku(stockItem) && Number(stockItem.quantityAvailable || 0) < quantity) {
-    els.saleStatus.textContent = `SKU လက်ကျန် ${stockItem.quantityAvailable || 0} ခုပဲရှိပါတယ်`;
+  const availableQuantity = availableSkuQuantityForVoucher(stockItem, saleItems, editedVoucherItems(), itemId);
+  if (isQuantityTrackedSku(stockItem) && (!Number.isSafeInteger(quantity) || availableQuantity < quantity)) {
+    els.saleStatus.textContent = `SKU လက်ကျန် ${availableQuantity} ခုပဲရှိပါတယ်`;
     return;
   }
 
   if (item.stockId !== stockItem.id) {
     delete item.skuCostAtSale;
+    delete item.skuInventoryUnitCostAtSale;
     if (item.costSource === "sku-unverified" || item.costSource === "sku-at-sale") {
       item.unitCost = 0;
       item.cost = 0;
@@ -5922,6 +5959,21 @@ async function saveSale() {
   const existingSale = editingSaleId ? state.sales.find((sale) => sale.id === editingSaleId) : null;
   const originalItems = new Map((existingSale?.items || []).map((item) => [item.id, item]));
   const stockCostLookup = buildStockCostLookup(state.stock);
+  const skuQuantities = new Map();
+  for (const item of saleItems) {
+    const stockItem = stockCostLookup.firstById.get(item.stockId);
+    if (!isQuantityTrackedSku(stockItem) || item.type !== "sku_stock") continue;
+    const quantity = Number(item.quantity ?? 1);
+    const total = (skuQuantities.get(stockItem.id) || 0) + quantity;
+    const available = availableSkuQuantityForVoucher(stockItem, [], existingSale?.items || []);
+    if (!Number.isSafeInteger(quantity) || quantity < 1 || total > available) {
+      setSaleStep("items");
+      els.saleStatus.textContent = `${stockItem.productCode} SKU လက်ကျန် ${available} ခုပဲရှိပါတယ်`;
+      showSaleNotice("warning", "SKU လက်ကျန် မလုံလောက်ပါ", els.saleStatus.textContent);
+      return;
+    }
+    skuQuantities.set(stockItem.id, total);
+  }
   const voucherItems = saleItems.map((item) =>
     finalizeSkuSaleItem(item, stockCostLookup.firstById.get(item.stockId), originalItems.get(item.id)));
   const productionCost = voucherItems.reduce((sum, item) => sum + saleItemCost(item, state.stock, stockCostLookup), 0);
@@ -6816,10 +6868,11 @@ function linkSavedSaleItemToStock(saleId, itemId, productCode) {
   }
 
   const quantity = Math.max(1, Number(item.quantity || 1));
-  if (isQuantityTrackedSku(stockItem) && Number(stockItem.quantityAvailable || 0) < quantity) {
+  if (isQuantityTrackedSku(stockItem) && (!Number.isSafeInteger(quantity) || Number(stockItem.quantityAvailable || 0) < quantity)) {
     alert(`SKU လက်ကျန် ${stockItem.quantityAvailable || 0} ခုပဲရှိပါတယ်`);
     return;
   }
+  if (item.stockId === stockItem.id) return;
 
   item.type = isSku ? "sku_stock" : "stock";
   item.stockId = stockItem.id;
@@ -10236,6 +10289,14 @@ function soldItemCostForSales(sales) {
   }, 0);
 }
 
+function voucherProfitTotals(sales) {
+  return sales.reduce((totals, sale) => {
+    totals.revenue += Number(sale.totalPrice || 0);
+    totals.cogs += saleProductionCost(sale);
+    return totals;
+  }, { revenue: 0, cogs: 0 });
+}
+
 function cashBouquetValueForSales(sales) {
   const saleIds = new Set(sales.map((sale) => sale.id));
   const stockIds = new Set(sales.flatMap((sale) => (sale.items || []).map((item) => item.stockId).filter(Boolean)));
@@ -11240,17 +11301,16 @@ function transferDailySummary() {
 }
 
 function renderSummary() {
-  const sales = state.sales.filter((sale) => isInPeriod(saleCostDate(sale)));
+  const sales = state.sales.filter((sale) => isInPeriod(sale.saleDate));
   const expenses = state.expenses.filter((expense) => isInPeriod(expense.expenseDate));
   const payments = periodPayments();
-  const cashReceived = paymentTotal(payments);
-  const costTotal = soldItemCostForSales(sales);
+  const { revenue, cogs } = voucherProfitTotals(sales);
   const expenseTotal = expenses.reduce((sum, expense) => sum + Number(expense.amount || 0), 0);
 
-  els.summarySale.textContent = money(cashReceived);
-  els.summaryCost.textContent = money(costTotal);
+  els.summarySale.textContent = money(revenue);
+  els.summaryCost.textContent = money(cogs);
   els.summaryExpense.textContent = money(expenseTotal);
-  els.summaryProfit.textContent = money(cashReceived - costTotal - expenseTotal);
+  els.summaryProfit.textContent = money(revenue - cogs - expenseTotal);
 
   const chocolate = chocolateSalesSummary(sales);
   els.summaryChocolateSales.textContent = money(chocolate.sales);
@@ -11321,11 +11381,12 @@ function currentInventoryValue(stockItems = state.stock) {
   for (const item of stockItems) {
     if (isCashInventoryItem(item) || normalizeCode(item.productCode || "").startsWith("MM")) continue;
     if (item.itemType === "sku") {
-      totals.skuCost += Number(item.quantityAvailable || 0) * stockUnitCost(item);
+      totals.skuCost += Number(item.quantityAvailable || 0) * skuInventoryUnitCost(item);
     } else if (item.status !== "sold") {
       totals.bouquetCash += stockUnitCost(item);
     }
   }
+  totals.skuCost = Math.round(totals.skuCost);
   return totals;
 }
 
@@ -11467,11 +11528,9 @@ function renderFinance() {
   if (!els.financeMonth || !els.financeAccountRows) return;
   const month = els.financeMonth.value || currentMonth;
   const sales = state.sales.filter((sale) => String(sale.saleDate || "").slice(0, 7) === month);
-  const paidSalesForCogs = state.sales.filter((sale) => String(saleCostDate(sale)).slice(0, 7) === month);
   const expenses = state.expenses.filter((expense) => String(expense.expenseDate || "").slice(0, 7) === month);
   const payments = allPayments().filter((payment) => String(payment.paymentDate || "").slice(0, 7) === month);
-  const revenue = sales.reduce((sum, sale) => sum + Number(sale.totalPrice || 0), 0);
-  const cogs = soldItemCostForSales(paidSalesForCogs);
+  const { revenue, cogs } = voucherProfitTotals(sales);
   const expenseTotal = expenses.reduce((sum, expense) => sum + Number(expense.amount || 0), 0);
   const grossProfit = revenue - cogs;
   const netProfit = grossProfit - expenseTotal;
@@ -11620,7 +11679,7 @@ function soldCostGroupTable(group) {
           <tbody>${group.rows.map(({ sale, item, cost }) => `
             <tr>
               <td>${voucherPopupButton(sale)}</td>
-              <td>${escapeHtml(saleCostDate(sale) || sale.saleDate || "-")}</td>
+              <td>${escapeHtml(sale.saleDate || "-")}</td>
               <td><strong>${escapeHtml(item?.productCode || "-")}</strong></td>
               <td>${escapeHtml(item?.description || "Legacy voucher cost")}</td>
               <td><strong>${item?.costSource === "sku-unverified" && !cost ? "—" : money(cost)}</strong>
@@ -11635,7 +11694,7 @@ function soldCostGroupTable(group) {
 function openSoldCostDetails() {
   const stockLookup = buildStockCostLookup(state.stock);
   const sales = state.sales
-    .filter((sale) => isInPeriod(saleCostDate(sale)))
+    .filter((sale) => isInPeriod(sale.saleDate))
     .sort((a, b) => byDateDesc(a, b, "saleDate"));
   const rows = sales.flatMap((sale) => {
     const itemRows = (sale.items || [])
@@ -12029,10 +12088,6 @@ function rowsFromGroupedTotal(grouped, headers = ["Name", "Total"]) {
     .map(([name, total]) => [name, total]);
 }
 
-function soldCostInRange(startDate, endDate) {
-  return soldItemCostForSales(state.sales.filter((sale) => inDateRange(saleCostDate(sale), startDate, endDate)));
-}
-
 function monthStart(dateValue) {
   return `${dateValue.slice(0, 7)}-01`;
 }
@@ -12043,8 +12098,8 @@ function monthEnd(dateValue) {
 }
 
 function previousDate(dateValue) {
-  const date = new Date(`${dateValue}T00:00:00`);
-  date.setDate(date.getDate() - 1);
+  const date = new Date(`${dateValue}T00:00:00Z`);
+  date.setUTCDate(date.getUTCDate() - 1);
   return date.toISOString().slice(0, 10);
 }
 
@@ -12053,20 +12108,59 @@ function isChocolateCategory(item) {
   return category.includes("chocolate") || category.includes("ချောကလက်");
 }
 
-function stockValueAt(dateValue) {
-  return state.stock
-    .filter((item) => !isCashInventoryItem(item))
-    .filter((item) => !isChocolateCategory(item))
-    .filter((item) => item.productionDate <= dateValue)
-    .filter((item) => !item.soldAt || item.soldAt > dateValue)
-    .reduce((sum, item) => sum + stockUnitCost(item), 0);
+function stockValueAt(dateValue, business = state) {
+  const stock = business.stock
+    .filter((item) => !isCashInventoryItem(item));
+  const skuBalances = new Map();
+  let total = 0;
+  for (const item of stock) {
+    if (item.itemType !== "sku") {
+      if (item.productionDate <= dateValue && (!item.soldAt || item.soldAt > dateValue)) total += stockUnitCost(item);
+      continue;
+    }
+    const firstDate = item.skuFirstStockDate || item.productionDate || normalizeDateValue(item.createdAt);
+    if (firstDate && firstDate > dateValue) continue;
+    const quantity = Number(item.quantityAvailable ?? item.quantityTotal ?? 0);
+    const balance = { quantity, value: quantity * skuInventoryUnitCost(item) };
+    for (const change of item.skuStockChanges || []) {
+      if (change.date <= dateValue) continue;
+      balance.quantity -= Number(change.quantity || 0);
+      balance.value -= Number(change.value || 0);
+    }
+    skuBalances.set(item.id, balance);
+  }
+  // Roll current balances back by dated receipts and sales after the report date.
+  for (const purchase of business.purchases || []) {
+    if (purchase.date <= dateValue) continue;
+    for (const line of purchase.items || []) {
+      const balance = skuBalances.get(line.stockId);
+      if (!balance) continue;
+      balance.quantity -= Number(line.quantity || 0);
+      balance.value -= Number(line.total ?? Number(line.unitPrice || 0) * Number(line.quantity || 0));
+    }
+  }
+  for (const sale of business.sales || []) {
+    if (sale.saleDate <= dateValue) continue;
+    for (const line of sale.items || []) {
+      const balance = skuBalances.get(line.stockId);
+      if (!balance || line.type !== "sku_stock") continue;
+      const quantity = Number(line.quantity ?? 1);
+      const unitCost = Number(line.skuInventoryUnitCostAtSale ?? line.skuCostAtSale ?? line.unitCost ??
+        Number(line.cost || 0) / Math.max(1, quantity));
+      balance.quantity += quantity;
+      balance.value += unitCost * quantity;
+    }
+  }
+  for (const balance of skuBalances.values()) {
+    if (balance.quantity > 0) total += Math.max(0, balance.value);
+  }
+  return Math.round(total);
 }
 
 function stockPurchaseValueInRange(startDate, endDate) {
-  return state.stock
-    .filter((item) => !isCashInventoryItem(item))
-    .filter((item) => inDateRange(item.productionDate, startDate, endDate))
-    .reduce((sum, item) => sum + stockUnitCost(item), 0);
+  return state.purchases
+    .filter((purchase) => inDateRange(purchase.date, startDate, endDate))
+    .reduce((sum, purchase) => sum + Number(purchase.total || 0), 0);
 }
 
 function financialStatementRange(startDate, endDate) {
@@ -12754,25 +12848,23 @@ function exportRows({ exportType, startDate, endDate, stockStatus, salePerson = 
     const statementRange = financialStatementRange(startDate, endDate);
     startDate = statementRange.startDate;
     endDate = statementRange.endDate;
-    const payments = allPayments().filter((payment) => inDateRange(payment.paymentDate, startDate, endDate));
-    const cashReceived = paymentTotal(payments);
+    const { revenue, cogs } = voucherProfitTotals(state.sales.filter((sale) => inDateRange(sale.saleDate, startDate, endDate)));
     const openingStock = stockValueAt(previousDate(startDate));
     const purchaseAmount = stockPurchaseValueInRange(startDate, endDate);
     const closingStock = stockValueAt(endDate);
-    const cogs = soldCostInRange(startDate, endDate);
     const expenses = state.expenses.filter((expense) => inDateRange(expense.expenseDate, startDate, endDate));
     const expenseGrouped = groupSum(expenses, (expense) => expense.description, (expense) => expense.amount);
     const expenseTotal = Object.values(expenseGrouped).reduce((sum, amount) => sum + Number(amount || 0), 0);
-    const grossProfit = cashReceived - cogs;
+    const grossProfit = revenue - cogs;
     const netProfit = grossProfit - expenseTotal;
     return {
       title: `Profit and Loss Summary (${startDate} to ${endDate})`,
       headers: ["Account", "Debit", "Credit"],
       rows: [
         sectionRow("Sales"),
-        ["Total Sales Amount", 0, cashReceived],
+        ["Total Sales Amount", 0, revenue],
         ["Sales Return", 0, 0],
-        ["Net Sales", 0, cashReceived],
+        ["Net Sales", 0, revenue],
         sectionRow("Cost of goods sold"),
         ["Opening Stock", openingStock, 0],
         ["Total Purchase Amount", purchaseAmount, 0],
@@ -13029,6 +13121,9 @@ function importStockRows(rows, forcedItemType = "") {
     const existingItem = state.stock.find((item) => item.productCode === productCode);
     if (existingItem) {
       if (!isSku || existingItem.itemType !== "sku") return;
+      const previousQuantity = Number(existingItem.quantityAvailable || 0);
+      const previousValue = previousQuantity * skuInventoryUnitCost(existingItem);
+      existingItem.skuFirstStockDate ||= existingItem.productionDate;
       existingItem.itemType = "sku";
       existingItem.productionDate = normalizeDateValue(row.productionDate, today);
       existingItem.description = row.description || existingItem.description || productCode;
@@ -13039,12 +13134,20 @@ function importStockRows(rows, forcedItemType = "") {
       if (hasImportedUnitCost) {
         existingItem.unitCost = importedUnitCost;
         existingItem.productionCost = importedUnitCost;
+        existingItem.skuAverageUnitCost = importedUnitCost;
       }
       existingItem.salePrice = Number(row.salePrice || existingItem.salePrice || 0);
       existingItem.florist = "";
       const isCashDenomination = isCashInventoryItem(existingItem);
       existingItem.quantityTotal = isCashDenomination ? 0 : Number(existingItem.quantityTotal || 0) + quantity;
       existingItem.quantityAvailable = isCashDenomination ? 0 : Number(existingItem.quantityAvailable || 0) + quantity;
+      if (!isCashDenomination) {
+        (existingItem.skuStockChanges ||= []).push({
+          date: existingItem.productionDate,
+          quantity,
+          value: existingItem.quantityAvailable * skuInventoryUnitCost(existingItem) - previousValue,
+        });
+      }
       existingItem.status = isCashDenomination || existingItem.quantityAvailable > 0 ? "available" : "sold";
       existingItem.trackQuantity = !isCashDenomination;
       existingItem.updatedAt = new Date().toISOString();

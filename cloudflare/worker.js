@@ -646,6 +646,7 @@ async function createPurchaseWithStock(env, purchase, receipts, read) {
           '$.unitCost', json_extract(change.value, '$.unitCost'),
           '$.productionCost', json_extract(change.value, '$.productionCost'),
           '$.latestPurchaseUnitCost', json_extract(change.value, '$.latestPurchaseUnitCost'),
+          '$.skuAverageUnitCost', json_extract(change.value, '$.skuAverageUnitCost'),
           '$.status', 'available', '$.trackQuantity', json('true'),
           '$.lastStockEntryAt', ?2, '$.updatedAt', ?2)
         FROM json_each(?1) AS change
@@ -903,6 +904,44 @@ async function saveQueuedVoucher(patch, commit, env, staff) {
         AND updated_at <= ?2 AND json_extract(data, '$.id') = ?3
     ) THEN 'true' ELSE 'stock conflict' END)`).bind(patchEntityKey(item, "stock"), commit.baseCursor, item.id));
   }
+  guards.push(env.DB.prepare(`WITH
+      prior AS (
+        SELECT json_extract(line.value, '$.stockId') AS id, SUM(COALESCE(json_extract(line.value, '$.quantity'), 1)) AS qty
+        FROM app_entities AS saved, json_each(saved.data, '$.items') AS line
+        WHERE saved.section = 'sales' AND saved.entity_key = ?1 AND saved.deleted = 0
+          AND json_extract(line.value, '$.type') = 'sku_stock'
+        GROUP BY 1
+      ),
+      next AS (
+        SELECT json_extract(value, '$.stockId') AS id, SUM(json_extract(value, '$.quantity')) AS qty,
+          SUM(CASE WHEN json_type(value, '$.quantity') = 'integer' AND json_extract(value, '$.quantity') > 0 THEN 0 ELSE 1 END) AS invalid
+        FROM json_each(?2)
+        WHERE json_extract(value, '$.type') = 'sku_stock'
+        GROUP BY 1
+      ),
+      changed AS (
+        SELECT json_extract(value, '$.id') AS id, COALESCE(NULLIF(json_extract(value, '$.productCode'), ''), json_extract(value, '$.id')) AS code,
+          json_extract(value, '$.quantityAvailable') AS available
+        FROM json_each(?3)
+      ),
+      affected AS (SELECT id FROM prior UNION SELECT id FROM next)
+      SELECT json(CASE WHEN NOT EXISTS (
+        SELECT 1 FROM affected
+        LEFT JOIN prior USING (id) LEFT JOIN next USING (id) LEFT JOIN changed USING (id)
+        LEFT JOIN app_entities AS inventory ON inventory.section = 'stock'
+          AND inventory.entity_key = changed.code AND inventory.deleted = 0
+        WHERE COALESCE(json_extract(inventory.data, '$.category'), '') <> 'ငွေသား'
+          AND (
+            COALESCE(next.invalid, 0) > 0 OR
+            (inventory.entity_key IS NULL AND COALESCE(prior.qty, 0) <> COALESCE(next.qty, 0)) OR
+            (inventory.entity_key IS NOT NULL AND (
+              changed.available IS NULL OR changed.available < 0 OR
+              changed.available <> COALESCE(json_extract(inventory.data, '$.quantityAvailable'),
+                json_extract(inventory.data, '$.quantityTotal'), 0) + COALESCE(prior.qty, 0) - COALESCE(next.qty, 0)
+            ))
+          )
+      ) THEN 'true' ELSE 'sku quantity conflict' END)`)
+    .bind(sale.id, JSON.stringify(sale.items || []), JSON.stringify(stock)));
   const receipt = env.DB.prepare(`INSERT INTO voucher_save_receipts
     (revision, staff_id, sale_id, payment_count, payload_hash) VALUES (?, ?, ?, ?, ?)`)
     .bind(commit.revision, staff.id, sale.id, sale.payments.length, payloadHash);
