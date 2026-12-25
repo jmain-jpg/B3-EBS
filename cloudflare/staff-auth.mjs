@@ -1,4 +1,5 @@
 import { derivePasswordBytes } from "../assets/vendor/noble-pbkdf2.mjs";
+import { normalizeStaffUsername, staffUsername, usernamePattern } from "../assets/staff-access.mjs";
 
 const cookieName = "__Host-b3-session";
 const sessionSeconds = 7 * 24 * 60 * 60;
@@ -15,7 +16,9 @@ async function digest(value) {
 }
 
 async function credentialVersion(staff) {
-  return digest(JSON.stringify(credentialFields.map((key) => staff[key] ?? null)));
+  const credentials = credentialFields.map((key) => staff[key] ?? null);
+  if (Array.isArray(staff.pageAccess)) credentials.push(staff.role, [...staff.pageAccess].sort());
+  return digest(JSON.stringify(credentials));
 }
 
 export function publicStaff(staff) {
@@ -51,6 +54,15 @@ export async function readStaff(db, id) {
     .bind(id).first();
   const staff = row ? JSON.parse(row.data) : null;
   return staff && staff.id === id && !staff.removed ? staff : null;
+}
+
+export async function readStaffDirectory(db) {
+  const rows = await db.prepare("SELECT data, updated_at, deleted FROM app_entities WHERE section = 'staff' ORDER BY sort_order").all();
+  return {
+    staff: (rows.results || []).filter((row) => !row.deleted).map((row) => JSON.parse(row.data))
+      .filter((item) => item?.id && item.name && !item.removed),
+    version: (rows.results || []).reduce((version, row) => Math.max(version, Number(row.updated_at || 0)), 0),
+  };
 }
 
 function sessionToken(request) {
@@ -96,6 +108,12 @@ export async function staffAuthResponse(request, env) {
   const path = new URL(request.url).pathname;
   const db = env.DB;
   if (request.method === "GET" && path === "/api/auth/staff") {
+    if (env.STAFF_USERNAME_LOGIN === "true") {
+      const account = await authenticatedStaff(request, db);
+      if (account?.role !== "admin") return authJson({ error: "Admin required" }, 403);
+      const { staff } = await readStaffDirectory(db);
+      return authJson({ staff: staff.map((item) => ({ ...publicStaff(item), username: staffUsername(item) })) });
+    }
     const rows = await db.prepare("SELECT data FROM app_entities WHERE section = 'staff' AND deleted = 0 ORDER BY sort_order").all();
     const staff = (rows.results || []).map(({ data }) => JSON.parse(data))
       .filter((item) => item.id && item.name && !item.removed)
@@ -119,14 +137,24 @@ export async function staffAuthResponse(request, env) {
   const text = await request.text();
   if (text.length > 4096) return authJson({ error: "Request is too large" }, 413);
   const login = await Promise.resolve().then(() => JSON.parse(text)).catch(() => null);
-  if (typeof login?.id !== "string" || login.id.length > 128 || typeof login.password !== "string" || login.password.length > 1024) {
+  const usernameLogin = env.STAFF_USERNAME_LOGIN === "true";
+  const username = normalizeStaffUsername(login?.username);
+  if ((usernameLogin ? !usernamePattern.test(username) : typeof login?.id !== "string" || login.id.length > 128) ||
+      typeof login?.password !== "string" || login.password.length > 1024) {
     return authJson({ error: "Invalid staff login" }, 400);
   }
   const now = Math.floor(Date.now() / 1000);
   const period = Math.floor(now / attemptWindow);
   const ip = request.headers.get("CF-Connecting-IP") || "unknown";
   if (await takeAttempt(db, `ip:${await digest(ip)}`, period) > 30) return authJson({ error: "Too many attempts. Try again later." }, 429);
-  const staff = await readStaff(db, login.id);
+  let staff;
+  if (usernameLogin) {
+    const directory = await readStaffDirectory(db);
+    const matches = directory.staff.filter((item) => staffUsername(item) === username);
+    if (matches.length === 1) [staff] = matches;
+  } else {
+    staff = await readStaff(db, login.id);
+  }
   if (staff && await takeAttempt(db, `staff:${await digest(staff.id)}`, period) > 10) {
     return authJson({ error: "Too many attempts. Try again later." }, 429);
   }

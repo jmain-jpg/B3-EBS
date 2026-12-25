@@ -125,6 +125,7 @@ test("staff sync keeps the selected account and entered password while refreshin
   const context = vm.createContext({
     els,
     staffSessionEnabled: false,
+    staffUsernameLogin: false,
     activeStaff: () => staff,
     currentStaff: () => null,
     roleLabels: { admin: "Admin", production: "Production" },

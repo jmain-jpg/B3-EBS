@@ -1,3 +1,5 @@
+import { customStaffPages } from "../assets/staff-access.mjs";
+
 const VOUCHER_PAGE_SIZE = 30;
 const salesRoles = new Set(["admin", "cashier", "cashier_expense", "accountant"]);
 const productionRoles = new Set([...salesRoles, "production"]);
@@ -22,13 +24,14 @@ function salesScope(staff, firstParameter = 2) {
 export async function readHomePage(db, staff) {
   const day = yangonDate.format();
   const scope = salesScope(staff);
+  const pages = customStaffPages(staff);
   const [sales, production] = await Promise.all([
-    salesRoles.has(staff.role) ? db.prepare(
+    (pages ? pages.has("sale") || pages.has("vouchers") : salesRoles.has(staff.role)) ? db.prepare(
       `SELECT COUNT(*) AS count, COALESCE(SUM(json_extract(data, '$.totalPrice')), 0) AS total
        FROM app_entities WHERE section = 'sales' AND deleted = 0
        AND COALESCE(json_extract(data, '$.saleDate'), '') = ?1 ${scope.clause}`
     ).bind(day, ...scope.bindings).first() : null,
-    productionRoles.has(staff.role) ? db.prepare(
+    (pages ? pages.has("production") : productionRoles.has(staff.role)) ? db.prepare(
       `SELECT COUNT(*) AS open, COALESCE(SUM(
          COALESCE(NULLIF(json_extract(data, '$.fulfillmentDate'), ''),
                   NULLIF(json_extract(data, '$.orderDate'), ''),
@@ -53,7 +56,8 @@ const voucherOrder = new Map([
 ]);
 
 export async function readVoucherPage(db, staff, params) {
-  if (!salesRoles.has(staff.role)) return null;
+  const pages = customStaffPages(staff);
+  if (!(pages ? pages.has("vouchers") : salesRoles.has(staff.role))) return null;
   const requestedPage = Number(params.get("page") || 1);
   const page = Number.isSafeInteger(requestedPage) && requestedPage > 0 && requestedPage <= 10000
     ? requestedPage : 1;

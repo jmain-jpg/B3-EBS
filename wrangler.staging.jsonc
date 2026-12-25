@@ -7,6 +7,7 @@
   "preview_urls": false,
   "vars": {
     "STAFF_SESSION_AUTH": "true",
+    "STAFF_USERNAME_LOGIN": "true",
     "PAGE_DATA_LOADING": "true",
     "DURABLE_VOUCHER_QUEUE": "true"
   },

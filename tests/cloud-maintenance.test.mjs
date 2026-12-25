@@ -60,7 +60,7 @@ test("voucher loading, confirmed cloud save, and report date arrows are exposed"
 
 test("Production account opens its work area without a group chooser", async () => {
   const app = await read("app.js");
-  assert.match(app, /const productionAccount = staff\?\.role === "production";/);
+  assert.match(app, /const productionAccount = staff\?\.role === "production" && !Array\.isArray\(staff\.pageAccess\);/);
   assert.match(app, /if \(productionAccount && allowedGroups\.some\(\(group\) => group\.id === "production"\)\) activeHomeGroup = "production";/);
   assert.match(app, /els\.homeGroupBack\.hidden = !selectedGroup \|\| productionAccount;/);
   assert.match(app, /currentStaff\(\)\?\.role === "production"/);

@@ -18,11 +18,15 @@
         <div>
           <p class="eyebrow">Log In</p>
           <h1>B3 Floral EBS</h1>
-          <p>Staff account ရွေးပြီး ဝင်ပါ။ Permission အလိုက် အသုံးပြုနိုင်မည်။</p>
+          <p id="staffLoginHint">Staff account ရွေးပြီး ဝင်ပါ။</p>
         </div>
-        <label>
+        <label id="loginStaffField">
           Staff Name
           <select name="staffId" id="loginStaff"></select>
+        </label>
+        <label id="loginUsernameField" hidden>
+          Username
+          <input name="username" id="loginUsername" autocomplete="username" autocapitalize="none" maxlength="64" disabled />
         </label>
         <label>
           Password
@@ -1179,7 +1183,7 @@
           </article>
         </section>
 
-        <section class="panel protected view-section" id="vouchers" data-view="vouchers" data-permission="sale">
+        <section class="panel protected view-section" id="vouchers" data-view="vouchers" data-permission="vouchers">
           <div class="panel-heading table-heading">
             <div>
               <p class="eyebrow">Voucher Record</p>
@@ -1410,7 +1414,7 @@
           </div>
         </section>
 
-        <section class="panel protected view-section workflow-panel fulfillment-workflow" id="fulfillment" data-view="fulfillment" data-permission="sale">
+        <section class="panel protected view-section workflow-panel fulfillment-workflow" id="fulfillment" data-view="fulfillment" data-permission="fulfillment">
           <div class="panel-heading table-heading">
             <div>
               <p class="eyebrow">Order Handover</p>
@@ -1965,6 +1969,10 @@
                   Staff Name
                   <input name="name" placeholder="New staff name" required />
                 </label>
+                <label id="staffCreateUsernameField" hidden>
+                  Username
+                  <input name="username" autocomplete="off" autocapitalize="none" maxlength="64" disabled />
+                </label>
                 <label>
                   Password
                   <input name="password" type="password" placeholder="Optional password" />
@@ -1973,7 +1981,7 @@
                   Permission
                   <select name="role" required>
                     <option value="admin">Admin - all access</option>
-                    <option value="production">Production - stock / sticker</option>
+                    <option value="production" selected>Production - stock / sticker</option>
                     <option value="cashier">Sale Team - sale / stock</option>
                     <option value="cashier_expense">Sale Team + Expense</option>
                     <option value="expense">Expense - expense only</option>
@@ -1985,6 +1993,7 @@
                   <button class="button secondary" type="submit"><i data-lucide="user-plus" aria-hidden="true"></i> Staff ထည့်မယ်</button>
                 </div>
               </form>
+              <p id="staffAccessStatus" role="status" hidden></p>
               <div class="mini-table" id="staffList"></div>
             </article>
 

@@ -180,6 +180,8 @@ const retiredStaffNames = new Set(["Ah Tun", "Lone Lone", "Production Team"]);
 const stockFloristNames = ["Ah Tun", "Lone Lone", "Wati"];
 
 const staffSessionEnabled = document.querySelector('meta[name="b3-staff-auth"]')?.content === "true";
+const staffUsernameLogin = document.querySelector('meta[name="b3-staff-username"]')?.content === "true";
+let staffAccessModule;
 const pageDataEnabled = staffSessionEnabled && document.querySelector('meta[name="b3-page-data"]')?.content === "true";
 const durableVoucherQueue = staffSessionEnabled && document.querySelector('meta[name="b3-voucher-queue"]')?.content === "true";
 let pendingVoucherFlush = null;
@@ -3162,6 +3164,14 @@ function roleHasPermission(role, permission) {
 function hasPermission(permission) {
   const staff = currentStaff();
   if (!staff) return false;
+  if (staff.role !== "admin" && Array.isArray(staff.pageAccess)) {
+    if (permission === "home") return true;
+    if (["settings", "purchase"].includes(permission)) return false;
+    if (permission === "inventory") return ["stock-inventory", "shop-inventory", "stock-audit"].some((view) => staff.pageAccess.includes(view));
+    if (permission === "finance-details") return staff.pageAccess.includes("finance") && staff.role === "accountant";
+    if (["finance-full", "profit"].includes(permission)) return staff.pageAccess.includes("finance") && staff.role !== "accountant";
+    return staff.pageAccess.includes(permission);
+  }
   if (
     String(staff.name || "").trim().toLowerCase() === "accountant" &&
     ["finance", "finance-details"].includes(permission)
@@ -3183,6 +3193,7 @@ function inventoryMenuView(view) {
 }
 
 function permissionForView(view) {
+  if (Array.isArray(currentStaff()?.pageAccess) && currentStaff()?.role !== "admin") return view;
   if (view === "stock-audit") return "inventory";
   return ["stock-inventory", "shop-inventory"].includes(view) ? "inventory" : view;
 }
@@ -3229,11 +3240,13 @@ function showView(nextView = requestedView(), { render = true } = {}) {
     currentViewTitle.textContent = activeLabel?.textContent?.trim() || fallbackTitles[view] || "B3 Floral EBS";
   }
   if (els.appBackButton) {
-    const atHomeRoot = view === "home" && (!activeHomeGroup || currentStaff()?.role === "production");
+    const lockedToProduction = currentStaff()?.role === "production" && !Array.isArray(currentStaff()?.pageAccess);
+    const atHomeRoot = view === "home" && (!activeHomeGroup || lockedToProduction);
     els.appBackButton.disabled = atHomeRoot;
     els.appBackButton.setAttribute("aria-disabled", String(atHomeRoot));
   }
-  els.appHomeButton?.classList.toggle("is-active", view === "home" && (!activeHomeGroup || currentStaff()?.role === "production"));
+  els.appHomeButton?.classList.toggle("is-active", view === "home" && (!activeHomeGroup ||
+    (currentStaff()?.role === "production" && !Array.isArray(currentStaff()?.pageAccess))));
   if (location.hash !== `#${view}`) {
     history.replaceState(null, "", `#${view}`);
   }
@@ -3578,7 +3591,7 @@ function renderLogin() {
   const nextOptions = (staffSessionEnabled ? staffLoginDirectory : activeStaff()).map((staff) => ({ value: staff.id, label: `${staff.name} (${roleLabels[staff.role]})` }));
   const unchanged = currentOptions.length === nextOptions.length &&
     nextOptions.every(({ value, label }, index) => currentOptions[index].value === value && currentOptions[index].text === label);
-  if (!unchanged) {
+  if (!staffUsernameLogin && !unchanged) {
     const selectedStaffId = select.value;
     populateSelect(select, nextOptions);
     if (selectedStaffId && nextOptions.some((option) => option.value === selectedStaffId)) {
@@ -3603,7 +3616,8 @@ function renderPermissions() {
   els.currentStaffRole.textContent = roleLabels[staff.role] || staff.role;
 
   document.querySelectorAll("[data-permission]").forEach((section) => {
-    section.classList.toggle("is-denied", !hasPermission(section.dataset.permission));
+    const permission = section.dataset.view === "stock-audit" ? permissionForView("stock-audit") : section.dataset.permission;
+    section.classList.toggle("is-denied", !hasPermission(permission));
   });
 
   document.querySelectorAll("[data-dashboard-permission]").forEach((node) => {
@@ -3619,7 +3633,7 @@ function renderPermissions() {
     link.classList.toggle("is-denied", !hasPermission(permissionForView(nav)));
   });
 
-  const restrictFinancialSummary = isSaleAccess();
+  const restrictFinancialSummary = !Array.isArray(staff.pageAccess) && isSaleAccess();
   document.body.classList.toggle("is-sale-access", restrictFinancialSummary);
   document.querySelectorAll("[data-report-sensitive]").forEach((node) => {
     node.hidden = restrictFinancialSummary;
@@ -8536,12 +8550,60 @@ async function addStaff(form) {
     name: form.name.value.trim(),
     role: form.role.value,
   };
+  if (staffUsernameLogin) {
+    const username = validateNewStaffUsername(form.username.value, staff.id);
+    if (!username) return;
+    staff.username = username;
+    if (staff.role !== "admin") staff.pageAccess = defaultStaffPages(staff.role);
+  }
   if (roleHasPermission(staff.role, "sale")) staff.salePersonMode = staffSalePersonMode(staff);
   await setStaffPassword(staff, form.password.value);
   state.staff.push(staff);
   saveState();
   form.reset();
   renderAll();
+}
+
+function showStaffAccessStatus(message) {
+  const status = document.querySelector("#staffAccessStatus");
+  status.hidden = false;
+  status.textContent = message;
+}
+
+function validateNewStaffUsername(value, id) {
+  const username = staffAccessModule.normalizeStaffUsername(value);
+  if (!staffAccessModule.usernamePattern.test(username)) {
+    showStaffAccessStatus("Username မှာ စာလုံး၊ နံပါတ်၊ . _ - သုံးပြီး ၂ လုံးမှ ၆၄ လုံးအတွင်း ထည့်ပါ။");
+    return "";
+  }
+  if (activeStaff().some((staff) => staff.id !== id && staffAccessModule.staffUsername(staff) === username)) {
+    showStaffAccessStatus("ဒီ Username ကို သုံးထားပြီးပါပြီ။");
+    return "";
+  }
+  return username;
+}
+
+function defaultStaffPages(role) {
+  const inventoryPages = ["stock-inventory", "shop-inventory", "stock-audit"];
+  return Object.keys(staffAccessModule.staffAssignablePages).filter((page) =>
+    roleHasPermission(role, inventoryPages.includes(page) ? "inventory" : page));
+}
+
+async function saveStaffPageAccess(form) {
+  if (currentStaff()?.role !== "admin" || !staffUsernameLogin) return;
+  const staff = state.staff.find((item) => item.id === form.dataset.staffAccess);
+  if (!staff) return;
+  const username = validateNewStaffUsername(form.username.value, staff.id);
+  if (!username) return;
+  staff.username = username;
+  if (staff.role !== "admin") staff.pageAccess = new FormData(form).getAll("page");
+  saveState();
+  form.querySelector('button[type="submit"]').disabled = true;
+  showStaffAccessStatus("Username နဲ့ Page access ကို Cloud မှာ သိမ်းနေသည်…");
+  const saved = await flushSharedStateSave();
+  showStaffAccessStatus(saved ? "Username နဲ့ Page access သိမ်းပြီးပါပြီ။" : window.b3SharedSync?.message || "Cloud မှာ မသိမ်းရသေးပါ။");
+  if (saved && hasPermission("settings") && requestedView() === "settings") renderSettings();
+  else if (form.isConnected) form.querySelector('button[type="submit"]').disabled = false;
 }
 
 async function updateStaffPassword(id, password) {
@@ -8755,11 +8817,11 @@ function quickActionsForCurrentRole() {
     { group: "finance", icon: "shopping-cart", permission: "purchase", view: "purchase", title: "Purchase", detail: "အဝယ်စာရင်းနှင့် ပေးချေမှု", tone: "amber" },
     { group: "finance", icon: "landmark", permission: "finance", view: "finance", title: "Finance", detail: "ငွေဝင် / ငွေထွက်စာရင်း", tone: "blue" },
     { group: isSaleTeamAccount() ? "sale" : "finance", icon: "chart-no-axes-combined", permission: "reports", view: "reports", title: "စာရင်းချုပ်", detail: "Reports / performance", tone: "plum" },
-    { group: "admin", icon: "wallet-cards", permission: "dashboard", view: "dashboard", action: "adminCash", title: "Cash Management", detail: "Business / Personal / Production Float", tone: "green" },
+    { group: "admin", icon: "wallet-cards", permission: "dashboard", view: "dashboard", action: "adminCash", adminOnly: true, title: "Cash Management", detail: "Business / Personal / Production Float", tone: "green" },
     { group: "admin", icon: "layout-dashboard", permission: "dashboard", view: "dashboard", title: "Dashboard", detail: "ဆိုင်စာရင်းအကျဉ်းချုပ်", tone: "neutral" },
     { group: "admin", icon: "settings", permission: "settings", view: "settings", title: "Settings", detail: "Staff / category / permission", tone: "neutral" },
   ];
-  return actions.filter((action) => hasPermission(action.permission) && (productionOrdersEnabled || action.view !== "production"));
+  return actions.filter((action) => (!action.adminOnly || currentStaff()?.role === "admin") && canOpenView(action.view));
 }
 
 const homeGroups = [
@@ -8845,14 +8907,14 @@ function renderHome() {
     refreshHomePage();
   }
   const productionOnly = productionOrdersEnabled && hasPermission("production") && !hasPermission("sale");
-  const productionAccount = staff?.role === "production";
+  const productionAccount = staff?.role === "production" && !Array.isArray(staff.pageAccess);
   const adminAccount = staff?.role === "admin";
-  const personalSale = isPersonalSaleAccount(staff);
+  const personalSale = isPersonalSaleAccount(staff) && hasPermission("sale") && hasPermission("vouchers");
   const allowedActions = quickActionsForCurrentRole()
     .filter((action) => !personalSale || !["sale", "vouchers"].includes(action.view));
   const saleAccount = isSaleTeamAccount();
   const allowedGroups = homeGroups.filter((group) => {
-    if (group.id === "admin" && staff?.role !== "admin") return false;
+    if (group.id === "admin" && staff?.role !== "admin" && !Array.isArray(staff?.pageAccess)) return false;
     if (saleAccount && !personalSale && group.id === "sale") return false;
     return allowedActions.some((action) => action.group === group.id);
   });
@@ -11729,12 +11791,32 @@ function renderPerformanceSummary(sales) {
       : `<div class="empty">ဒီ period အတွက် staff performance မရှိသေးပါ</div>`;
 }
 
+function staffAccessFormHtml(staff) {
+  if (!staffUsernameLogin) return "";
+  const username = staffAccessModule.staffUsername(staff);
+  const selected = new Set(staff.pageAccess || defaultStaffPages(staff.role));
+  return `<details class="staff-page-access">
+    <summary>Username / Page Access</summary>
+    <form data-staff-access="${escapeHtml(staff.id)}" autocomplete="off">
+      <label>Username <input name="username" value="${escapeHtml(username)}" maxlength="64" autocapitalize="none" required /></label>
+      ${staff.role === "admin" ? "<p>Admin · Page အားလုံး</p>" : `<fieldset class="staff-page-options">
+        <legend>ဝင်ခွင့်ရှိမည့် Page များ</legend>
+        ${Object.entries(staffAccessModule.staffAssignablePages).map(([page, label]) => `
+          <label><input type="checkbox" name="page" value="${page}"${selected.has(page) ? " checked" : ""} /> ${escapeHtml(label)}</label>`).join("")}
+      </fieldset>`}
+      <button type="submit" class="button secondary">Access သိမ်းမယ်</button>
+    </form>
+  </details>`;
+}
+
 function renderSettings() {
   els.staffList.innerHTML = activeStaff()
     .map(
       (staff) => `
         <div class="mini-row">
-          <span>${escapeHtml(staff.name)}<br>${escapeHtml(roleLabels[staff.role])}</span>
+          <span>${escapeHtml(staff.name)}<br>${escapeHtml(roleLabels[staff.role])}
+            ${staffUsernameLogin ? `<br><small>${escapeHtml(staffAccessModule.staffUsername(staff))}</small>` : ""}
+          </span>
           <div class="staff-role-controls">
             <select data-staff-role="${staff.id}" ${staff.locked && staff.id === "staff-admin" ? "disabled" : ""}>
               ${Object.entries(roleLabels)
@@ -11755,6 +11837,7 @@ function renderSettings() {
               ? ""
               : `<button class="icon-button danger" type="button" data-remove-staff="${staff.id}">${lucideMarkup("trash-2")}</button>`
           }
+          ${staffAccessFormHtml(staff)}
         </div>
       `
     )
@@ -13128,6 +13211,25 @@ async function initializeCloudStaff() {
   els.loginPassword.placeholder = "Staff password";
   els.loginSubmit.disabled = true;
   try {
+    if (staffUsernameLogin) {
+      const field = document.querySelector("#loginUsername");
+      document.querySelector("#loginStaffField").hidden = true;
+      els.loginStaff.disabled = true;
+      document.querySelector("#loginUsernameField").hidden = false;
+      field.disabled = false;
+      field.required = true;
+      document.querySelector("#staffLoginHint").textContent = "ကိုယ့် Username နဲ့ Password ကို ရိုက်ပြီး ဝင်ပါ။";
+      document.querySelector("#staffCreateUsernameField").hidden = false;
+      els.staffForm.username.disabled = false;
+      els.staffForm.username.required = true;
+      els.staffForm.password.required = true;
+      staffAccessModule = await import("./assets/staff-access.mjs");
+      const session = await fetch("/api/auth/session", { cache: "no-store" });
+      if (session.ok) await activateCloudStaff((await session.json()).staff);
+      else if (session.status === 401) renderLogin();
+      else throw new Error("Staff login unavailable");
+      return;
+    }
     const [directory, session] = await Promise.all([
       fetch("/api/auth/staff", { cache: "no-store" }),
       fetch("/api/auth/session", { cache: "no-store" }),
@@ -13145,13 +13247,14 @@ async function initializeCloudStaff() {
 
 async function signInCloudStaff() {
   els.loginSubmit.disabled = true;
-  els.loginStaff.disabled = true;
+  const userInput = staffUsernameLogin ? document.querySelector("#loginUsername") : els.loginStaff;
+  userInput.disabled = true;
   els.loginPassword.readOnly = true;
   try {
     const response = await fetch("/api/auth/login", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ id: els.loginStaff.value, password: els.loginPassword.value }),
+      body: JSON.stringify({ [staffUsernameLogin ? "username" : "id"]: userInput.value.trim(), password: els.loginPassword.value }),
     });
     const result = await response.json();
     if (!response.ok) throw new Error(result.error || "Staff login failed");
@@ -13162,7 +13265,7 @@ async function signInCloudStaff() {
   } finally {
     els.loginPassword.value = "";
     els.loginSubmit.disabled = false;
-    els.loginStaff.disabled = false;
+    userInput.disabled = false;
     els.loginPassword.readOnly = false;
   }
 }
@@ -13266,8 +13369,8 @@ async function logoutCloudStaff() {
       signedOut = response?.ok === true;
     }
     if (!signedOut) throw new Error("Logout failed");
-    if (savedForLater) {
-      saveLocalState(JSON.stringify(sharedSyncBase || {}));
+    if (savedForLater || staffUsernameLogin) {
+      saveLocalState(staffUsernameLogin ? "{}" : JSON.stringify(sharedSyncBase || {}));
       pendingStockAudit = {};
       sharedSyncDeleteIntents = {};
       persistPendingStockAudit();
@@ -14182,6 +14285,12 @@ els.staffList.addEventListener("change", (event) => {
   if (!select) return;
   if (select.dataset.staffSalePersonMode) updateStaffSalePersonMode(select.dataset.staffSalePersonMode, select.value);
   else updateStaff(select.dataset.staffRole, select.value);
+});
+
+els.staffList.addEventListener("submit", (event) => {
+  if (!event.target.matches("[data-staff-access]")) return;
+  event.preventDefault();
+  void saveStaffPageAccess(event.target);
 });
 
 els.staffList.addEventListener("click", async (event) => {

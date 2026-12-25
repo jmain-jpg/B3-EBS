@@ -3280,6 +3280,52 @@ html[data-theme="dark"] .girlfriend-order-group.completed .girlfriend-order-grou
   width: min(500px, 100%);
 }
 
+#staffList .staff-page-access {
+  grid-column: 1 / -1;
+  min-width: 0;
+}
+
+.staff-page-access > summary {
+  cursor: pointer;
+  color: var(--brand-pink);
+}
+
+.staff-page-access form {
+  display: grid;
+  gap: 8px;
+  margin-top: 8px;
+}
+
+.staff-page-access form > label {
+  max-width: 260px;
+}
+
+.staff-page-access .staff-page-options {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 145px), 1fr));
+  gap: 4px 8px;
+  min-width: 0;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 6px 8px;
+}
+
+.staff-page-access .staff-page-options label {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.staff-page-access .staff-page-options input {
+  width: 16px;
+  min-height: 16px;
+  flex: none;
+}
+
+.staff-page-access button {
+  justify-self: start;
+}
+
 #purchase .purchase-fields {
   display: grid;
   grid-template-columns: minmax(145px, 1fr) minmax(175px, 1.35fr) minmax(160px, 1fr);

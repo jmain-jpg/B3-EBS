@@ -1,5 +1,6 @@
 import { readHomePage, readVoucherPage } from "./page-data.mjs";
-import { authenticatedStaff, publicStaff, readStaff, sameOriginMutation, staffAuthResponse } from "./staff-auth.mjs";
+import { authenticatedStaff, publicStaff, readStaff, readStaffDirectory, sameOriginMutation, staffAuthResponse } from "./staff-auth.mjs";
+import { customStaffPages, normalizeStaffUsername, staffAssignablePages, staffUsername, usernamePattern } from "../assets/staff-access.mjs";
 
 const STATE_ID = 1;
 const SYNC_PAGE_SIZE_DEFAULT = 2000;
@@ -247,19 +248,56 @@ function parseStoredJson(value, fallback = null) {
   }
 }
 
-async function readEntityState(env, redactStaff = false, hidePurchases = false) {
+function staffSectionFilter(column, sections) {
+  return sections ? ` AND ${column} IN (${[...sections].map((section) => `'${section}'`).join(", ")})` : "";
+}
+
+function stateStaffProfile(item, hideStaffAccess) {
+  const profile = publicStaff(item);
+  if (hideStaffAccess && profile) {
+    delete profile.username;
+    delete profile.pageAccess;
+  }
+  return profile;
+}
+
+function scopedWorkspaceData(section, data, sections) {
+  if (!sections || !data) return data;
+  if (section === "adminCashAccounts") {
+    const { productionEffectiveDate, productionOpening, productionNote, productionUpdatedAt, productionUpdatedBy } = data;
+    return { productionEffectiveDate, productionOpening, productionNote, productionUpdatedAt, productionUpdatedBy };
+  }
+  if (section === "adminCashPeriods") {
+    if (Array.isArray(data)) return data.map((row) => scopedWorkspaceData(section, row, sections));
+    const { id, month, effectiveDate, productionOpening } = data;
+    return { id, month, effectiveDate, productionOpening };
+  }
+  if (section === "adminCashTransfers" && Array.isArray(data)) {
+    return data.filter((row) => row.fromAccount === "production" || row.toAccount === "production");
+  }
+  return data;
+}
+
+function staffProductionTransferFilter(sections) {
+  return sections?.has("adminCashTransfers")
+    ? ` AND (section <> 'adminCashTransfers' OR deleted = 1 OR
+        json_extract(data, '$.fromAccount') = 'production' OR json_extract(data, '$.toAccount') = 'production')`
+    : "";
+}
+
+async function readEntityState(env, redactStaff = false, hidePurchases = false, sections = null) {
   const [entityResult, valueResult, versionResult] = await env.DB.batch([
     env.DB.prepare(
       `SELECT section, entity_key AS entityKey, sort_order AS sortOrder,
               updated_at AS updatedAt, data
        FROM app_entities
-       WHERE deleted = 0${hidePurchases ? " AND section <> 'purchases'" : ""}
+       WHERE deleted = 0${hidePurchases ? " AND section <> 'purchases'" : ""}${staffSectionFilter("section", sections)}${staffProductionTransferFilter(sections)}
        ORDER BY section, sort_order, updated_at DESC`
     ),
     env.DB.prepare(
       `SELECT key, updated_at AS updatedAt, data
        FROM app_values
-       WHERE deleted = 0
+       WHERE deleted = 0${staffSectionFilter("key", sections)}
        ORDER BY key`
     ),
     dataVersionQuery(env),
@@ -268,16 +306,16 @@ async function readEntityState(env, redactStaff = false, hidePurchases = false) 
   const state = {};
   for (const row of entityResult.results || []) {
     if (!state[row.section]) state[row.section] = [];
-    const item = parseStoredJson(row.data);
-    if (item && typeof item === "object") state[row.section].push(redactStaff && row.section === "staff" ? publicStaff(item) : item);
+    const item = scopedWorkspaceData(row.section, parseStoredJson(row.data), sections);
+    if (item && typeof item === "object") state[row.section].push(redactStaff && row.section === "staff" ? stateStaffProfile(item, hidePurchases) : item);
   }
   for (const row of valueResult.results || []) {
-    state[row.key] = parseStoredJson(row.data);
+    state[row.key] = scopedWorkspaceData(row.key, parseStoredJson(row.data), sections);
   }
   return { updatedAt: version, state };
 }
 
-async function readSyncChanges(request, env, redactStaff = false, hidePurchases = false) {
+async function readSyncChanges(request, env, redactStaff = false, hidePurchases = false, sections = null) {
   const url = new URL(request.url);
   const since = Number(url.searchParams.get("since") || 0);
   if (!Number.isFinite(since) || since < 0) return json({ error: "Invalid sync cursor" }, 400);
@@ -305,14 +343,14 @@ async function readSyncChanges(request, env, redactStaff = false, hidePurchases 
       `SELECT section, entity_key AS entityKey, sort_order AS sortOrder,
               updated_at AS updatedAt, deleted, data
        FROM app_entities
-       WHERE ${entityWhere}${hidePurchases ? " AND section <> 'purchases'" : ""}
+       WHERE ${entityWhere}${hidePurchases ? " AND section <> 'purchases'" : ""}${staffSectionFilter("section", sections)}${staffProductionTransferFilter(sections)}
        ORDER BY updated_at, section, sort_order, entity_key
        LIMIT ?3 OFFSET ?4`
     ).bind(since, snapshotVersion, pageSize + 1, Math.floor(entityOffset)).all() : Promise.resolve({ results: [] }),
     includeValues ? env.DB.prepare(
       `SELECT key, updated_at AS updatedAt, deleted, data
        FROM app_values
-       WHERE ${valueWhere}
+       WHERE ${valueWhere}${staffSectionFilter("key", sections)}
        ORDER BY updated_at, key
        LIMIT ?3 OFFSET ?4`
     ).bind(since, snapshotVersion, pageSize + 1, Math.floor(valueOffset)).all() : Promise.resolve({ results: [] }),
@@ -330,7 +368,7 @@ async function readSyncChanges(request, env, redactStaff = false, hidePurchases 
       updatedAt: Number(row.updatedAt || 0),
       deleted: Boolean(row.deleted),
       data: row.deleted ? null : redactStaff && row.section === "staff"
-        ? publicStaff(parseStoredJson(row.data)) : parseStoredJson(row.data),
+        ? stateStaffProfile(parseStoredJson(row.data), hidePurchases) : scopedWorkspaceData(row.section, parseStoredJson(row.data), sections),
     };
   });
   const values = valueRows.slice(0, pageSize).map((row) => {
@@ -338,7 +376,7 @@ async function readSyncChanges(request, env, redactStaff = false, hidePurchases 
       key: row.key,
       updatedAt: Number(row.updatedAt || 0),
       deleted: Boolean(row.deleted),
-      data: row.deleted ? null : parseStoredJson(row.data),
+      data: row.deleted ? null : scopedWorkspaceData(row.key, parseStoredJson(row.data), sections),
     };
   });
   return json({
@@ -354,7 +392,7 @@ async function readSyncChanges(request, env, redactStaff = false, hidePurchases 
   });
 }
 
-async function writeEntityPatchData(patch, env, audit = {}, baseCursor = null, queuedSave = null) {
+async function writeEntityPatchData(patch, env, audit = {}, baseCursor = null, queuedSave = null, staffVersion = null) {
   const arrays = patch?.arrays && typeof patch.arrays === "object" && !Array.isArray(patch.arrays) ? patch.arrays : {};
   const values = patch?.values && typeof patch.values === "object" && !Array.isArray(patch.values) ? patch.values : {};
   const changeCount = Object.values(arrays).reduce(
@@ -428,6 +466,10 @@ async function writeEntityPatchData(patch, env, audit = {}, baseCursor = null, q
   });
 
   const transaction = [advanceSyncVersion(env)];
+  if (staffVersion !== null) {
+    transaction.push(env.DB.prepare(`INSERT INTO sync_meta (id, version)
+      SELECT 0, 0 WHERE (SELECT COALESCE(MAX(updated_at), 0) FROM app_entities WHERE section = 'staff') <> ?`).bind(staffVersion));
+  }
   if (baseCursor !== null) {
     // sync_meta permits only id 1. A stale record aborts the D1 transaction,
     // including all writes associated with this voucher or stock movement.
@@ -472,6 +514,46 @@ const staffSectionsByRole = {
   accountant: ["stock", "productionOrders", "sales", "archivedSales", "saleDrafts", "expenses"],
   manager: ["stock", "sales", "stockAudits", "stockAuditScans"],
 };
+
+const staffWritesByPage = {
+  sale: ["sales", "stock", "productionOrders", "saleDrafts"],
+  vouchers: ["sales", "stock", "productionOrders", "archivedSales", "saleDrafts"],
+  receivables: ["sales"],
+  fulfillment: ["sales", "productionOrders"],
+  codecheck: ["sales", "stock", "productionOrders"],
+  thadingyut: ["sales", "productionOrders", "stock"],
+  production: ["productionOrders"],
+  stock: ["stock", "productionOrders", "wholesaleCashPurchases", "customBouquetShapes"],
+  "stock-audit": ["stockAudits", "stockAuditScans"],
+  expense: ["expenses"],
+  finance: ["financeAccounts", "financePayables"],
+};
+
+export function readableStaffSections(staff) {
+  const pages = customStaffPages(staff);
+  if (!pages) return null;
+  const sections = new Set(["staff", "categories", "salePersons"]);
+  for (const page of pages) {
+    for (const section of staffWritesByPage[page] || []) sections.add(section);
+    if (["sticker", "stock-inventory", "shop-inventory", "stock-audit", "production", "vouchers", "cashfloat", "reports", "finance"].includes(page)) sections.add("stock");
+    if (["cashfloat", "dashboard", "expense", "finance", "reports"].includes(page)) sections.add("sales");
+    if (["expense", "reports", "finance", "dashboard"].includes(page)) {
+      sections.add("expenses");
+      sections.add("expenseCategories");
+    }
+    if (["cashfloat", "stock", "sale", "vouchers"].includes(page)) {
+      for (const section of ["cashFloatAllocations", "cashFloatOpeningUnsold", "wholesaleCashPurchases", "adminCashAccounts", "adminCashPeriods", "adminCashTransfers", "sales"]) sections.add(section);
+    }
+  }
+  return sections;
+}
+
+export function staffCanWriteSection(staff, section) {
+  if (staff.role === "admin") return true;
+  const pages = customStaffPages(staff);
+  if (!pages) return Object.hasOwn(staffSectionsByRole, staff.role) && staffSectionsByRole[staff.role].includes(section);
+  return [...pages].some((page) => staffWritesByPage[page]?.includes(section));
+}
 
 function validPurchaseDate(value) {
   if (typeof value !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
@@ -614,15 +696,14 @@ export async function saveDeliveryExpense(request, env, staff) {
   return json({ ok: true });
 }
 
-async function validateStaffPatch(patch, staff, env) {
+async function validateStaffPatch(patch, staff, env, accessCheck) {
   const sections = Object.keys(patch.arrays || {});
   const values = Object.keys(patch.values || {});
   if (sections.includes("purchases") || values.includes("purchases")) {
     return json({ error: "Purchase စာရင်းကို Purchase page မှ သိမ်းပါ။" }, 403);
   }
-  const allowed = Object.hasOwn(staffSectionsByRole, staff.role) ? staffSectionsByRole[staff.role] : [];
   if (values.includes("staff") || (staff.role !== "admin" &&
-      (values.length || sections.some((section) => !allowed.includes(section))))) {
+      (values.length || sections.some((section) => !staffCanWriteSection(staff, section))))) {
     return json({ error: "Staff permission does not allow these changes" }, 403);
   }
   const expenses = patch.arrays?.expenses;
@@ -636,23 +717,46 @@ async function validateStaffPatch(patch, staff, env) {
   if (!change) return null;
   const deletes = Array.isArray(change.deletes) ? change.deletes : [];
   if (deletes.includes(staff.id)) return json({ error: "Cannot delete your own account" }, 403);
-  for (const item of Array.isArray(change.upserts) ? change.upserts : []) {
+  const upserts = Array.isArray(change.upserts) ? change.upserts : [];
+  const directory = env.STAFF_USERNAME_LOGIN === "true" ? await readStaffDirectory(env.DB) : null;
+  const existingStaff = directory ? new Map(directory.staff.map((item) => [item.id, item])) : null;
+  for (const item of upserts) {
     if (!item?.id || item.password || !["admin", ...Object.keys(staffSectionsByRole)].includes(item.role) ||
         (item.id === staff.id && (item.role !== "admin" || item.removed))) {
       return json({ error: "Invalid staff update" }, 400);
+    }
+    if (item.username !== undefined) {
+      item.username = normalizeStaffUsername(item.username);
+      if (!usernamePattern.test(item.username)) return json({ error: "Enter a valid username." }, 400);
+    }
+    if (item.pageAccess !== undefined &&
+        (!Array.isArray(item.pageAccess) || item.pageAccess.length > Object.keys(staffAssignablePages).length ||
+          item.pageAccess.some((page) => typeof page !== "string" || !Object.hasOwn(staffAssignablePages, page)))) {
+      return json({ error: "Invalid staff page access." }, 400);
     }
     if (item.passwordHash) {
       if (!/^[A-Za-z0-9+/]{43}=$/.test(item.passwordHash) ||
           !/^[A-Za-z0-9+/]{22}==$/.test(item.passwordSalt) ||
           Number(item.passwordIterations) !== 210000) return json({ error: "Invalid staff password data" }, 400);
     } else {
-      const existing = await readStaff(env.DB, item.id);
+      const existing = existingStaff ? existingStaff.get(item.id) : await readStaff(env.DB, item.id);
       for (const key of ["password", "passwordHash", "passwordSalt", "passwordIterations"]) {
         delete item[key];
         if (existing?.[key]) item[key] = existing[key];
       }
     }
     delete item.passwordConfigured;
+  }
+  if (directory) {
+    const projected = new Map(existingStaff);
+    for (const id of deletes) projected.delete(id);
+    for (const item of upserts) {
+      if (item.removed) projected.delete(item.id);
+      else projected.set(item.id, item);
+    }
+    const usernames = [...projected.values()].map(staffUsername);
+    if (new Set(usernames).size !== usernames.length) return json({ error: "Username already in use. Choose a different username." }, 409);
+    accessCheck.staffVersion = directory.version;
   }
   return null;
 }
@@ -737,8 +841,9 @@ async function writeSyncChanges(request, env, staff = null) {
   if (!patch || typeof patch !== "object" || Array.isArray(patch)) {
     return json({ error: "Patch must be an object" }, 400);
   }
+  const accessCheck = { staffVersion: null };
   if (staff) {
-    const rejected = await validateStaffPatch(patch, staff, env);
+    const rejected = await validateStaffPatch(patch, staff, env, accessCheck);
     if (rejected) return rejected;
   }
   const baseCursor = payload.baseCursor ?? null;
@@ -747,15 +852,16 @@ async function writeSyncChanges(request, env, staff = null) {
   }
   try {
     if (payload.voucherCommit) {
+      const pages = customStaffPages(staff);
       if (env.DURABLE_VOUCHER_QUEUE !== "true" || !staff ||
-          !["admin", "cashier", "cashier_expense", "accountant"].includes(staff.role)) {
+          !(pages ? pages.has("sale") || pages.has("vouchers") : ["admin", "cashier", "cashier_expense", "accountant"].includes(staff.role))) {
         return json({ error: "Staff voucher queue unavailable" }, 403);
       }
       return await saveQueuedVoucher(patch, payload.voucherCommit, env, staff);
     }
-    return json(await writeEntityPatchData(patch, env, staff ? { actorId: staff.id, actorName: staff.name } : payload?.actor || {}, baseCursor));
+    return json(await writeEntityPatchData(patch, env, staff ? { actorId: staff.id, actorName: staff.name } : payload?.actor || {}, baseCursor, null, accessCheck.staffVersion));
   } catch (error) {
-    if (baseCursor !== null && /CHECK constraint failed: id = 1/.test(error?.message || "")) {
+    if ((baseCursor !== null || accessCheck.staffVersion !== null) && /CHECK constraint failed: id = 1/.test(error?.message || "")) {
       return json({ error: "Cloud records changed on another device. Refreshing before retry." }, 409);
     }
     logWorkerEvent("error", "sync_write_failed", { message: error?.message || "Sync write failed" });
@@ -1234,6 +1340,7 @@ export default {
     }
     const redactStaff = staffSessionAuth && !maintenance;
     const hidePurchases = redactStaff && staff?.role !== "admin";
+    const staffSections = readableStaffSections(staff);
 
     if (["POST", "PUT", "PATCH", "DELETE"].includes(request.method) && url.pathname !== "/api/stock-photo") {
       const contentType = (request.headers.get("Content-Type") || "").split(";", 1)[0].trim().toLowerCase();
@@ -1252,7 +1359,7 @@ export default {
       return page ? json(page) : json({ error: "Staff permission does not allow voucher access" }, 403);
     }
     if (url.pathname === "/api/state") {
-      if (request.method === "GET") return json(await readEntityState(env, redactStaff, hidePurchases));
+      if (request.method === "GET") return json(await readEntityState(env, redactStaff, hidePurchases, staffSections));
       if (request.method === "POST" && !staff) return writeState(request, env);
       return json({ error: "Method not allowed" }, 405);
     }
@@ -1268,7 +1375,7 @@ export default {
     }
 
     if (url.pathname === "/api/delivery-expense") {
-      if (!staff || (staff.role !== "admin" && !staffSectionsByRole[staff.role]?.includes("expenses"))) {
+      if (!staff || !staffCanWriteSection(staff, "expenses")) {
         return json({ error: "Expense ကြည့်ရှုရန် သို့မဟုတ် ထည့်ရန် ခွင့်မရှိပါ။" }, 403);
       }
       try {
@@ -1315,7 +1422,7 @@ export default {
     if (url.pathname === "/api/sync") {
       if (request.method === "GET") {
         try {
-          return await readSyncChanges(request, env, redactStaff, hidePurchases);
+          return await readSyncChanges(request, env, redactStaff, hidePurchases, staffSections);
         } catch (error) {
           const message = error?.message || "Cloud read failed";
           const dailyReadLimitReached = message.includes("exceeded D1's free tier daily row read limit");
@@ -1337,9 +1444,13 @@ export default {
     }
 
     if (url.pathname === "/api/stock-photo") {
-      if (staff && !["GET", "HEAD"].includes(request.method) &&
-          !["admin", "production", "cashier", "cashier_expense", "accountant"].includes(staff.role)) {
+      const photoWrite = staffSections ? staffCanWriteSection(staff, "stock")
+        : ["admin", "production", "cashier", "cashier_expense", "accountant"].includes(staff?.role);
+      if (staff && !["GET", "HEAD"].includes(request.method) && !photoWrite) {
         return json({ error: "Staff permission does not allow photo changes" }, 403);
+      }
+      if (staffSections && ["GET", "HEAD"].includes(request.method) && !["stock", "productionOrders", "sales"].some((section) => staffSections.has(section))) {
+        return json({ error: "Staff permission does not allow photo access" }, 403);
       }
       try {
         return await stockPhotoResponse(request, env);
@@ -1367,6 +1478,7 @@ export default {
       response = new HTMLRewriter().on("head", {
         element(head) {
           head.append('<meta name="b3-staff-auth" content="true">', { html: true });
+          if (env.STAFF_USERNAME_LOGIN === "true") head.append('<meta name="b3-staff-username" content="true">', { html: true });
           if (env.DURABLE_VOUCHER_QUEUE === "true") {
             head.append('<meta name="b3-voucher-queue" content="true">', { html: true });
           }
