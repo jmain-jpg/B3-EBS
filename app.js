@@ -234,6 +234,8 @@ let sharedSyncReady = false;
 let sharedSyncSaving = false;
 let sharedSyncSavePromise = null;
 let sharedSyncPulling = false;
+let sharedSyncPaused = false;
+let restoredStaffSync = null;
 let sharedSyncTimer = null;
 let sharedSyncPollTimer = null;
 let sharedSyncFailureCount = 0;
@@ -1959,6 +1961,7 @@ async function fetchRecoverySharedState() {
 }
 
 async function pushSharedState() {
+  if (sharedSyncPaused) return false;
   if (!sharedSyncReady || !sharedSyncDirty) return sharedSyncReady && !sharedSyncDirty;
   if (sharedSyncSavePromise) return sharedSyncSavePromise;
   sharedSyncSaving = true;
@@ -1994,6 +1997,7 @@ async function pushSharedState() {
       }
 
       const result = await response.json();
+      if (sharedSyncPaused) return false;
       if (result.skipped) throw new Error("Cloud rejected an outdated record");
       const changedWhileSaving = sharedSyncLocalSnapshot !== snapshot;
       setSyncBase(snapshot, lastReadCursor);
@@ -2004,10 +2008,17 @@ async function pushSharedState() {
         persistPendingStockAudit();
       }
       setSyncDirty(changedWhileSaving || hasDeleteIntents());
+      if (!sharedSyncDirty && restoredStaffSync?.staffId === state.currentStaffId) {
+        const { staffId, revision } = restoredStaffSync;
+        restoredStaffSync = null;
+        void import("./assets/staff-pending-sync.mjs").then(({ clearPendingStaffSync }) =>
+          clearPendingStaffSync(staffId, revision)).catch(() => {});
+      }
       window.b3SharedSync = { ready: true, updatedAt: sharedSyncUpdatedAt, dirty: sharedSyncDirty };
       setCloudSyncStatus(sharedSyncDirty ? "saving" : "synced", sharedSyncDirty ? "Cloud သို့ သိမ်းနေသည်…" : syncedTimeLabel(Date.now()));
       return !sharedSyncDirty;
     } catch (error) {
+      if (sharedSyncPaused) return false;
       sharedSyncReady = false;
       window.b3SharedSync = { ready: false, error: true, dirty: sharedSyncDirty, message: error?.message || "Cloud save failed" };
       setCloudSyncStatus("error", `Cloud Save မရပါ${error?.message ? ` (${error.message})` : ""}`);
@@ -2034,6 +2045,7 @@ async function flushSharedStateSave() {
 }
 
 function queueSharedStateSave() {
+  if (sharedSyncPaused) return;
   clearTimeout(sharedSyncTimer);
   sharedSyncTimer = setTimeout(() => {
     if (sharedSyncReady) pushSharedState();
@@ -2113,6 +2125,7 @@ function refreshHomePage() {
 }
 
 async function pullSharedState({ initial = false, requireWorkspace = false } = {}) {
+  if (sharedSyncPaused) return;
   if (staffSessionEnabled && !cloudStaff) return;
   if (pageDataEnabled && !requireWorkspace && !sharedSyncDirty && !hasPageWorkspace() && pageReadsWithoutWorkspace()) {
     if (activeRenderView === "home") refreshHomePage();
@@ -2133,7 +2146,7 @@ async function pullSharedState({ initial = false, requireWorkspace = false } = {
     const record = completeRead
       ? await fetchCompleteSharedState()
       : await fetchSyncEnvelope(sharedSyncUpdatedAt);
-    if (sharedSyncSaving || sharedSyncBase !== baseAtRead) return;
+    if (sharedSyncPaused || sharedSyncSaving || sharedSyncBase !== baseAtRead) return;
     // An empty delta is the common polling case. Do not clone/normalize the
     // entire history (or replace the merge baseline) when nothing changed.
     if (!initial && sharedSyncBase && !sharedSyncDirty && !hasDeleteIntents() &&
@@ -2194,6 +2207,7 @@ async function pullSharedState({ initial = false, requireWorkspace = false } = {
     if (pageDataEnabled && completeRead) renderAll();
     setCloudSyncStatus("synced", syncedTimeLabel(Date.now()));
   } catch (error) {
+    if (sharedSyncPaused) return;
     sharedSyncReady = false;
     sharedSyncFailureCount += 1;
     if (staffSessionEnabled && error?.status === 401) {
@@ -2275,6 +2289,7 @@ function sharedSyncPollDelay() {
 
 function scheduleSharedSyncPoll(delay = sharedSyncPollDelay()) {
   clearTimeout(sharedSyncPollTimer);
+  if (sharedSyncPaused) return;
   sharedSyncPollTimer = setTimeout(async () => {
     if (document.visibilityState === "visible") await pullSharedState();
     scheduleSharedSyncPoll();
@@ -13076,9 +13091,28 @@ async function activateCloudStaff(staff) {
     voucherPageKey = "";
     homePageSummary = null;
   }
+  let pending;
+  if (!sharedSyncDirty) {
+    try {
+      const { readPendingStaffSync } = await import("./assets/staff-pending-sync.mjs");
+      pending = await readPendingStaffSync(staff.id);
+    } catch {
+      // Staff sign-in still works in browsers that block local recovery storage.
+    }
+  }
   cloudStaff = staff;
   state.currentStaffId = staff.id;
   sharedSyncInitialSettled = false;
+  if (pending && !sharedSyncDirty) {
+    pendingStockAudit = pending.stockAudit || {};
+    sharedSyncDeleteIntents = pending.deleteIntents || {};
+    applySharedState(pending.local);
+    setSyncBase(pending.base, pending.cursor);
+    persistPendingStockAudit();
+    persistSyncDeleteIntents();
+    setSyncDirty(true);
+    restoredStaffSync = { staffId: staff.id, revision: pending.revision };
+  }
   els.loginPassword.value = "";
   els.loginStatus.textContent = "";
   setCloudSyncGuard(!pageDataEnabled || sharedSyncDirty);
@@ -13188,19 +13222,77 @@ els.loginForm.addEventListener("submit", async (event) => {
   }
 });
 
-els.logoutButton.addEventListener("click", async () => {
-  if (staffSessionEnabled) {
-    try {
-      if (sharedSyncDirty && !await flushSharedStateSave()) throw new Error("Cloud sync pending");
-      const response = await fetch("/api/auth/logout", { method: "POST" });
-      if (!response.ok) throw new Error("Logout failed");
-      history.replaceState(null, "", "#home");
-      location.reload();
-    } catch {
-      setCloudSyncStatus("error", "Logout မရသေးပါ။ Cloud Sync စစ်ပြီး ပြန်စမ်းပါ။");
+async function logoutCloudStaff() {
+  const staffId = currentStaff()?.id;
+  if (!staffId || els.logoutButton.disabled) return;
+  els.logoutButton.disabled = true;
+  setCloudSyncGuard(true, "Log Out လုပ်နေသည်…");
+  let syncTimeout;
+  let signedOut = false;
+  let savedForLater = false;
+  let failureMessage = "Cloud ချိတ်ဆက်မှု စစ်ပြီး Log Out ထပ်နှိပ်ပါ။";
+  try {
+    if (sharedSyncDirty || sharedSyncSavePromise) {
+      await Promise.race([
+        flushSharedStateSave(),
+        new Promise((resolve) => { syncTimeout = setTimeout(resolve, 3000); }),
+      ]);
     }
-    return;
+    sharedSyncPaused = true;
+    clearTimeout(sharedSyncTimer);
+    clearTimeout(sharedSyncPollTimer);
+    if (sharedSyncDirty) {
+      failureMessage = "Cloud မတက်ရသေးတဲ့ စာရင်းကို ဒီ browser မှာ သိမ်းမရသေးပါ။ Cloud Sync ပြန်ရတဲ့အခါ Log Out ထပ်နှိပ်ပါ။";
+      const { savePendingStaffSync } = await import("./assets/staff-pending-sync.mjs");
+      const revision = uid("pending-sync");
+      await savePendingStaffSync(staffId, {
+        revision,
+        base: sharedSyncBase,
+        cursor: sharedSyncUpdatedAt,
+        local: sharedStatePayload(),
+        deleteIntents: sharedSyncDeleteIntents,
+        stockAudit: pendingStockAudit,
+      });
+      restoredStaffSync = { staffId, revision };
+      savedForLater = true;
+      failureMessage = "Cloud ချိတ်ဆက်မှု စစ်ပြီး Log Out ထပ်နှိပ်ပါ။";
+    }
+    for (let attempt = 0; attempt < 2 && !signedOut; attempt++) {
+      const response = await fetch("/api/auth/logout", {
+        method: "POST",
+        credentials: "same-origin",
+        signal: AbortSignal.timeout(5000),
+      }).catch(() => null);
+      signedOut = response?.ok === true;
+    }
+    if (!signedOut) throw new Error("Logout failed");
+    if (savedForLater) {
+      saveLocalState(JSON.stringify(sharedSyncBase || {}));
+      pendingStockAudit = {};
+      sharedSyncDeleteIntents = {};
+      persistPendingStockAudit();
+      persistSyncDeleteIntents();
+      setSyncBase(null, 0);
+      setSyncDirty(false);
+    }
+    history.replaceState(null, "", "#home");
+    location.reload();
+  } catch {
+    showActionNotice({ type: "error", eyebrow: "Log Out", title: "Log Out မပြီးသေးပါ", message: failureMessage });
+  } finally {
+    clearTimeout(syncTimeout);
+    if (!signedOut) {
+      sharedSyncPaused = false;
+      els.logoutButton.disabled = false;
+      setCloudSyncGuard(false);
+      if (sharedSyncDirty) queueSharedStateSave();
+      else scheduleSharedSyncPoll();
+    }
   }
+}
+
+els.logoutButton.addEventListener("click", () => {
+  if (staffSessionEnabled) return logoutCloudStaff();
   state.currentStaffId = "";
   els.salePerson.value = "";
   saveDeviceSession(null);
