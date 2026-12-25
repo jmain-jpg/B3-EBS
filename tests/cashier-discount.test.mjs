@@ -159,9 +159,8 @@ test("all role homes use the bordered priority dashboard", () => {
 
 test("admin home leads with equal reports and cash management cards", () => {
   assert.match(app, /const adminDirectActionOrder = \["reports", "adminCash", "vouchers", "expense", "purchase", "stock-inventory", "shop-inventory"\]/);
-  assert.match(css, /#adminDirectActions \{\s*grid-template-columns: repeat\(12, minmax\(0, 1fr\)\)/);
-  assert.match(css, /quick-action-card\[data-quick-view="reports"\] \{\s*grid-column: 1 \/ span 6;\s*grid-row: 1 \/ span 2/);
-  assert.match(css, /#home #adminDirectActions \.quick-action-card\[data-quick-action="adminCash"\] \{\s*grid-column: 7 \/ -1;\s*grid-row: 1 \/ span 2/);
+  assert.match(css, /#adminDirectActions \{\s*grid-template-columns: repeat\(10, minmax\(0, 1fr\)\)/);
+  assert.match(css, /#home #adminDirectActions \.quick-action-card:is\(\[data-quick-view="reports"\], \[data-quick-action="adminCash"\]\) \{\s*grid-column: span 5;\s*grid-row: auto/);
 });
 
 test("theme controls use CSP-safe event listeners", () => {

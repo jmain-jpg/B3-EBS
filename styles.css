@@ -3287,6 +3287,28 @@ html[data-theme="dark"] .girlfriend-order-group.completed .girlfriend-order-grou
   align-items: end;
 }
 
+#purchase {
+  width: min(100%, 1380px);
+  margin-inline: auto;
+}
+
+#purchase > .panel-heading,
+#purchase .purchase-history > .panel-subhead {
+  gap: 8px 12px;
+  margin-bottom: 8px;
+  padding-bottom: 6px;
+}
+
+#purchase :is(.purchase-entry-fields, .purchase-settlement, .purchase-history > .panel-subhead) label {
+  gap: 3px;
+}
+
+#purchase :is(.purchase-entry-fields, .purchase-settlement, .purchase-history > .panel-subhead) :is(input, select) {
+  min-width: 0;
+  min-height: 42px;
+  padding: 7px 9px;
+}
+
 #purchase .purchase-payment-fields:not([hidden]) {
   grid-template-columns: repeat(3, minmax(0, 1fr));
   margin-top: 8px;
@@ -3311,7 +3333,7 @@ html[data-theme="dark"] .girlfriend-order-group.completed .girlfriend-order-grou
 }
 
 #purchase .purchase-history {
-  margin-top: 18px;
+  margin-top: 12px;
 }
 
 #purchase .purchase-entry-fields {
@@ -3338,17 +3360,29 @@ html[data-theme="dark"] .girlfriend-order-group.completed .girlfriend-order-grou
   vertical-align: top;
 }
 
-#purchase .purchase-supplier-name,
-#purchase .purchase-supplier-totals {
+#purchase .purchase-supplier-name {
   display: inline-flex;
   flex-wrap: wrap;
   align-items: baseline;
   gap: 4px 12px;
 }
 
+#purchase .purchase-supplier-totals {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 112px), 1fr));
+  width: min(100%, 470px);
+  gap: 3px 10px;
+  text-align: end;
+}
+
 #purchase .purchase-supplier-totals > span {
-  white-space: nowrap;
+  overflow-wrap: anywhere;
   font-variant-numeric: tabular-nums;
+}
+
+#purchase .purchase-supplier-totals small {
+  display: block;
+  line-height: 1.4;
 }
 
 #purchase .purchase-supplier-summary small {
@@ -3358,10 +3392,6 @@ html[data-theme="dark"] .girlfriend-order-group.completed .girlfriend-order-grou
 #purchase .purchase-supplier-group .table-wrap {
   margin: 0;
   border-radius: 0 0 10px 10px;
-}
-
-#purchaseForm {
-  max-width: 1380px;
 }
 
 #purchase .purchase-items-table {
@@ -3434,21 +3464,23 @@ html[data-theme="dark"] .girlfriend-order-group.completed .girlfriend-order-grou
   padding-inline: 6px;
 }
 
-#purchase .purchase-settlement {
-  min-width: 0;
-  margin-top: 12px;
-  padding: 8px 12px 12px;
+#purchase .purchase-checkout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  align-items: end;
+  gap: 8px 14px;
+  padding: 8px 10px;
   border: 1px solid var(--line);
   border-radius: 10px;
+  background: var(--surface-soft);
 }
 
-#purchase .purchase-settlement legend {
-  padding-inline: 4px;
-  font-weight: 700;
+#purchase .purchase-checkout > button {
+  justify-self: end;
 }
 
-#purchase .purchase-settlement .purchase-fields {
-  grid-template-columns: minmax(120px, 180px) minmax(0, 240px);
+#purchase .purchase-settlement {
+  grid-template-columns: minmax(0, 130px) minmax(0, 190px);
 }
 
 #purchase .purchase-totals {
@@ -3539,11 +3571,25 @@ html[data-theme="dark"] .girlfriend-order-group.completed .girlfriend-order-grou
   color: var(--brand-pink);
 }
 
+@media (max-width: 1040px) {
+  #purchase .purchase-checkout {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+
+  #purchase .purchase-settlement {
+    grid-column: 1 / -1;
+  }
+}
+
 @media (max-width: 720px) {
   #purchase .purchase-fields,
   #purchase .purchase-entry-fields,
   #purchase .purchase-payment-fields:not([hidden]) {
     grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  #purchase .purchase-checkout {
+    grid-template-columns: minmax(0, 1fr);
   }
 }
 
@@ -13627,21 +13673,21 @@ html.glass-ui[data-theme="dark"] .button.primary {
 }
 
 /* Admin home: Reports and Cash Management lead as equal-sized actions. */
-html.glass-ui #adminDirectActions {
-  grid-template-columns: repeat(12, minmax(0, 1fr));
-  grid-auto-flow: row;
-  grid-auto-rows: 86px;
+html.glass-ui #home #adminDirectActions {
+  grid-template-columns: repeat(10, minmax(0, 1fr));
+  grid-auto-rows: minmax(54px, auto);
+  gap: 7px;
 }
 
-html.glass-ui #adminDirectActions .quick-action-card {
-  grid-column: span 3;
+html.glass-ui #home #adminDirectActions .quick-action-card {
+  grid-column: span 2;
+  min-height: 54px;
+  gap: 8px;
+  padding: 7px 10px;
 }
 
-html.glass-ui #adminDirectActions .quick-action-card[data-quick-view="reports"] {
-  grid-column: 1 / span 6;
-  grid-row: 1 / span 2;
+html.glass-ui #home #adminDirectActions .quick-action-card[data-quick-view="reports"] {
   align-content: center;
-  padding: 22px;
   color: #fff;
   background:
     radial-gradient(circle at 88% 18%, rgba(255, 255, 255, 0.18), transparent 30%),
@@ -13653,9 +13699,11 @@ html.glass-ui #adminDirectActions .quick-action-card[data-quick-view="reports"] 
     inset 1px 1px 0 rgba(255, 255, 255, 0.28);
 }
 
-html.glass-ui #home #adminDirectActions .quick-action-card[data-quick-action="adminCash"] {
-  grid-column: 7 / -1;
-  grid-row: 1 / span 2;
+html.glass-ui #home #adminDirectActions .quick-action-card:is([data-quick-view="reports"], [data-quick-action="adminCash"]) {
+  grid-column: span 5;
+  grid-row: auto;
+  min-height: 72px;
+  padding: 8px 12px;
 }
 
 html.glass-ui #adminDirectActions .quick-action-card[data-quick-view="reports"] :is(.quick-action-copy strong, .quick-action-icon) {
@@ -13685,45 +13733,30 @@ html.glass-ui #adminDirectActions .quick-action-card[data-quick-view="reports"] 
 }
 
 @media (max-width: 1100px) {
-  html.glass-ui #adminDirectActions {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    grid-auto-rows: 76px;
+  html.glass-ui #home #adminDirectActions {
+    grid-template-columns: repeat(6, minmax(0, 1fr));
   }
 
-  html.glass-ui #adminDirectActions .quick-action-card {
-    grid-column: span 1;
-  }
-
-  html.glass-ui #adminDirectActions .quick-action-card[data-quick-view="reports"],
-  html.glass-ui #home #adminDirectActions .quick-action-card[data-quick-action="adminCash"] {
-    grid-column: auto;
-    grid-row: auto;
-    padding: 18px;
+  html.glass-ui #home #adminDirectActions .quick-action-card:is([data-quick-view="reports"], [data-quick-action="adminCash"]) {
+    grid-column: span 3;
   }
 }
 
-@media (max-width: 620px) {
-  html.glass-ui #adminDirectActions {
-    grid-template-columns: 1fr;
-    grid-auto-rows: 64px;
+@media (max-width: 760px) {
+  html.glass-ui #home #adminDirectActions {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 
-  html.glass-ui #adminDirectActions .quick-action-card[data-quick-view="reports"],
-  html.glass-ui #home #adminDirectActions .quick-action-card[data-quick-action="adminCash"] {
-    grid-column: 1;
-    grid-row: span 1;
-    padding: 13px 15px;
+  html.glass-ui #home #adminDirectActions .quick-action-card,
+  html.glass-ui #home #adminDirectActions .quick-action-card:is([data-quick-view="reports"], [data-quick-action="adminCash"]) {
+    grid-column: span 1;
   }
+}
 
-  html.glass-ui #adminDirectActions .quick-action-card[data-quick-view="reports"] .quick-action-icon {
-    width: 40px;
-    height: 40px;
-    border-radius: 13px;
-    font-size: 18px;
-  }
-
-  html.glass-ui #adminDirectActions .quick-action-card[data-quick-view="reports"] .quick-action-copy strong {
-    font-size: 0.95rem;
+@media (max-width: 480px) {
+  html.glass-ui #home #adminDirectActions .quick-action-card:is([data-quick-view="reports"], [data-quick-action="adminCash"]) {
+    grid-column: 1 / -1;
+    min-height: 62px;
   }
 }
 
@@ -13874,6 +13907,69 @@ html.glass-ui:not([data-theme="dark"]) #home #adminDirectActions .quick-action-c
 
 #homePageSummary:not([hidden]) {
   margin-block: 0 1rem;
+}
+
+html.glass-ui #home:has(> #adminDirectHome:not([hidden])) {
+  gap: 8px;
+}
+
+html.glass-ui #home:has(> #adminDirectHome:not([hidden])) #homePageSummary:not([hidden]) {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  width: min(100%, 660px);
+  gap: 6px;
+  margin: 0;
+}
+
+html.glass-ui #home:has(> #adminDirectHome:not([hidden])) #homePageSummary .metric {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-areas: "label value" "detail value";
+  align-items: center;
+  justify-items: start;
+  min-height: 0;
+  gap: 1px 8px;
+  padding: 7px 10px;
+  line-height: 1.45;
+}
+
+html.glass-ui #home:has(> #adminDirectHome:not([hidden])) #homePageSummary .metric::after {
+  display: none;
+}
+
+html.glass-ui #home:has(> #adminDirectHome:not([hidden])) #homePageSummary .metric > span {
+  grid-area: label;
+  font-size: .82rem;
+}
+
+html.glass-ui #home:has(> #adminDirectHome:not([hidden])) #homePageSummary .metric > strong {
+  grid-area: value;
+  font-size: 1.25rem;
+}
+
+html.glass-ui #home:has(> #adminDirectHome:not([hidden])) #homePageSummary .metric > small {
+  grid-area: detail;
+  font-size: .75rem;
+}
+
+html.glass-ui #home #adminDirectActions .quick-action-card .quick-action-icon {
+  width: 36px;
+  height: 36px;
+  border-radius: 10px;
+  font-size: 17px;
+}
+
+html.glass-ui #home #adminDirectActions .quick-action-card:is([data-quick-view="reports"], [data-quick-action="adminCash"]) .quick-action-copy strong {
+  font-size: 1.02rem;
+}
+
+html.glass-ui #home #adminDirectActions .quick-action-card:is([data-quick-view="reports"], [data-quick-action="adminCash"]) .quick-action-copy small {
+  margin-top: 1px;
+}
+
+@media (min-width: 1150px) {
+  html.glass-ui #home:has(> #adminDirectHome:not([hidden])) #homeGroupGrid:not([hidden]) {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
 }
 
 .voucher-page-controls:not([hidden]) {
