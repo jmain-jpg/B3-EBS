@@ -405,12 +405,11 @@ test('cash management navigates into future months and accepts dates through the
     adminCashAccountsSection: { dataset: {} },
     adminCashTransferForm: { transferDate: {} },
     adminDailyCashSaleForm: { saleDate: {} },
-    adminNewNotesCash: { classList: { toggle() {} } },
   });
   const ctx = context([
     'cashMonthStart', 'cashMonthEnd', 'adminCashPeriodStart', 'previousCashMonth',
     'dateInCashMonth', 'selectedAdminCashMonth', 'setAdminCashMonth', 'moveAdminCashMonth',
-    'renderAdminCashManager',
+    'renderAdminCashManager', 'cashAccountLabel',
   ], {
     els, state: {}, currentMonth: '2026-11', today: '2026-11-29',
     ADMIN_CASH_FIRST_MONTH: '2026-09', ADMIN_CASH_START_DATE: '2026-10-01',
@@ -418,7 +417,7 @@ test('cash management navigates into future months and accepts dates through the
     BUSINESS_CASH_CHANNELS: [businessChannel],
     currentStaff: () => ({ role: 'admin' }),
     adminCashPeriod: () => ({}),
-    adminCashTotals: () => ({ businessByChannel: { cash: 0 }, businessOpeningByChannel: { cash: 0 } }),
+    adminCashTotals: () => ({ businessByChannel: { cash: 0 }, businessOpeningByChannel: { cash: 0 }, newNotesAvailable: 250 }),
     syncAdminCashTransferChannel() {}, productionCashUsageRows: () => [],
     renderAdminCashSection() {},
     productionCashUsageDailyTotals: () => [],
@@ -426,6 +425,7 @@ test('cash management navigates into future months and accepts dates through the
   });
 
   ctx.renderAdminCashManager();
+  assert.match(els.adminBusinessCashBreakdown.innerHTML, /<span>Cash<\/span>[\s\S]*?<span>New Cash<\/span>[\s\S]*?>250<\/strong>/);
   assert.equal(els.adminCashTransferForm.transferDate.max, '2026-11-30');
   assert.equal(els.adminDailyCashSaleForm.saleDate.max, '2026-11-30');
   assert.equal(els.adminCashMonth.max, undefined);

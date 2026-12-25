@@ -254,7 +254,7 @@
             <div class="admin-cash-controls">
               <select id="adminCashSection" aria-label="Cash စာရင်း ကြည့်ရန်">
                 <option value="accounts">Cash လက်ကျန်</option>
-                <option value="new-notes">ငွေစက္ကူအသစ် အဝင်/အထွက်</option>
+                <option value="new-notes">New Cash အဝင်/အထွက်</option>
                 <option value="production-transfer">Business → Production</option>
                 <option value="summary-imports">စာရင်းချုပ်မှဝင်ငွေ</option>
                 <option value="business-added">Business ပေါင်း</option>
@@ -280,14 +280,14 @@
                       <option value="business">Business Cash</option>
                       <option value="personal">Personal Cash</option>
                       <option value="production">Production Cash</option>
-                      <option value="new_notes">ငွေစက္ကူအသစ်</option>
+                      <option value="new_notes">New Cash</option>
                     </select>
                   </label>
                   <label>
                     <span class="label-title">လက်ခံမည့် Account / အသုံး</span>
                     <select name="toAccount">
                       <option value="production">Production Cash</option>
-                      <option value="new_notes">ငွေစက္ကူအသစ်</option>
+                      <option value="new_notes">New Cash</option>
                       <option value="business">Business Cash</option>
                       <option value="personal">Personal Cash</option>
                       <option value="outside">Cash Use / အပြင်ထုတ်</option>
@@ -327,7 +327,7 @@
                     <span class="label-title">မှတ်ချက်</span>
                     <input name="note" placeholder="ဥပမာ - Production အတွက်ထုတ်ပေး" />
                   </label>
-                  <small class="wide" id="adminCashNewNotesHint" hidden>ပန်းစည်းလုပ်ဖို့ သုံးမယ့်ငွေကို ငွေစက္ကူအသစ် → Production Cash လို့ သီးသန့်လွှဲထည့်ပါ။</small>
+                  <small class="wide" id="adminCashNewNotesHint" hidden>ပန်းစည်းလုပ်ဖို့ သုံးမယ့်ငွေကို New Cash → Production Cash လို့ သီးသန့်လွှဲထည့်ပါ။</small>
                   <div class="form-actions wide">
                     <button class="button primary" type="submit">Transfer / Give သိမ်းမယ်</button>
                   </div>
@@ -384,10 +384,6 @@
                 <strong id="adminPersonalCash">0 MMK</strong>
               </article>
               <article class="available">
-                <span>ငွေစက္ကူအသစ် လက်ကျန်</span>
-                <strong id="adminNewNotesCash">0 MMK</strong>
-              </article>
-              <article class="available">
                 <span>Production Float လက်ကျန်</span>
                 <strong id="adminProductionCash">0 MMK</strong>
               </article>
@@ -400,7 +396,7 @@
                 <strong id="adminExpenseShortfall">0 MMK</strong>
               </article>
             </div>
-            <div class="business-cash-breakdown" id="adminBusinessCashBreakdown" aria-label="Business Cash account breakdown"></div>
+            <div class="business-cash-breakdown" id="adminBusinessCashBreakdown" aria-label="Cash and payment account balances"></div>
 
             <div class="admin-cash-forms">
               <details class="admin-opening-balance" id="adminCashAccountsSection">
@@ -481,7 +477,7 @@
 
             <section class="admin-cash-step-panel" data-admin-cash-panel="new-notes" hidden>
               <div class="panel-subhead admin-cash-step-heading">
-                <h3>ငွေစက္ကူအသစ် အဝင်/အထွက်</h3>
+                <h3>New Cash အဝင်/အထွက်</h3>
               </div>
               <div class="admin-cash-daily-grid" id="adminNewNotesLedger"></div>
             </section>

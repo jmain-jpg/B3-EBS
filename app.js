@@ -625,7 +625,6 @@ const els = {
   adminBusinessCashBreakdown: document.querySelector("#adminBusinessCashBreakdown"),
   adminPersonalCash: document.querySelector("#adminPersonalCash"),
   adminProductionCash: document.querySelector("#adminProductionCash"),
-  adminNewNotesCash: document.querySelector("#adminNewNotesCash"),
   adminProductionOpeningLabel: document.querySelector("#adminProductionOpeningLabel"),
   adminProductionOpeningHint: document.querySelector("#adminProductionOpeningHint"),
   adminCashUsed: document.querySelector("#adminCashUsed"),
@@ -7419,7 +7418,7 @@ function cashAccountLabel(account) {
     business: "Business Cash",
     personal: "Personal Cash",
     production: "Production Cash",
-    new_notes: "ငွေစက္ကူအသစ်",
+    new_notes: "New Cash",
     outside: "Cash Use / အပြင်ထုတ်",
   }[account] || account;
 }
@@ -7719,19 +7718,18 @@ function renderAdminCashManager() {
   }
   if (els.adminCashPreviousMonth) els.adminCashPreviousMonth.disabled = month <= ADMIN_CASH_FIRST_MONTH;
   els.adminBusinessCash.textContent = money(accountTotals.businessAvailable);
-  els.adminBusinessCashBreakdown.innerHTML = BUSINESS_CASH_CHANNELS.map((item) => `
+  const cashBalances = BUSINESS_CASH_CHANNELS.map(({ id, label }) => ({
+    id, label, amount: accountTotals.businessByChannel[id],
+  }));
+  cashBalances.splice(1, 0, { id: "new_notes", label: cashAccountLabel("new_notes"), amount: accountTotals.newNotesAvailable });
+  els.adminBusinessCashBreakdown.innerHTML = cashBalances.map(({ id, label, amount }) => `
     <article>
-      <span>${escapeHtml(item.label)}</span>
-      <strong>${money(accountTotals.businessByChannel[item.id])}</strong>
+      <span>${escapeHtml(label)}</span>
+      <strong${id === "new_notes" ? ` id="adminNewNotesCash"${amount < 0 ? ' class="is-negative"' : ""}` : ""}>${money(amount)}</strong>
     </article>
   `).join("");
   els.adminPersonalCash.textContent = money(accountTotals.personalAvailable);
   els.adminProductionCash.textContent = money(accountTotals.productionAvailable);
-  const newNotes = els.adminNewNotesCash;
-  if (newNotes) {
-    newNotes.textContent = money(accountTotals.newNotesAvailable);
-    newNotes.classList.toggle("is-negative", accountTotals.newNotesAvailable < 0);
-  }
   els.adminCashUsed.textContent = money(accountTotals.productionUsed);
   els.adminExpenseShortfall.textContent = money(accountTotals.expenseShortfall);
   els.adminCashAccountsForm.effectiveDate.value = monthStart;
@@ -7894,7 +7892,7 @@ function renderAdminCashSection() {
     "business-added": [businessAddedRows, "Business ပေါင်းစာရင်း"],
     shortfall: [shortfallRows, "Shortfall စာရင်း"],
     ledger: [otherCashRows, "အခြား Cash movement"],
-    "new-notes": [newNotesRows, "ငွေစက္ကူအသစ် အဝင်/အထွက်"],
+    "new-notes": [newNotesRows, "New Cash အဝင်/အထွက်"],
   };
   const [ledgerRows, label] = ledgers[selected];
   bodies[selected].innerHTML = ledgerCardsHtml(ledgerRows, `${month} အတွက် ${label} မရှိသေးပါ`);
