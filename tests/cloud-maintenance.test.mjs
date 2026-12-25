@@ -457,7 +457,7 @@ test("dashboard and report COGS preserve pending bouquet cash before and after c
   assert.match(app, /Total Cost of Goods Sold/);
   assert.match(app, /function savedSaleItemUnitCost\(item\)[\s\S]*pendingBouquetCash[\s\S]*savedUnitCost/);
   assert.match(app, /function resolvedSaleItemCostState\(item, stockItem\)[\s\S]*stockCost > 0 \? stockCost : pendingCost[\s\S]*"pending-cash"/);
-  assert.match(app, /function repairSaleItemCostsFromStock\(items, stockItems = state\.stock, lookup = buildStockCostLookup\(stockItems\)\)[\s\S]*resolvedSaleItemCostState\(item, stockItem\)[\s\S]*item\.pendingBouquetCash = pendingBouquetCash/);
+  assert.match(app, /function repairSaleItemCostsFromStock\(items, stockItems = state\.stock, lookup = buildStockCostLookup\(stockItems\), saved = false\)[\s\S]*resolvedSaleItemCostState\(item, stockItem\)[\s\S]*item\.pendingBouquetCash = pendingBouquetCash/);
   assert.equal((app.match(/const resolvedCost = resolvedSaleItemCostState\(item, stockItem\);/g) || []).length >= 3, true);
   assert.match(app, /function saleProductionCost\(sale\) \{\s*return \(sale\.items \|\| \[\]\)\.reduce\(\(sum, item\) => sum \+ saleItemCost\(item\), 0\);\s*\}/);
 });

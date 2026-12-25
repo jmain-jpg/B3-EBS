@@ -1246,7 +1246,7 @@ function normalizeState(raw) {
   // Build these indexes once per normalized snapshot, not once per voucher.
   const stockCostLookup = buildStockCostLookup(normalized.stock);
   normalized.sales.forEach((sale) => {
-    repairSaleItemCostsFromStock(sale.items, normalized.stock, stockCostLookup);
+    repairSaleItemCostsFromStock(sale.items, normalized.stock, stockCostLookup, true);
     sale.productionCost = (sale.items || []).reduce((sum, item) => sum + saleItemCost(item, normalized.stock, stockCostLookup), 0);
   });
   normalized.saleDrafts.forEach((draft) => repairSaleItemCostsFromStock(draft.items, normalized.stock, stockCostLookup));
@@ -4974,6 +4974,14 @@ function savedSaleItemUnitCost(item) {
 }
 
 function resolvedSaleItemCostState(item, stockItem) {
+  if (Number.isFinite(item?.skuCostAtSale) && item.skuCostAtSale >= 0) {
+    return { unitCost: item.skuCostAtSale, pendingBouquetCash: 0, costSource: "sku-at-sale" };
+  }
+  if (item?.costSource === "sku-unverified") {
+    const quantity = Math.max(1, Number(item.quantity || 1));
+    const unitCost = Math.max(0, Number(item.unitCost || Number(item.cost || 0) / quantity));
+    return { unitCost, pendingBouquetCash: 0, costSource: "sku-unverified" };
+  }
   const stockCost = stockItem ? saleStockUnitCost(stockItem) : 0;
   const pendingCost = savedSaleItemUnitCost(item);
   const unitCost = stockCost > 0 ? stockCost : pendingCost;
@@ -4982,6 +4990,28 @@ function resolvedSaleItemCostState(item, stockItem) {
     pendingBouquetCash: pendingCost,
     costSource: stockCost > 0 ? "stock" : unitCost > 0 ? "pending-cash" : stockItem ? "stock" : "missing",
   };
+}
+
+function finalizeSkuSaleItem(item, stockItem, originalItem) {
+  if (!isQuantityTrackedSku(stockItem) || item.stockId !== stockItem.id) return { ...item };
+  // Restoring or editing a saved line keeps its historical unit cost. A new line
+  // uses the current average when committing the voucher.
+  const original = originalItem?.stockId === stockItem.id && (
+    Number.isFinite(originalItem.skuCostAtSale) || originalItem.costSource === "sku-unverified"
+  ) ? originalItem : null;
+  const finalized = { ...item };
+  if (original?.costSource === "sku-unverified") {
+    delete finalized.skuCostAtSale;
+    finalized.unitCost = resolvedSaleItemCostState(original, stockItem).unitCost;
+    finalized.costSource = "sku-unverified";
+  } else {
+    finalized.skuCostAtSale = original?.skuCostAtSale ?? stockUnitCost(stockItem);
+    finalized.unitCost = finalized.skuCostAtSale;
+    finalized.costSource = "sku-at-sale";
+  }
+  finalized.cost = finalized.unitCost * Math.max(1, Number(item.quantity || 1));
+  finalized.pendingBouquetCash = 0;
+  return finalized;
 }
 
 function buildStockCostLookup(stockItems) {
@@ -5000,12 +5030,20 @@ function buildStockCostLookup(stockItems) {
   return { byId, byCode, firstById, firstByCode };
 }
 
-function repairSaleItemCostsFromStock(items, stockItems = state.stock, lookup = buildStockCostLookup(stockItems)) {
+function repairSaleItemCostsFromStock(items, stockItems = state.stock, lookup = buildStockCostLookup(stockItems), saved = false) {
   const stockById = lookup.byId;
   const stockByCode = lookup.byCode;
   let changed = false;
   (items || []).forEach((item) => {
-    const stockItem = (item.stockId && stockById.get(item.stockId)) || stockByCode.get(normalizeCode(item.productCode));
+    const code = normalizeCode(item.productCode);
+    const stockItem = (item.stockId && stockById.get(item.stockId)) || stockByCode.get(code);
+    if (saved && !Number.isFinite(item.skuCostAtSale) && item.costSource !== "sku-unverified" &&
+        (stockItem
+          ? isQuantityTrackedSku(stockItem) && Boolean(item.stockId || item.type === "stock" || item.type === "sku_stock")
+          : item.type === "sku_stock" && !code.startsWith("MM"))) {
+      item.costSource = "sku-unverified";
+      changed = true;
+    }
     const resolved = resolvedSaleItemCostState(item, stockItem);
     const unitCost = resolved.unitCost;
     const quantity = Math.max(1, Number(item.quantity || 1));
@@ -5029,6 +5067,8 @@ function repairSaleItemCostsFromStock(items, stockItems = state.stock, lookup = 
 
 function saleItemCostLabel(item) {
   const source = item.costSource || (item.stockId ? "stock" : Number(item.cost || 0) ? "estimated" : "missing");
+  if (source === "sku-at-sale") return `<span class="cost-source actual">ရောင်းချိန် ဝယ်ရင်းဈေး</span>`;
+  if (source === "sku-unverified") return `<span class="cost-source estimated">ဝယ်ရင်းဈေး ပြန်စစ်ရန်</span>`;
   if (source === "stock") return `<span class="cost-source actual">Actual</span>`;
   if (source === "pending-cash") return `<span class="cost-source estimated">Bouquet Cash</span>`;
   if (source === "estimated") return `<span class="cost-source estimated">Estimated</span>`;
@@ -5236,7 +5276,7 @@ function addSaleItem() {
       return;
     }
 
-    upsertSaleItem({
+    const skuLine = {
       id: itemId,
       type: "sku_stock",
       stockId: stockItem.id,
@@ -5251,7 +5291,8 @@ function addSaleItem() {
       costSource: resolvedCostSource,
       requiresCode: true,
       moveToShopOnSale,
-    });
+    };
+    upsertSaleItem(originalItem?.stockId === stockItem.id ? finalizeSkuSaleItem(skuLine, stockItem, originalItem) : skuLine);
   } else if (stockItem) {
     const alreadyAdded = saleItems.some((item) => item.id !== editingSaleItemId && item.productCode === productCode);
     const soldToCurrentVoucher = editingSaleId && stockItem.saleId === editingSaleId;
@@ -5354,6 +5395,14 @@ function linkSaleItemToStock(itemId) {
     return;
   }
 
+  if (item.stockId !== stockItem.id) {
+    delete item.skuCostAtSale;
+    if (item.costSource === "sku-unverified" || item.costSource === "sku-at-sale") {
+      item.unitCost = 0;
+      item.cost = 0;
+      item.costSource = "missing";
+    }
+  }
   item.type = isSku ? "sku_stock" : "stock";
   item.stockId = stockItem.id;
   item.productCode = productCode;
@@ -5869,8 +5918,12 @@ async function saveSale() {
     return;
   }
   const totalPrice = Math.max(0, subtotal - discountAmount);
-  const productionCost = saleItems.reduce((sum, item) => sum + saleItemCost(item), 0);
   const existingSale = editingSaleId ? state.sales.find((sale) => sale.id === editingSaleId) : null;
+  const originalItems = new Map((existingSale?.items || []).map((item) => [item.id, item]));
+  const stockCostLookup = buildStockCostLookup(state.stock);
+  const voucherItems = saleItems.map((item) =>
+    finalizeSkuSaleItem(item, stockCostLookup.firstById.get(item.stockId), originalItems.get(item.id)));
+  const productionCost = voucherItems.reduce((sum, item) => sum + saleItemCost(item, state.stock, stockCostLookup), 0);
   const voucherUsageDate = normalizeDateValue(form.fulfillmentDate.value || form.saleDate.value);
   const voucherMmValue = voucherUsageDate >= CASH_FLOAT_START_DATE && voucherUsageDate <= today
     ? saleItems.reduce((sum, item) => sum + cashFloatVoucherItemValue(item), 0)
@@ -5945,7 +5998,7 @@ async function saveSale() {
     totalPrice,
     productionCost,
     note: currentSaleNote,
-    items: saleItems.map((item) => ({ ...item })),
+    items: voucherItems,
     updatedAt: new Date().toISOString(),
   });
 
@@ -6771,6 +6824,9 @@ function linkSavedSaleItemToStock(saleId, itemId, productCode) {
   item.stockId = stockItem.id;
   item.productCode = code;
   item.description = stockItem.description || item.description;
+  if (isQuantityTrackedSku(stockItem)) {
+    Object.assign(item, finalizeSkuSaleItem(item, stockItem));
+  }
   const resolvedCost = resolvedSaleItemCostState(item, stockItem);
   item.unitCost = resolvedCost.unitCost;
   item.cost = resolvedCost.unitCost * quantity;
@@ -11566,7 +11622,8 @@ function soldCostGroupTable(group) {
               <td>${escapeHtml(saleCostDate(sale) || sale.saleDate || "-")}</td>
               <td><strong>${escapeHtml(item?.productCode || "-")}</strong></td>
               <td>${escapeHtml(item?.description || "Legacy voucher cost")}</td>
-              <td><strong>${money(cost)}</strong></td>
+              <td><strong>${item?.costSource === "sku-unverified" && !cost ? "—" : money(cost)}</strong>
+                ${item?.costSource === "sku-unverified" ? `<br>${saleItemCostLabel(item)}` : ""}</td>
             </tr>`).join("")}</tbody>
           <tfoot><tr><th colspan="4">${escapeHtml(group.label)} Subtotal</th><th>${money(subtotal)}</th></tr></tfoot>
         </table>
@@ -11582,7 +11639,7 @@ function openSoldCostDetails() {
   const rows = sales.flatMap((sale) => {
     const itemRows = (sale.items || [])
       .map((item) => ({ sale, item, cost: saleItemCost(item, state.stock, stockLookup) }))
-      .filter((row) => row.cost > 0);
+      .filter((row) => row.cost > 0 || row.item.costSource === "sku-unverified");
     if (itemRows.length) return itemRows;
     const legacyCost = saleProductionCost(sale);
     return legacyCost > 0 ? [{ sale, item: null, cost: legacyCost }] : [];

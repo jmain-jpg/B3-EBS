@@ -193,6 +193,44 @@ test('indexed item costs preserve live, manual, cash, zero and legacy duplicate 
   assert.deepEqual(a,b);
 });
 
+test('SKU voucher profit uses the cost when saved, including after restock, reload and edits', () => {
+  const stock = [{id:'sku-1',productCode:'SKU1',itemType:'sku',unitCost:1000}];
+  const ctx = context(['normalizeCode','isMoneyBouquetCategory','isCashInventoryItem','isQuantityTrackedSku',
+    'stockUnitCost','saleStockUnitCost','savedSaleItemUnitCost','resolvedSaleItemCostState','finalizeSkuSaleItem',
+    'buildStockCostLookup','saleItemCost','repairSaleItemCostsFromStock','saleProductionCost'], {state:{stock}});
+  const draft = {id:'line-1',stockId:'sku-1',productCode:'SKU1',type:'sku_stock',quantity:4,unitCost:900};
+  const sale = {totalPrice:8000,items:[ctx.finalizeSkuSaleItem(draft,stock[0])]};
+  assert.equal(sale.items[0].skuCostAtSale,1000);
+  assert.equal(sale.totalPrice - ctx.saleProductionCost(sale),4000);
+
+  stock[0].unitCost = 1200;
+  const fromCloud = JSON.parse(JSON.stringify(sale));
+  ctx.repairSaleItemCostsFromStock(fromCloud.items,stock,undefined,true);
+  assert.equal(fromCloud.totalPrice - ctx.saleProductionCost(fromCloud),4000);
+  assert.equal(ctx.finalizeSkuSaleItem({...draft,quantity:3},stock[0],fromCloud.items[0]).cost,3000);
+  const nextSaleItem = ctx.finalizeSkuSaleItem(draft,stock[0]);
+  assert.equal(nextSaleItem.cost,4800);
+  assert.equal(ctx.saleItemCost(fromCloud.items[0],[]),4000);
+
+  stock[0].unitCost = 0;
+  const zeroCostItem = ctx.finalizeSkuSaleItem(draft,stock[0]);
+  stock[0].unitCost = 1500;
+  assert.equal(ctx.saleItemCost(zeroCostItem),0);
+
+  const legacyLines = [{...draft,unitCost:800},{...draft,unitCost:0}];
+  ctx.repairSaleItemCostsFromStock(legacyLines,stock,undefined,true);
+  assert.deepEqual(legacyLines.map(item=>item.costSource),['sku-unverified','sku-unverified']);
+  assert.equal(ctx.saleItemCost(legacyLines[0]),3200);
+  assert.equal(ctx.saleItemCost(legacyLines[1]),0);
+  assert.equal(ctx.finalizeSkuSaleItem(draft,stock[0],legacyLines[0]).cost,3200);
+
+  const cash = {id:'mm-1',productCode:'MM001',category:'ငွေသား',itemType:'sku',unitCost:5000};
+  const cashLine = {...draft,stockId:cash.id,productCode:cash.productCode};
+  ctx.repairSaleItemCostsFromStock([cashLine],[cash],undefined,true);
+  assert.equal(ctx.finalizeSkuSaleItem(cashLine,cash).skuCostAtSale,undefined);
+  assert.equal(ctx.saleItemCost(cashLine,[cash]),20000);
+});
+
 test('voucher MM SKU usage is itemized and deducted by denomination times quantity',()=>{
   const state={
     stock:[{id:'mm-1',productCode:'MM001',category:'ငွေသား',itemType:'sku',unitCost:1000,description:'1000 denomination'}],
@@ -953,7 +991,7 @@ test('available inventory export includes complete item details and paper color'
 test('normalization builds one shared lookup for all vouchers and drafts',()=>{
   const body=source('normalizeState');
   assert.equal((body.match(/buildStockCostLookup\(normalized.stock\)/g)||[]).length,1);
-  assert.match(body,/repairSaleItemCostsFromStock\(sale.items, normalized.stock, stockCostLookup\)/);
+  assert.match(body,/repairSaleItemCostsFromStock\(sale.items, normalized.stock, stockCostLookup, true\)/);
   assert.match(body,/saleItemCost\(item, normalized.stock, stockCostLookup\)/);
   assert.match(body,/repairSaleItemCostsFromStock\(draft.items, normalized.stock, stockCostLookup\)/);
 });
