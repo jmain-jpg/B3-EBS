@@ -77,7 +77,7 @@ const roleLabels = {
 };
 
 const rolePermissions = {
-  admin: ["dashboard", "stock", "sticker", "sale", "vouchers", "receivables", "codecheck", "production", "cashfloat", "expense", "finance", "finance-full", "profit", "thadingyut", "fulfillment", "inventory", "reports", "settings", "home"],
+  admin: ["dashboard", "stock", "sticker", "sale", "vouchers", "receivables", "codecheck", "production", "cashfloat", "expense", "purchase", "finance", "finance-full", "profit", "thadingyut", "fulfillment", "inventory", "reports", "settings", "home"],
   production: ["stock", "sticker", "production", "cashfloat", "thadingyut", "inventory", "home"],
   cashier: ["sale", "stock", "sticker", "vouchers", "receivables", "codecheck", "production", "thadingyut", "fulfillment", "inventory", "reports", "home"],
   cashier_expense: ["sale", "stock", "sticker", "vouchers", "receivables", "codecheck", "production", "expense", "thadingyut", "fulfillment", "inventory", "reports", "home"],
@@ -206,6 +206,9 @@ let selectedStockId = "";
 let latestStockEntryId = "";
 let editingStockId = "";
 let editingExpenseId = "";
+let selectedPurchaseId = "";
+let purchaseSkuSource;
+const purchaseRequests = new WeakMap();
 let editingSaleId = "";
 let activeSaleDraftId = "";
 let reportMode = "day";
@@ -636,6 +639,7 @@ const els = {
   adminCashShortfall: document.querySelector("#adminCashShortfall"),
   adminCashLedger: document.querySelector("#adminCashLedger"),
   adminNewNotesLedger: document.querySelector("#adminNewNotesLedger"),
+  adminPurchasePaymentsLedger: document.querySelector("#adminPurchasePaymentsLedger"),
   adminProductionCashUsage: document.querySelector("#adminProductionCashUsage"),
   adminProductionDailyTotals: document.querySelector("#adminProductionDailyTotals"),
   productionCashDailyModal: document.querySelector("#productionCashDailyModal"),
@@ -1007,6 +1011,7 @@ function normalizeState(raw) {
   });
 
   const normalized = {
+    purchases: Array.isArray(raw.purchases) ? raw.purchases : [],
     stockAudits: Array.isArray(raw.stockAudits) ? raw.stockAudits : [],
     stockAuditScans: Array.isArray(raw.stockAuditScans) ? raw.stockAuditScans : [],
     customBouquetShapes: Array.isArray(raw.customBouquetShapes) ? raw.customBouquetShapes : [],
@@ -1580,6 +1585,10 @@ function mergeSharedChanges(baseState, localState, remoteState, deleteIntents = 
   const keys = new Set([...Object.keys(base), ...Object.keys(local), ...Object.keys(remote)]);
 
   keys.forEach((key) => {
+    if (key === "purchases") {
+      merged[key] = remote[key] || [];
+      return;
+    }
     if (Array.isArray(local[key]) || Array.isArray(base[key]) || Array.isArray(remote[key])) {
       merged[key] = mergeEntityArray(key, base[key], local[key], remote[key], deleteIntents);
     } else {
@@ -1596,6 +1605,7 @@ function buildSharedPatch(baseState, localState, deleteIntents = sharedSyncDelet
   const keys = new Set([...Object.keys(base), ...Object.keys(local)]);
 
   keys.forEach((key) => {
+    if (key === "purchases") return;
     if (Array.isArray(base[key]) || Array.isArray(local[key])) {
       const baseItems = Array.isArray(base[key]) ? base[key] : [];
       const localItems = Array.isArray(local[key]) ? local[key] : [];
@@ -1694,6 +1704,7 @@ function stateBusinessScore(data) {
     (data.stock || []).length * 4 +
     (data.sales || []).length * 5 +
     (data.expenses || []).length * 3 +
+    (data.purchases || []).length * 3 +
     (data.productionOrders || []).length * 3 +
     (data.saleDrafts || []).length +
     (data.financePayables || []).length * 2 +
@@ -1787,6 +1798,7 @@ function mergeSharedWithoutBase(
   const merged = cloneSharedState(remote);
   const keys = new Set([...Object.keys(remote), ...Object.keys(local)]);
   keys.forEach((key) => {
+    if (key === "purchases") return;
     if (Array.isArray(local[key]) || Array.isArray(remote[key])) {
       const remoteItems = Array.isArray(remote[key]) ? remote[key] : [];
       const localItems = Array.isArray(local[key]) ? local[key] : [];
@@ -7161,6 +7173,152 @@ function renderExpenseTable() {
     .join("");
 }
 
+function purchaseReference(purchase) {
+  return purchase.invoice || `P-${purchase.id.slice(-8).toUpperCase()}`;
+}
+
+function purchasePaid(purchase) {
+  return purchase.payments.reduce((sum, payment) => sum + payment.amount, 0);
+}
+
+function addPurchaseItem(focus = false) {
+  const items = document.querySelector("#purchaseItems");
+  if (items.rows.length >= 100) return;
+  const row = items.insertRow();
+  row.innerHTML = `
+    <td><select name="kind" aria-label="ပစ္စည်းအမျိုးအစား"><option value="material">ကုန်ကြမ်း</option><option value="sku">SKU</option></select></td>
+    <td><input name="name" aria-label="ပစ္စည်းအမည်" maxlength="160" required /></td>
+    <td><input name="productCode" aria-label="Product Code" list="purchaseSkuOptions" maxlength="80" disabled /></td>
+    <td><input name="quantity" aria-label="အရေအတွက်" type="number" min="0.001" step="0.001" value="1" required /></td>
+    <td><input name="unit" aria-label="ယူနစ်" placeholder="စည်း၊ ထုပ်၊ ခု" maxlength="40" required /></td>
+    <td><input name="unitPrice" aria-label="ဝယ်ဈေး" type="number" min="0" step="1" required /></td>
+    <td><output data-purchase-line-total>0 MMK</output></td>
+    <td><button class="icon-button" type="button" data-remove-purchase-item aria-label="ပစ္စည်း ဖယ်ရန်">×</button></td>`;
+  if (focus) row.querySelector('[name="name"]').focus();
+}
+
+function purchaseItemValues(row) {
+  const get = (name) => row.querySelector(`[name="${name}"]`).value.trim();
+  return {
+    kind: get("kind"), name: get("name"), productCode: get("productCode"),
+    unit: get("unit"), quantity: Number(get("quantity")), unitPrice: Number(get("unitPrice")),
+  };
+}
+
+function renderPurchaseDraftTotal() {
+  let total = 0;
+  for (const row of document.querySelector("#purchaseItems").rows) {
+    const { quantity, unitPrice } = purchaseItemValues(row);
+    const amount = Math.round(quantity * unitPrice);
+    row.querySelector("[data-purchase-line-total]").textContent = money(amount);
+    total += amount;
+  }
+  document.querySelector("#purchaseDraftTotal").textContent = money(total);
+}
+
+function renderPurchase() {
+  if (!hasPermission("purchase")) return;
+  const form = document.querySelector("#purchaseForm");
+  const month = document.querySelector("#purchaseHistoryMonth");
+  if (!form.date.value) form.date.value = yangonCalendarDate();
+  if (!month.value) month.value = yangonCalendarDate().slice(0, 7);
+  if (!document.querySelector("#purchaseItems").rows.length) addPurchaseItem();
+  if (purchaseSkuSource !== state.stock) {
+    purchaseSkuSource = state.stock;
+    const skus = new Map(state.stock.filter((item) => item.itemType === "sku" && item.productCode)
+      .map((item) => [item.productCode, item.description || ""]));
+    document.querySelector("#purchaseSkuOptions").innerHTML = [...skus]
+      .map(([code, label]) => `<option value="${escapeHtml(code)}">${escapeHtml(label)}</option>`).join("");
+  }
+  const rows = state.purchases.filter((purchase) => purchase.date.slice(0, 7) === month.value)
+    .sort((a, b) => byDateDesc(a, b, "date") || byDateDesc(a, b, "createdAt"));
+  document.querySelector("#purchaseHistory").innerHTML = rows.map((purchase) => {
+    const paid = purchasePaid(purchase);
+    return `<tr>
+      <td>${escapeHtml(purchase.date)}</td><td>${escapeHtml(purchaseReference(purchase))}</td><td>${escapeHtml(purchase.supplier)}</td>
+      <td>${money(purchase.total)}</td><td>${money(paid)}</td><td><strong>${money(purchase.total - paid)}</strong></td>
+      <td><button class="button secondary" type="button" data-open-purchase="${escapeHtml(purchase.id)}">ကြည့်မယ်</button></td>
+    </tr>`;
+  }).join("") || '<tr><td colspan="7">ဒီလအတွက် အဝယ်စာရင်း မရှိသေးပါ။</td></tr>';
+  renderPurchaseDetails();
+}
+
+function renderPurchaseDetails() {
+  const purchase = state.purchases.find((item) => item.id === selectedPurchaseId);
+  const details = document.querySelector("#purchaseDetails");
+  details.hidden = !purchase;
+  if (!purchase) return;
+  const balance = purchase.total - purchasePaid(purchase);
+  document.querySelector("#purchaseDetailsTitle").textContent = `${purchaseReference(purchase)} · ${purchase.supplier} · ကျန်ငွေ ${money(balance)}`;
+  document.querySelector("#purchaseSavedItems").innerHTML = purchase.items.map((item) => `<tr>
+    <td>${escapeHtml(item.name)}</td><td>${escapeHtml(item.productCode || "–")}</td>
+    <td>${item.quantity} ${escapeHtml(item.unit)}</td><td>${money(item.unitPrice)}</td><td>${money(item.total)}</td></tr>`).join("");
+  document.querySelector("#purchasePaymentHistory").innerHTML = purchase.payments.map((payment) => `<tr>
+    <td>${escapeHtml(payment.date)}</td><td>${escapeHtml(businessCashAccountLabel(payment.channel))}</td>
+    <td>${money(payment.amount)}</td><td>${escapeHtml(payment.createdBy)}</td></tr>`).join("")
+    || '<tr><td colspan="4">ပေးချေမှု မရှိသေးပါ။</td></tr>';
+  const form = document.querySelector("#purchasePaymentForm");
+  if (!form.channel.options.length) {
+    form.channel.innerHTML = '<option value="">Account ရွေးပါ</option>' + BUSINESS_CASH_CHANNELS.map(({ id, label }) =>
+      `<option value="${id}">${escapeHtml(label)}</option>`).join("");
+  }
+  form.date.min = purchase.date > ADMIN_CASH_START_DATE ? purchase.date : ADMIN_CASH_START_DATE;
+  if (!form.date.value || form.date.value < form.date.min) {
+    const paymentDate = yangonCalendarDate();
+    form.date.value = paymentDate < form.date.min ? form.date.min : paymentDate;
+  }
+  form.amount.max = balance;
+  form.hidden = balance <= 0;
+}
+
+function openPurchase(id, scroll = false) {
+  const purchase = state.purchases.find((item) => item.id === id);
+  if (!purchase) return;
+  selectedPurchaseId = id;
+  document.querySelector("#purchaseHistoryMonth").value = purchase.date.slice(0, 7);
+  document.querySelector("#purchasePaymentForm").reset();
+  document.querySelector("#purchasePaymentStatus").hidden = true;
+  if (requestedView() !== "purchase") goToView("purchase");
+  renderPurchase();
+  if (scroll) document.querySelector("#purchaseDetails").scrollIntoView({ block: "nearest" });
+}
+
+async function submitPurchaseRequest(form, status, fields) {
+  if (!hasPermission("purchase")) return null;
+  const button = form.querySelector('[type="submit"]');
+  if (button.disabled) return null;
+  const signature = JSON.stringify(fields);
+  const pending = purchaseRequests.get(form);
+  const id = pending?.signature === signature ? pending.id : uid(fields.action === "create" ? "purchase" : "purchase-payment");
+  purchaseRequests.set(form, { signature, id });
+  const payload = fields.action === "create" ? { ...fields, id } : { ...fields, paymentId: id };
+  button.disabled = true;
+  status.hidden = false;
+  status.textContent = "Cloud သို့ သိမ်းနေသည်…";
+  try {
+    const response = await fetch("/api/purchases", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    });
+    const result = await response.json().catch(() => ({}));
+    if (result.purchase) {
+      state.purchases = [...state.purchases.filter((item) => item.id !== result.purchase.id), result.purchase];
+      renderPurchase();
+      void pullSharedState();
+    }
+    if (!response.ok || !result.purchase) throw new Error(result.error || "Purchase မသိမ်းနိုင်သေးပါ။");
+    purchaseRequests.delete(form);
+    status.textContent = "Cloud မှာ သိမ်းပြီးပါပြီ။";
+    return result.purchase;
+  } catch (error) {
+    status.textContent = error.message || "Purchase မသိမ်းနိုင်သေးပါ။ ထပ်စမ်းပါ။";
+    return null;
+  } finally {
+    button.disabled = false;
+  }
+}
+
 function addCashFloatAllocation(form) {
   if (currentStaff()?.role !== "admin") return;
   const amount = Number(form.amount.value || 0);
@@ -7368,6 +7526,11 @@ function adminCashTotals(monthValue = "") {
     const channel = normalizeBusinessCashChannel(item.businessChannel);
     businessByChannel[channel] += (item.settlementType === "expense_shortfall" ? -1 : 1) * Number(item.amount || 0);
   });
+  for (const purchase of state.purchases || []) {
+    for (const payment of purchase.payments) {
+      if (isInMonth(payment.date)) businessByChannel[payment.channel] -= payment.amount;
+    }
+  }
   businessByChannel.cash -= businessAllocated;
   let personalAvailable = personalOpening - personalAllocated;
   let productionNetTransfers = 0;
@@ -7787,6 +7950,7 @@ function renderAdminCashSection() {
     shortfall: els.adminCashShortfall,
     ledger: els.adminCashLedger,
     "new-notes": els.adminNewNotesLedger,
+    "purchase-payments": els.adminPurchasePaymentsLedger,
     usage: els.adminProductionCashUsage,
     daily: els.adminProductionDailyTotals,
   };
@@ -7844,6 +8008,15 @@ function renderAdminCashSection() {
   const shortfallRows = rows.filter((item) => item.type === "sale" && item.settlementType === "expense_shortfall");
   const otherCashRows = rows.filter((item) => !item.isBusinessToProduction && !item.isNewNotesTransfer && item.type !== "sale");
   const newNotesRows = rows.filter((item) => item.isNewNotesTransfer);
+  const purchaseRows = selected === "purchase-payments"
+    ? state.purchases.flatMap((purchase) => purchase.payments
+      .filter((payment) => dateInCashMonth(payment.date, month))
+      .map((payment) => ({
+        date: payment.date, amount: payment.amount, amountPrefix: "−",
+        movement: `${businessCashAccountLabel(payment.channel)} → ${purchase.supplier}`,
+        purchaseId: purchase.id, note: purchaseReference(purchase),
+      }))).sort((a, b) => byDateDesc(a, b, "date"))
+    : [];
   const ledgerCardsHtml = (ledgerRows, emptyMessage) => {
     if (!ledgerRows.length) return `<div class="empty">${escapeHtml(emptyMessage)}</div>`;
     const rowsByDate = new Map();
@@ -7862,7 +8035,9 @@ function renderAdminCashSection() {
           <div class="admin-cash-daily-action">
             ${item.settlementType ? `<span class="admin-cash-kind-badge ${item.settlementType}">${item.settlementType === "expense_shortfall" ? "Shortfall" : "Business ပေါင်း"}</span>` : ""}
             <strong>${item.amountPrefix || ""}${money(item.amount)}</strong>
-            ${item.locked
+            ${item.purchaseId
+              ? `<button class="button secondary" type="button" data-open-purchase="${escapeHtml(item.purchaseId)}">Purchase</button>`
+              : item.locked
               ? `<span class="stock-badge">စာရင်းချုပ်မှ</span>`
               : item.type === "legacy"
               ? `<button class="icon-button danger" type="button" data-delete-admin-cash-float="${escapeHtml(item.id)}" title="Delete cash float entry">${lucideMarkup("trash-2")}</button>`
@@ -7893,6 +8068,7 @@ function renderAdminCashSection() {
     shortfall: [shortfallRows, "Shortfall စာရင်း"],
     ledger: [otherCashRows, "အခြား Cash movement"],
     "new-notes": [newNotesRows, "New Cash အဝင်/အထွက်"],
+    "purchase-payments": [purchaseRows, "Purchase ငွေချေမှု"],
   };
   const [ledgerRows, label] = ledgers[selected];
   bodies[selected].innerHTML = ledgerCardsHtml(ledgerRows, `${month} အတွက် ${label} မရှိသေးပါ`);
@@ -8353,6 +8529,7 @@ function quickActionsForCurrentRole() {
     { group: "production", icon: "hammer", permission: "production", view: "production", title: "Production Orders", detail: "Order inbox / status update", tone: "amber" },
     { group: "production", icon: "banknote", permission: "cashfloat", view: "cashfloat", title: "Cash Float", detail: "Production ငွေသားလက်ကျန်", tone: "coral" },
     { group: isSaleTeamAccount() ? "sale" : "finance", icon: "wallet-cards", permission: "expense", view: "expense", title: "Daily Expense", detail: "နေ့စဉ်အသုံးစရိတ်ထည့်ရန်", tone: "coral" },
+    { group: "finance", icon: "shopping-cart", permission: "purchase", view: "purchase", title: "Purchase", detail: "အဝယ်စာရင်းနှင့် ပေးချေမှု", tone: "amber" },
     { group: "finance", icon: "landmark", permission: "finance", view: "finance", title: "Finance", detail: "ငွေဝင် / ငွေထွက်စာရင်း", tone: "blue" },
     { group: isSaleTeamAccount() ? "sale" : "finance", icon: "chart-no-axes-combined", permission: "reports", view: "reports", title: "စာရင်းချုပ်", detail: "Reports / performance", tone: "plum" },
     { group: "admin", icon: "wallet-cards", permission: "dashboard", view: "dashboard", action: "adminCash", title: "Cash Management", detail: "Business / Personal / Production Float", tone: "green" },
@@ -8487,7 +8664,7 @@ function renderHome() {
   els.saleAccountActions.dataset.homeGroup = "sale";
   els.quickActionGrid.dataset.homeGroup = activeHomeGroup || "";
   els.saleAccountActions.innerHTML = saleAccount && !personalSale ? quickActionCardsHtml(allowedActions.filter((action) => action.group === "sale")) : "";
-  const adminDirectActionOrder = ["reports", "adminCash", "vouchers", "expense", "stock-inventory", "shop-inventory"];
+  const adminDirectActionOrder = ["reports", "adminCash", "vouchers", "expense", "purchase", "stock-inventory", "shop-inventory"];
   const adminDirectActions = adminDirectActionOrder
     .map((key) => allowedActions.find((action) => (action.action || action.view) === key))
     .filter(Boolean);
@@ -12630,6 +12807,7 @@ function renderActiveView() {
     fulfillment: ["fulfillmentTable"],
     codecheck: ["codeCheckTable"],
     expense: ["expenseTable", "expensePaymentSummary"],
+    purchase: ["purchaseHistory", "purchaseSavedItems", "purchasePaymentHistory"],
     finance: ["financeAccountRows", "financePayableRows", "financeAccountantReceivableRows", "financeAccountantPayableRows", "financeExpenseBreakdown"],
     cashfloat: ["cashFloatLedger"],
     production: ["productionOrderList"],
@@ -12663,6 +12841,7 @@ function renderActiveView() {
     case "cashfloat": renderCashFloat(); break;
     case "settings": renderSettings(); break;
     case "expense": renderDeliveryExpenseFields(); renderExpenseTable(); break;
+    case "purchase": renderPurchase(); break;
     case "vouchers": renderVoucherHistory(); break;
     case "receivables": renderReceivables(); break;
     case "thadingyut": renderThadingyutOrders(); break;
@@ -13401,6 +13580,58 @@ els.expenseDate.addEventListener("change", (event) => {
 });
 
 els.expenseCategoryFilter?.addEventListener("change", renderExpenseTable);
+
+document.querySelector("#purchaseAddItem").addEventListener("click", () => addPurchaseItem(true));
+document.querySelector("#purchaseItems").addEventListener("input", renderPurchaseDraftTotal);
+document.querySelector("#purchaseItems").addEventListener("change", (event) => {
+  const field = event.target;
+  const row = field.closest("tr");
+  const code = row.querySelector('[name="productCode"]');
+  if (field.name === "kind") {
+    code.disabled = field.value !== "sku";
+    code.required = !code.disabled;
+  }
+  if (field === code) {
+    const sku = state.stock.find((item) => item.itemType === "sku" && normalizeCode(item.productCode) === normalizeCode(code.value));
+    if (sku) row.querySelector('[name="name"]').value = sku.description || sku.productCode;
+  }
+});
+document.querySelector("#purchaseItems").addEventListener("click", (event) => {
+  const button = event.target.closest("[data-remove-purchase-item]");
+  if (!button) return;
+  button.closest("tr").remove();
+  if (!event.currentTarget.rows.length) addPurchaseItem(true);
+  renderPurchaseDraftTotal();
+});
+document.querySelector("#purchaseForm").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const form = event.currentTarget;
+  const purchase = await submitPurchaseRequest(form, document.querySelector("#purchaseStatus"), {
+    action: "create", date: form.date.value, supplier: form.supplier.value.trim(), invoice: form.invoice.value.trim(),
+    items: Array.from(document.querySelector("#purchaseItems").rows, purchaseItemValues),
+  });
+  if (!purchase) return;
+  form.reset();
+  document.querySelector("#purchaseItems").replaceChildren();
+  renderPurchaseDraftTotal();
+  openPurchase(purchase.id, true);
+});
+document.querySelector("#purchasePaymentForm").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const form = event.currentTarget;
+  const purchase = await submitPurchaseRequest(form, document.querySelector("#purchasePaymentStatus"), {
+    action: "pay", id: selectedPurchaseId, date: form.date.value, channel: form.channel.value, amount: Number(form.amount.value),
+  });
+  if (purchase && selectedPurchaseId === purchase.id) form.amount.value = "";
+});
+document.querySelector("#purchaseHistoryMonth").addEventListener("change", () => {
+  selectedPurchaseId = "";
+  renderPurchase();
+});
+document.addEventListener("click", (event) => {
+  const button = event.target.closest("[data-open-purchase]");
+  if (button && hasPermission("purchase")) openPurchase(button.dataset.openPurchase, true);
+});
 
 els.expenseTable.addEventListener("click", (event) => {
   const detailsButton = event.target.closest("[data-expense-details]");

@@ -3280,6 +3280,71 @@ html[data-theme="dark"] .girlfriend-order-group.completed .girlfriend-order-grou
   width: min(500px, 100%);
 }
 
+#purchase .purchase-fields {
+  display: grid;
+  grid-template-columns: minmax(145px, 1fr) minmax(175px, 1.35fr) minmax(160px, 1fr);
+  gap: 8px;
+  align-items: end;
+}
+
+#purchase .purchase-payment-fields:not([hidden]) {
+  grid-template-columns: repeat(3, minmax(130px, 1fr)) auto;
+}
+
+#purchase .purchase-toolbar,
+#purchase .purchase-history > .panel-subhead {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: 8px 12px;
+}
+
+#purchase .purchase-toolbar > span {
+  margin-inline-start: auto;
+  align-self: center;
+}
+
+#purchase .table-wrap,
+#purchase .purchase-toolbar,
+#purchaseDetails h3 {
+  margin-block: 8px;
+}
+
+#purchase .purchase-history,
+#purchaseDetails {
+  margin-top: 18px;
+}
+
+#purchase .purchase-items-table :is(input, select) {
+  width: 100%;
+  min-width: 0;
+}
+
+#purchase .purchase-items-table {
+  min-width: 900px;
+}
+
+#purchase .purchase-items-table th:nth-child(2) {
+  width: 25%;
+}
+
+#purchase :is(td, th) {
+  vertical-align: middle;
+}
+
+#purchase .purchase-items-table output {
+  display: block;
+  min-width: 95px;
+  text-align: right;
+}
+
+@media (max-width: 720px) {
+  #purchase .purchase-fields,
+  #purchase .purchase-payment-fields:not([hidden]) {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
 .segmented {
   min-height: 38px;
   padding: 0 14px;

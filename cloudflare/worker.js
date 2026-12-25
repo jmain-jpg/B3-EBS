@@ -247,13 +247,13 @@ function parseStoredJson(value, fallback = null) {
   }
 }
 
-async function readEntityState(env, redactStaff = false) {
+async function readEntityState(env, redactStaff = false, hidePurchases = false) {
   const [entityResult, valueResult, versionResult] = await env.DB.batch([
     env.DB.prepare(
       `SELECT section, entity_key AS entityKey, sort_order AS sortOrder,
               updated_at AS updatedAt, data
        FROM app_entities
-       WHERE deleted = 0
+       WHERE deleted = 0${hidePurchases ? " AND section <> 'purchases'" : ""}
        ORDER BY section, sort_order, updated_at DESC`
     ),
     env.DB.prepare(
@@ -277,7 +277,7 @@ async function readEntityState(env, redactStaff = false) {
   return { updatedAt: version, state };
 }
 
-async function readSyncChanges(request, env, redactStaff = false) {
+async function readSyncChanges(request, env, redactStaff = false, hidePurchases = false) {
   const url = new URL(request.url);
   const since = Number(url.searchParams.get("since") || 0);
   if (!Number.isFinite(since) || since < 0) return json({ error: "Invalid sync cursor" }, 400);
@@ -305,7 +305,7 @@ async function readSyncChanges(request, env, redactStaff = false) {
       `SELECT section, entity_key AS entityKey, sort_order AS sortOrder,
               updated_at AS updatedAt, deleted, data
        FROM app_entities
-       WHERE ${entityWhere}
+       WHERE ${entityWhere}${hidePurchases ? " AND section <> 'purchases'" : ""}
        ORDER BY updated_at, section, sort_order, entity_key
        LIMIT ?3 OFFSET ?4`
     ).bind(since, snapshotVersion, pageSize + 1, Math.floor(entityOffset)).all() : Promise.resolve({ results: [] }),
@@ -473,6 +473,87 @@ const staffSectionsByRole = {
   manager: ["stock", "sales", "stockAudits", "stockAuditScans"],
 };
 
+function validPurchaseDate(value) {
+  if (typeof value !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+  const date = new Date(value);
+  return Number.isFinite(date.getTime()) && date.toISOString().slice(0, 10) === value;
+}
+
+function purchaseText(value, limit = 160) {
+  return typeof value === "string" && value.trim().length <= limit ? value.trim() : "";
+}
+
+export async function savePurchase(request, env, staff) {
+  if (staff?.role !== "admin") return json({ error: "Purchase ကို Admin သာ အသုံးပြုနိုင်ပါတယ်။" }, 403);
+  const input = await request.json().catch(() => null);
+  const { action, id } = input || {};
+  const validId = (value) => typeof value === "string" && /^[a-z0-9-]{8,100}$/i.test(value);
+  if (!validId(id)) return json({ error: "Purchase နံပါတ်ကို စစ်ပါ။" }, 400);
+  const read = () => env.DB.prepare("SELECT data, updated_at FROM app_entities WHERE section = 'purchases' AND entity_key = ? AND deleted = 0").bind(id).first();
+  const now = new Date().toISOString();
+  const audit = { createdAt: now, createdBy: staff.name, createdByStaffId: staff.id };
+
+  if (action === "create") {
+    const { date, items } = input;
+    const supplier = purchaseText(input.supplier);
+    const invoice = purchaseText(input.invoice);
+    if (!validPurchaseDate(date) || !supplier || (input.invoice && !invoice) || !Array.isArray(items) || !items.length || items.length > 100) {
+      return json({ error: "အဝယ်ရက်၊ Supplier၊ ဘောက်ချာနံပါတ်နဲ့ ပစ္စည်းစာရင်းကို စစ်ပါ။" }, 400);
+    }
+    const lines = [];
+    for (const item of items) {
+      const { kind, quantity, unitPrice } = item || {};
+      const name = purchaseText(item?.name);
+      const unit = purchaseText(item?.unit, 40);
+      const productCode = kind === "sku" ? purchaseText(item?.productCode, 80) : "";
+      const total = Math.round(quantity * unitPrice);
+      if (!name || !unit || !["material", "sku"].includes(kind) || (kind === "sku" && !productCode) ||
+          !Number.isFinite(quantity) || quantity < 0.001 || !Number.isSafeInteger(unitPrice) || unitPrice < 0 || !Number.isSafeInteger(total)) {
+        return json({ error: "ပစ္စည်းအမည်၊ ယူနစ်၊ အရေအတွက်၊ ဝယ်ဈေးနဲ့ SKU code ကို စစ်ပါ။" }, 400);
+      }
+      lines.push({ kind, name, productCode, unit, quantity, unitPrice, total });
+    }
+    const total = lines.reduce((sum, line) => sum + line.total, 0);
+    if (!Number.isSafeInteger(total) || total <= 0) return json({ error: "အဝယ်စုစုပေါင်းကို စစ်ပါ။" }, 400);
+    const purchase = { id, date, supplier, invoice, items: lines, total, payments: [], ...audit, updatedAt: now };
+    const [, saved] = await env.DB.batch([
+      advanceSyncVersion(env),
+      env.DB.prepare(`INSERT INTO app_entities (section, entity_key, sort_order, updated_at, deleted, data)
+        VALUES ('purchases', ?1, 0, (SELECT version FROM sync_meta WHERE id = 1), 0, ?2)
+        ON CONFLICT(section, entity_key) DO NOTHING`).bind(id, JSON.stringify(purchase)),
+    ]);
+    const existing = saved.meta?.changes ? purchase : parseStoredJson((await read())?.data);
+    return existing ? json({ purchase: existing }) : json({ error: "အဝယ်ဘောက်ချာ သိမ်းလို့မရပါ။" }, 409);
+  }
+
+  const { paymentId, date, amount, channel } = input;
+  if (action !== "pay" || !validId(paymentId) || !validPurchaseDate(date) || date < "2026-10-01" ||
+      !Number.isSafeInteger(amount) || amount <= 0 || !["cash", "kpay", "aya_pay", "aya_banking", "wave", "banking"].includes(channel)) {
+    return json({ error: "ပေးချေရက်၊ ပမာဏနဲ့ Business Cash account ကို စစ်ပါ။" }, 400);
+  }
+  // Compare the entity version in the update so simultaneous payments always
+  // re-check the remaining balance against the newest committed purchase.
+  for (let attempt = 0; attempt < 3; attempt++) {
+    const row = await read();
+    if (!row) return json({ error: "အဝယ်ဘောက်ချာ မတွေ့ပါ။" }, 404);
+    const purchase = JSON.parse(row.data);
+    if (purchase.payments.some((payment) => payment.id === paymentId)) return json({ purchase });
+    const paid = purchase.payments.reduce((sum, payment) => sum + payment.amount, 0);
+    if (date < purchase.date || amount > purchase.total - paid) {
+      return json({ error: "ပေးချေငွေက ကျန်ငွေထက် မများရပါ။ ပေးချေရက်က အဝယ်ရက်ထက် မစောရပါ။", purchase }, 409);
+    }
+    const updated = { ...purchase, payments: [...purchase.payments, { id: paymentId, date, amount, channel, ...audit }], updatedAt: now };
+    const [, saved] = await env.DB.batch([
+      advanceSyncVersion(env),
+      env.DB.prepare(`UPDATE app_entities SET data = ?1, updated_at = (SELECT version FROM sync_meta WHERE id = 1)
+        WHERE section = 'purchases' AND entity_key = ?2 AND updated_at = ?3 AND deleted = 0`)
+        .bind(JSON.stringify(updated), id, row.updated_at),
+    ]);
+    if (saved.meta?.changes) return json({ purchase: updated });
+  }
+  return json({ error: "စာရင်း ပြောင်းသွားပါတယ်။ ပြန်စစ်ပြီး ထပ်သိမ်းပါ။" }, 409);
+}
+
 export async function saveDeliveryExpense(request, env, staff) {
   const input = await request.json().catch(() => null);
   const { saleId, expenseDate, amount, paidBy, expectedCharge } = input || {};
@@ -523,6 +604,9 @@ export async function saveDeliveryExpense(request, env, staff) {
 async function validateStaffPatch(patch, staff, env) {
   const sections = Object.keys(patch.arrays || {});
   const values = Object.keys(patch.values || {});
+  if (sections.includes("purchases") || values.includes("purchases")) {
+    return json({ error: "Purchase စာရင်းကို Purchase page မှ သိမ်းပါ။" }, 403);
+  }
   const allowed = Object.hasOwn(staffSectionsByRole, staff.role) ? staffSectionsByRole[staff.role] : [];
   if (values.includes("staff") || (staff.role !== "admin" &&
       (values.length || sections.some((section) => !allowed.includes(section))))) {
@@ -1136,6 +1220,7 @@ export default {
       return json({ error: "Method not allowed" }, 405);
     }
     const redactStaff = staffSessionAuth && !maintenance;
+    const hidePurchases = redactStaff && staff?.role !== "admin";
 
     if (["POST", "PUT", "PATCH", "DELETE"].includes(request.method) && url.pathname !== "/api/stock-photo") {
       const contentType = (request.headers.get("Content-Type") || "").split(";", 1)[0].trim().toLowerCase();
@@ -1154,9 +1239,19 @@ export default {
       return page ? json(page) : json({ error: "Staff permission does not allow voucher access" }, 403);
     }
     if (url.pathname === "/api/state") {
-      if (request.method === "GET") return json(await readEntityState(env, redactStaff));
+      if (request.method === "GET") return json(await readEntityState(env, redactStaff, hidePurchases));
       if (request.method === "POST" && !staff) return writeState(request, env);
       return json({ error: "Method not allowed" }, 405);
+    }
+
+    if (url.pathname === "/api/purchases") {
+      if (request.method !== "POST") return json({ error: "Method not allowed" }, 405);
+      try {
+        return await savePurchase(request, env, staff);
+      } catch (error) {
+        logWorkerEvent("error", "purchase_save_failed", { message: error?.message || "Purchase save failed" });
+        return json({ error: "Purchase မသိမ်းနိုင်သေးပါ။ ထပ်စမ်းပါ။" }, 500);
+      }
     }
 
     if (url.pathname === "/api/delivery-expense") {
@@ -1207,7 +1302,7 @@ export default {
     if (url.pathname === "/api/sync") {
       if (request.method === "GET") {
         try {
-          return await readSyncChanges(request, env, redactStaff);
+          return await readSyncChanges(request, env, redactStaff, hidePurchases);
         } catch (error) {
           const message = error?.message || "Cloud read failed";
           const dailyReadLimitReached = message.includes("exceeded D1's free tier daily row read limit");

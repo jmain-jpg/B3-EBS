@@ -76,6 +76,7 @@
           <a href="#production" data-nav="production" hidden><span class="nav-icon" aria-hidden="true"><i data-lucide="hammer"></i></span><span class="nav-label"><strong>Production</strong><small>အော်ဒါလုပ်ငန်း</small></span><span class="nav-badge" data-nav-badge="production" hidden>0</span></a>
           <a href="#cashfloat" data-nav="cashfloat"><span class="nav-icon" aria-hidden="true"><i data-lucide="banknote"></i></span><span class="nav-label"><strong>Cash Float</strong><small>ငွေသားလက်ကျန်</small></span></a>
           <a href="#expense" data-nav="expense"><span class="nav-icon" aria-hidden="true"><i data-lucide="wallet-cards"></i></span><span class="nav-label"><strong>Daily Expense</strong><small>နေ့စဉ်အသုံးစရိတ်</small></span></a>
+          <a href="#purchase" data-nav="purchase"><span class="nav-icon" aria-hidden="true"><i data-lucide="shopping-cart"></i></span><span class="nav-label"><strong>Purchase</strong><small>အဝယ်စာရင်း</small></span></a>
           <a href="#finance" data-nav="finance"><span class="nav-icon" aria-hidden="true"><i data-lucide="landmark"></i></span><span class="nav-label"><strong>Finance</strong><small>ငွေစာရင်း</small></span></a>
           <a href="#fulfillment" data-nav="fulfillment"><span class="nav-icon" aria-hidden="true"><i data-lucide="truck"></i></span><span class="nav-label"><strong>Pickup</strong><small>ပစ္စည်းပေးရန်</small></span><span class="nav-badge" data-nav-badge="fulfillment" hidden>0</span></a>
           <a href="#thadingyut" data-nav="thadingyut"><span class="nav-icon" aria-hidden="true"><i data-lucide="sparkles"></i></span><span class="nav-label"><strong>သီတင်းကျွတ် Orders</strong><small>Oct 26 · Special Day</small></span><span class="nav-badge" data-nav-badge="thadingyut" hidden>0</span></a>
@@ -255,6 +256,7 @@
               <select id="adminCashSection" aria-label="Cash စာရင်း ကြည့်ရန်">
                 <option value="accounts">Cash လက်ကျန်</option>
                 <option value="new-notes">New Cash အဝင်/အထွက်</option>
+                <option value="purchase-payments">Purchase ငွေချေမှု</option>
                 <option value="production-transfer">Business → Production</option>
                 <option value="summary-imports">စာရင်းချုပ်မှဝင်ငွေ</option>
                 <option value="business-added">Business ပေါင်း</option>
@@ -480,6 +482,11 @@
                 <h3>New Cash အဝင်/အထွက်</h3>
               </div>
               <div class="admin-cash-daily-grid" id="adminNewNotesLedger"></div>
+            </section>
+
+            <section class="admin-cash-step-panel" data-admin-cash-panel="purchase-payments" hidden>
+              <div class="panel-subhead admin-cash-step-heading"><h3>Purchase ငွေချေမှု</h3></div>
+              <div class="admin-cash-daily-grid" id="adminPurchasePaymentsLedger"></div>
             </section>
 
             <section class="admin-cash-step-panel" data-admin-cash-panel="usage" hidden>
@@ -1552,6 +1559,64 @@
               </tfoot>
             </table>
           </div>
+        </section>
+
+        <section class="panel protected view-section" id="purchase" data-view="purchase" data-permission="purchase">
+          <div class="panel-heading"><h2>Purchase / အဝယ်စာရင်း</h2></div>
+          <form id="purchaseForm" autocomplete="off">
+            <div class="purchase-fields">
+              <label>အဝယ်ရက် <input name="date" type="date" required /></label>
+              <label>Supplier <input name="supplier" maxlength="160" required /></label>
+              <label>Supplier ဘောက်ချာနံပါတ် <input name="invoice" maxlength="160" /></label>
+            </div>
+            <div class="table-wrap">
+              <table class="compact-record-table purchase-items-table" aria-label="အဝယ်ပစ္စည်းများ">
+                <thead><tr><th>အမျိုးအစား</th><th>ပစ္စည်း</th><th>Product Code</th><th>အရေအတွက်</th><th>ယူနစ်</th><th>ဝယ်ဈေး</th><th>တန်းစုစုပေါင်း</th><th aria-label="ဖယ်ရန်"></th></tr></thead>
+                <tbody id="purchaseItems"></tbody>
+              </table>
+            </div>
+            <datalist id="purchaseSkuOptions"></datalist>
+            <div class="purchase-toolbar">
+              <button class="button secondary" type="button" id="purchaseAddItem">+ ပစ္စည်းထည့်မယ်</button>
+              <span>အဝယ်စုစုပေါင်း <strong id="purchaseDraftTotal">0 MMK</strong></span>
+              <button class="button primary" type="submit">အဝယ် သိမ်းမယ်</button>
+            </div>
+            <p id="purchaseStatus" role="status" hidden></p>
+          </form>
+          <section class="purchase-history" aria-labelledby="purchaseHistoryTitle">
+            <div class="panel-subhead">
+              <h3 id="purchaseHistoryTitle">အဝယ်မှတ်တမ်း</h3>
+              <label>စာရင်းလ <input id="purchaseHistoryMonth" type="month" /></label>
+            </div>
+            <div class="table-wrap">
+              <table class="compact-record-table" aria-label="အဝယ်မှတ်တမ်း">
+                <thead><tr><th>ရက်စွဲ</th><th>ဘောက်ချာ</th><th>Supplier</th><th>ဝယ်ငွေ</th><th>ပေးပြီး</th><th>ကျန်ငွေ</th><th aria-label="အသေးစိတ်"></th></tr></thead>
+                <tbody id="purchaseHistory"></tbody>
+              </table>
+            </div>
+            <section id="purchaseDetails" hidden aria-labelledby="purchaseDetailsTitle">
+              <h3 id="purchaseDetailsTitle"></h3>
+              <div class="table-wrap">
+                <table class="compact-record-table" aria-label="ဘောက်ချာပစ္စည်းများ">
+                  <thead><tr><th>ပစ္စည်း</th><th>SKU</th><th>အရေအတွက်</th><th>ဝယ်ဈေး</th><th>စုစုပေါင်း</th></tr></thead>
+                  <tbody id="purchaseSavedItems"></tbody>
+                </table>
+              </div>
+              <div class="table-wrap">
+                <table class="compact-record-table" aria-label="Purchase ပေးချေမှုမှတ်တမ်း">
+                  <thead><tr><th>ပေးချေရက်</th><th>Business Cash account</th><th>ပေးငွေ</th><th>သိမ်းသူ</th></tr></thead>
+                  <tbody id="purchasePaymentHistory"></tbody>
+                </table>
+              </div>
+              <form class="purchase-fields purchase-payment-fields" id="purchasePaymentForm" autocomplete="off">
+                <label>ပေးချေရက် <input name="date" type="date" required /></label>
+                <label>Business Cash account <select name="channel" required></select></label>
+                <label>ပေးမည့်ငွေ <input name="amount" type="number" min="1" step="1" required /></label>
+                <button class="button primary" type="submit">ပေးချေမှု သိမ်းမယ်</button>
+              </form>
+              <p id="purchasePaymentStatus" role="status" hidden></p>
+            </section>
+          </section>
         </section>
 
         <section class="panel protected view-section finance-workspace" id="finance" data-view="finance" data-permission="finance">

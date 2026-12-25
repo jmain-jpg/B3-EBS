@@ -446,6 +446,7 @@ test('cash management navigates into future months and accepts dates through the
 test('new notes stay separate until manually transferred into production and carry to the next month', () => {
   const state = {
     adminCashPeriods: [{ month: '2026-12', businessOpeningByChannel: { cash: 1000 }, productionOpening: 500 }],
+    purchases: [{ date: '2026-12-24', payments: [{ date: '2027-01-02', channel: 'cash', amount: 200 }] }],
     adminCashTransfers: [
       { transferDate: '2026-12-24', fromAccount: 'business', toAccount: 'new_notes', businessChannel: 'cash', amount: 250 },
     ],
@@ -483,6 +484,8 @@ test('new notes stay separate until manually transferred into production and car
   assert.equal(float.available, 470);
 
   const january = ctx.adminCashTotals('2027-01');
+  assert.equal(january.businessOpening, 750);
+  assert.equal(january.businessAvailable, 550);
   assert.equal(january.newNotesAvailable, 130);
   assert.equal(january.productionAvailable, 390);
 });
