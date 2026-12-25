@@ -208,7 +208,7 @@ let editingStockId = "";
 let editingExpenseId = "";
 let selectedPurchaseId = "";
 let purchaseSkuSource;
-const purchaseRequests = new WeakMap();
+const purchaseRequests = new Map();
 let editingSaleId = "";
 let activeSaleDraftId = "";
 let reportMode = "day";
@@ -7208,6 +7208,27 @@ function purchaseItemValues(row) {
   };
 }
 
+function purchaseCreateFields(form) {
+  const supplier = form.supplierChoice.value === "new" ? form.supplier.value.trim().replace(/\s+/g, " ")
+    : form.supplierChoice.selectedOptions[0]?.textContent.trim() || "";
+  const paid = Number(form.paidAmount.value || 0);
+  return {
+    action: "create", date: form.date.value, supplier,
+    items: Array.from(document.querySelector("#purchaseItems").rows, purchaseItemValues),
+    payment: paid ? { amount: paid, channel: form.channel.value } : null,
+  };
+}
+
+function finishPurchaseCreate(form, purchase, clearForm) {
+  if (clearForm) {
+    form.reset();
+    document.querySelector("#purchaseItems").replaceChildren();
+  }
+  document.querySelector("#purchaseHistoryMonth").value = purchase.date.slice(0, 7);
+  renderPurchase(clearForm ? purchase.supplier : "");
+  renderPurchaseDraftTotal();
+}
+
 function renderPurchaseDraftTotal() {
   const form = document.querySelector("#purchaseForm");
   let total = 0;
@@ -7254,6 +7275,7 @@ function renderPurchase(preferredSupplier = "") {
   if (!month.value) month.value = yangonCalendarDate().slice(0, 7);
   if (!document.querySelector("#purchaseItems").rows.length) addPurchaseItem();
   populatePurchaseCashAccounts(form.channel);
+  showPendingPurchaseRetry(form);
   const suppliers = new Map();
   for (const { supplier } of state.purchases) {
     const key = purchaseSupplierKey(supplier);
@@ -7347,6 +7369,7 @@ function renderPurchaseDetails() {
   const balancePayment = document.querySelector("#purchaseBalancePayment");
   balancePayment.hidden = balance <= 0;
   if (balancePayment.hidden) balancePayment.open = false;
+  showPendingPurchaseRetry(form);
 }
 
 function openPurchase(id) {
@@ -7367,39 +7390,112 @@ function openPurchase(id) {
   if (!dialog.open) dialog.showModal();
 }
 
+function pendingPurchaseKey(form) {
+  const purchaseId = form.id === "purchasePaymentForm" ? selectedPurchaseId : "";
+  return `b3-pending-${form.id}:${currentStaff()?.id}:${purchaseId}`;
+}
+
+function pendingPurchase(key) {
+  if (purchaseRequests.has(key)) return purchaseRequests.get(key);
+  try { return JSON.parse(sessionStorage.getItem(key)); } catch { return null; }
+}
+
+function writePendingPurchase(key, value) {
+  if (value) purchaseRequests.set(key, value);
+  else purchaseRequests.delete(key);
+  try {
+    if (value) sessionStorage.setItem(key, JSON.stringify(value));
+    else sessionStorage.removeItem(key);
+  } catch {}
+}
+
+function showPendingPurchaseRetry(form) {
+  const isPayment = form.id === "purchasePaymentForm";
+  const retry = document.querySelector(isPayment ? "#purchasePaymentRetry" : "#purchaseRetry");
+  const status = document.querySelector(isPayment ? "#purchasePaymentStatus" : "#purchaseStatus");
+  const pending = pendingPurchase(pendingPurchaseKey(form));
+  const busy = form.querySelector('[type="submit"]').disabled;
+  retry.hidden = !pending || busy;
+  if (pending && !busy && status.hidden) {
+    status.hidden = false;
+    status.textContent = "အရင်သိမ်းထားတာကို Cloud က အတည်မပြုရသေးပါ။ ပြန်သိမ်းမယ်ကို နှိပ်ပါ။";
+  }
+}
+
+async function sendPurchaseRequest(payload, status) {
+  for (let attempt = 0; attempt < 3; attempt++) {
+    if (attempt > 0) {
+      status.textContent = "Cloud ချိတ်ဆက်မှု ပြန်စမ်းနေသည်…";
+      await new Promise((resolve) => setTimeout(resolve, 500 * attempt));
+    }
+    try {
+      const response = await fetch("/api/purchases", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: payload,
+        signal: AbortSignal.timeout(9000),
+      });
+      if (response.status >= 500 || [408, 429].includes(response.status)) continue;
+      const result = await response.json().catch(() => null);
+      if (!response.ok || result?.purchase) return { response, result };
+    } catch {
+      // The server may have committed before the connection was interrupted.
+      // Every retry sends the exact same request and idempotency key.
+    }
+  }
+  return null;
+}
+
 async function submitPurchaseRequest(form, status, fields) {
   if (!hasPermission("purchase")) return null;
   const button = form.querySelector('[type="submit"]');
   if (button.disabled) return null;
-  const signature = JSON.stringify(fields);
-  const pending = purchaseRequests.get(form);
-  const id = pending?.signature === signature ? pending.id : uid(fields.action === "create" ? "purchase" : "purchase-payment");
-  purchaseRequests.set(form, { signature, id });
-  const payload = fields.action === "create" ? { ...fields, id } : { ...fields, paymentId: id };
-  button.disabled = true;
   status.hidden = false;
+  if (!staffSessionEnabled) {
+    status.textContent = "Purchase သိမ်းရန် Staging Cloud မှာ Admin နဲ့ ဝင်ပါ။";
+    return null;
+  }
+  const key = pendingPurchaseKey(form);
+  const signature = JSON.stringify(fields);
+  const pending = pendingPurchase(key);
+  if (pending && JSON.stringify(pending.fields) !== signature) {
+    status.textContent = "အရင် request ကို အတည်မပြုရသေးပါ။ အရင်စာရင်းကို ပြန်သိမ်းပြီးမှ ပြောင်းထားတဲ့စာရင်းကို သိမ်းပါ။";
+    showPendingPurchaseRetry(form);
+    return null;
+  }
+  const id = pending?.id || uid(fields.action === "create" ? "purchase" : "purchase-payment");
+  writePendingPurchase(key, { fields, id });
+  const payload = JSON.stringify(fields.action === "create" ? { ...fields, id } : { ...fields, paymentId: id });
+  button.disabled = true;
+  showPendingPurchaseRetry(form);
   status.textContent = "Cloud သို့ သိမ်းနေသည်…";
   try {
-    const response = await fetch("/api/purchases", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(payload),
-    });
-    const result = await response.json().catch(() => ({}));
-    if (result.purchase) {
+    const saved = await sendPurchaseRequest(payload, status);
+    if (!saved) {
+      status.textContent = "Cloud က သိမ်းပြီးကြောင်း အတည်မပြုနိုင်သေးပါ။ ပြန်သိမ်းမယ်ကို နှိပ်ပြီး စမ်းပါ။";
+      return null;
+    }
+    const { response, result } = saved;
+    if (result?.purchase) {
       state.purchases = [...state.purchases.filter((item) => item.id !== result.purchase.id), result.purchase];
-      renderPurchase();
       void pullSharedState();
     }
-    if (!response.ok || !result.purchase) throw new Error(result.error || "Purchase မသိမ်းနိုင်သေးပါ။");
-    purchaseRequests.delete(form);
+    if (!response.ok) {
+      if (response.status === 401) status.textContent = "Admin နဲ့ ပြန်ဝင်ပြီး အရင်စာရင်းကို ပြန်သိမ်းပါ။";
+      else {
+        if ([400, 404, 409].includes(response.status)) writePendingPurchase(key, null);
+        status.textContent = result?.error || "Purchase မသိမ်းနိုင်သေးပါ။";
+      }
+      if (result?.purchase) renderPurchase();
+      return null;
+    }
+    writePendingPurchase(key, null);
     status.textContent = "Cloud မှာ သိမ်းပြီးပါပြီ။";
+    renderPurchase();
     return result.purchase;
-  } catch (error) {
-    status.textContent = error.message || "Purchase မသိမ်းနိုင်သေးပါ။ ထပ်စမ်းပါ။";
-    return null;
   } finally {
     button.disabled = false;
+    showPendingPurchaseRetry(form);
   }
 }
 
@@ -13698,9 +13794,8 @@ document.querySelector("#purchaseForm").addEventListener("submit", async (event)
   const form = event.currentTarget;
   const status = document.querySelector("#purchaseStatus");
   const { total, paid } = renderPurchaseDraftTotal();
-  const supplier = form.supplierChoice.value === "new" ? form.supplier.value.trim().replace(/\s+/g, " ")
-    : form.supplierChoice.selectedOptions[0]?.textContent.trim();
-  if (!form.supplierChoice.value || !supplier) {
+  const fields = purchaseCreateFields(form);
+  if (!form.supplierChoice.value || !fields.supplier) {
     status.hidden = false;
     status.textContent = "Supplier နာမည်ကို ရွေးပါ သို့မဟုတ် ထည့်ပါ။";
     return;
@@ -13710,17 +13805,8 @@ document.querySelector("#purchaseForm").addEventListener("submit", async (event)
     status.textContent = "အဝယ်စုစုပေါင်းနဲ့ ပေးငွေကို စစ်ပါ။";
     return;
   }
-  const purchase = await submitPurchaseRequest(form, status, {
-    action: "create", date: form.date.value, supplier,
-    items: Array.from(document.querySelector("#purchaseItems").rows, purchaseItemValues),
-    payment: paid ? { amount: paid, channel: form.channel.value } : null,
-  });
-  if (!purchase) return;
-  form.reset();
-  document.querySelector("#purchaseItems").replaceChildren();
-  document.querySelector("#purchaseHistoryMonth").value = purchase.date.slice(0, 7);
-  renderPurchase(purchase.supplier);
-  renderPurchaseDraftTotal();
+  const purchase = await submitPurchaseRequest(form, status, fields);
+  if (purchase) finishPurchaseCreate(form, purchase, JSON.stringify(purchaseCreateFields(form)) === JSON.stringify(fields));
 });
 document.querySelector("#purchasePaymentForm").addEventListener("submit", async (event) => {
   event.preventDefault();
@@ -13729,6 +13815,20 @@ document.querySelector("#purchasePaymentForm").addEventListener("submit", async 
     action: "pay", id: selectedPurchaseId, date: form.date.value, channel: form.channel.value, amount: Number(form.amount.value),
   });
   if (purchase && selectedPurchaseId === purchase.id) form.amount.value = "";
+});
+document.querySelector("#purchaseRetry").addEventListener("click", async () => {
+  const form = document.querySelector("#purchaseForm");
+  const pending = pendingPurchase(pendingPurchaseKey(form));
+  if (!pending) return;
+  const purchase = await submitPurchaseRequest(form, document.querySelector("#purchaseStatus"), pending.fields);
+  if (purchase) finishPurchaseCreate(form, purchase, JSON.stringify(purchaseCreateFields(form)) === JSON.stringify(pending.fields));
+});
+document.querySelector("#purchasePaymentRetry").addEventListener("click", async () => {
+  const form = document.querySelector("#purchasePaymentForm");
+  const pending = pendingPurchase(pendingPurchaseKey(form));
+  if (!pending) return;
+  const purchase = await submitPurchaseRequest(form, document.querySelector("#purchasePaymentStatus"), pending.fields);
+  if (purchase && selectedPurchaseId === purchase.id && Number(form.amount.value) === pending.fields.amount) form.amount.value = "";
 });
 document.querySelector("#purchaseHistoryMonth").addEventListener("change", () => {
   selectedPurchaseId = "";
