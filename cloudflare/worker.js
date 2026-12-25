@@ -483,6 +483,12 @@ function purchaseText(value, limit = 160) {
   return typeof value === "string" && value.trim().length <= limit ? value.trim() : "";
 }
 
+function validPurchasePayment(date, amount, channel) {
+  return validPurchaseDate(date) && date >= "2026-10-01" &&
+    Number.isSafeInteger(amount) && amount > 0 &&
+    ["cash", "kpay", "aya_pay", "aya_banking", "wave", "banking"].includes(channel);
+}
+
 export async function savePurchase(request, env, staff) {
   if (staff?.role !== "admin") return json({ error: "Purchase ကို Admin သာ အသုံးပြုနိုင်ပါတယ်။" }, 403);
   const input = await request.json().catch(() => null);
@@ -515,7 +521,15 @@ export async function savePurchase(request, env, staff) {
     }
     const total = lines.reduce((sum, line) => sum + line.total, 0);
     if (!Number.isSafeInteger(total) || total <= 0) return json({ error: "အဝယ်စုစုပေါင်းကို စစ်ပါ။" }, 400);
-    const purchase = { id, date, supplier, invoice, items: lines, total, payments: [], ...audit, updatedAt: now };
+    const payments = [];
+    if (input.payment != null) {
+      const { amount, channel } = input.payment;
+      if (!validPurchasePayment(date, amount, channel) || amount > total) {
+        return json({ error: "ပေးငွေ၊ အဝယ်ရက်နဲ့ Business Cash account ကို စစ်ပါ။" }, 400);
+      }
+      payments.push({ id: `${id}-initial`, date, amount, channel, ...audit });
+    }
+    const purchase = { id, date, supplier, invoice, items: lines, total, payments, ...audit, updatedAt: now };
     const [, saved] = await env.DB.batch([
       advanceSyncVersion(env),
       env.DB.prepare(`INSERT INTO app_entities (section, entity_key, sort_order, updated_at, deleted, data)
@@ -527,8 +541,7 @@ export async function savePurchase(request, env, staff) {
   }
 
   const { paymentId, date, amount, channel } = input;
-  if (action !== "pay" || !validId(paymentId) || !validPurchaseDate(date) || date < "2026-10-01" ||
-      !Number.isSafeInteger(amount) || amount <= 0 || !["cash", "kpay", "aya_pay", "aya_banking", "wave", "banking"].includes(channel)) {
+  if (action !== "pay" || !validId(paymentId) || !validPurchasePayment(date, amount, channel)) {
     return json({ error: "ပေးချေရက်၊ ပမာဏနဲ့ Business Cash account ကို စစ်ပါ။" }, 400);
   }
   // Compare the entity version in the update so simultaneous payments always

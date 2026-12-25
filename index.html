@@ -1571,14 +1571,39 @@
             </div>
             <div class="table-wrap">
               <table class="compact-record-table purchase-items-table" aria-label="အဝယ်ပစ္စည်းများ">
-                <thead><tr><th>အမျိုးအစား</th><th>ပစ္စည်း</th><th>Product Code</th><th>အရေအတွက်</th><th>ယူနစ်</th><th>ဝယ်ဈေး</th><th>တန်းစုစုပေါင်း</th><th aria-label="ဖယ်ရန်"></th></tr></thead>
+                <colgroup>
+                  <col class="purchase-col-number" /><col class="purchase-col-kind" /><col />
+                  <col class="purchase-col-code" /><col class="purchase-col-quantity" /><col class="purchase-col-unit" />
+                  <col class="purchase-col-price" /><col class="purchase-col-total" /><col class="purchase-col-remove" />
+                </colgroup>
+                <thead><tr><th scope="col">No.</th><th scope="col">အမျိုးအစား</th><th scope="col">ပစ္စည်း</th><th scope="col">Product Code</th><th scope="col">အရေအတွက်</th><th scope="col">ယူနစ်</th><th scope="col">ဝယ်ဈေး</th><th scope="col">တန်းစုစုပေါင်း</th><th scope="col" aria-label="ဖယ်ရန်"></th></tr></thead>
                 <tbody id="purchaseItems"></tbody>
               </table>
             </div>
             <datalist id="purchaseSkuOptions"></datalist>
             <div class="purchase-toolbar">
               <button class="button secondary" type="button" id="purchaseAddItem">+ ပစ္စည်းထည့်မယ်</button>
-              <span>အဝယ်စုစုပေါင်း <strong id="purchaseDraftTotal">0 MMK</strong></span>
+            </div>
+            <fieldset class="purchase-settlement">
+              <legend>ဘောက်ချာ ပေးချေမှု</legend>
+              <div class="purchase-fields">
+                <label>အခြေအနေ
+                  <select name="paymentMode">
+                    <option value="unpaid">မပေးရသေး</option>
+                    <option value="paid">အပြည့်ပေးပြီး</option>
+                    <option value="partial">တစ်စိတ်တစ်ပိုင်းပေးပြီး</option>
+                  </select>
+                </label>
+                <label>Business Cash account <select name="channel" disabled></select></label>
+                <label>ပေးငွေ <input name="paidAmount" type="number" min="1" step="1" disabled /></label>
+              </div>
+            </fieldset>
+            <div class="purchase-toolbar">
+              <dl class="purchase-totals">
+                <div><dt>အဝယ်စုစုပေါင်း</dt><dd id="purchaseDraftTotal">0 MMK</dd></div>
+                <div><dt>ပေးပြီး</dt><dd id="purchaseDraftPaid">0 MMK</dd></div>
+                <div><dt>ကျန်ငွေ</dt><dd id="purchaseDraftBalance">0 MMK</dd></div>
+              </dl>
               <button class="button primary" type="submit">အဝယ် သိမ်းမယ်</button>
             </div>
             <p id="purchaseStatus" role="status" hidden></p>
@@ -1594,8 +1619,20 @@
                 <tbody id="purchaseHistory"></tbody>
               </table>
             </div>
-            <section id="purchaseDetails" hidden aria-labelledby="purchaseDetailsTitle">
-              <h3 id="purchaseDetailsTitle"></h3>
+          </section>
+          <dialog class="purchase-detail-dialog modal-panel" id="purchaseDetails" aria-labelledby="purchaseDetailsTitle">
+              <div class="purchase-dialog-heading">
+                <h3 id="purchaseDetailsTitle"></h3>
+                <form method="dialog">
+                  <button class="icon-button" type="submit" aria-label="ပိတ်မယ်" autofocus>×</button>
+                </form>
+              </div>
+              <p id="purchaseDetailsDate"></p>
+              <dl class="purchase-totals">
+                <div><dt>အဝယ်စုစုပေါင်း</dt><dd id="purchaseSavedTotal"></dd></div>
+                <div><dt>ပေးပြီး</dt><dd id="purchaseSavedPaid"></dd></div>
+                <div><dt>ကျန်ငွေ</dt><dd id="purchaseSavedBalance"></dd></div>
+              </dl>
               <div class="table-wrap">
                 <table class="compact-record-table" aria-label="ဘောက်ချာပစ္စည်းများ">
                   <thead><tr><th>ပစ္စည်း</th><th>SKU</th><th>အရေအတွက်</th><th>ဝယ်ဈေး</th><th>စုစုပေါင်း</th></tr></thead>
@@ -1615,8 +1652,7 @@
                 <button class="button primary" type="submit">ပေးချေမှု သိမ်းမယ်</button>
               </form>
               <p id="purchasePaymentStatus" role="status" hidden></p>
-            </section>
-          </section>
+          </dialog>
         </section>
 
         <section class="panel protected view-section finance-workspace" id="finance" data-view="finance" data-permission="finance">

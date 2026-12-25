@@ -3299,33 +3299,78 @@ html[data-theme="dark"] .girlfriend-order-group.completed .girlfriend-order-grou
   gap: 8px 12px;
 }
 
-#purchase .purchase-toolbar > span {
-  margin-inline-start: auto;
-  align-self: center;
-}
-
 #purchase .table-wrap,
-#purchase .purchase-toolbar,
-#purchaseDetails h3 {
+#purchase .purchase-toolbar {
   margin-block: 8px;
 }
 
-#purchase .purchase-history,
-#purchaseDetails {
+#purchase .purchase-history {
   margin-top: 18px;
+}
+
+#purchaseForm {
+  max-width: 1380px;
+}
+
+#purchase .purchase-items-table {
+  table-layout: fixed;
+  min-width: 820px;
+}
+
+#purchase .purchase-col-number { width: 46px; }
+#purchase .purchase-col-kind { width: 105px; }
+#purchase .purchase-col-code { width: 132px; }
+#purchase .purchase-col-quantity { width: 95px; }
+#purchase .purchase-col-unit { width: 98px; }
+#purchase .purchase-col-price { width: 110px; }
+#purchase .purchase-col-total { width: 134px; }
+#purchase .purchase-col-remove { width: 48px; }
+
+#purchase .purchase-items-table :is(th, td) {
+  border-inline-end: 1px solid var(--line);
+}
+
+#purchase .purchase-items-table td {
+  padding: 0;
 }
 
 #purchase .purchase-items-table :is(input, select) {
   width: 100%;
   min-width: 0;
+  min-height: 37px;
+  padding: 5px 8px;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
 }
 
-#purchase .purchase-items-table {
-  min-width: 900px;
+#purchase .purchase-items-table :is(input, select):focus {
+  position: relative;
+  z-index: 1;
+  outline: 2px solid var(--brand-pink);
+  outline-offset: -2px;
+  background: var(--surface-soft);
 }
 
-#purchase .purchase-items-table th:nth-child(2) {
-  width: 25%;
+#purchase .purchase-items-table :is(input[type="number"], output) {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+#purchase .purchase-items-table .icon-button {
+  display: grid;
+  margin: 2px auto;
+}
+
+#purchase .purchase-items-table .purchase-line-number,
+#purchase .purchase-items-table .purchase-code-cell {
+  text-align: center;
+}
+
+#purchase .purchase-code-cell input:disabled,
+#purchase .purchase-code-cell:has(input:enabled) > span {
+  display: none;
 }
 
 #purchase :is(td, th) {
@@ -3334,8 +3379,65 @@ html[data-theme="dark"] .girlfriend-order-group.completed .girlfriend-order-grou
 
 #purchase .purchase-items-table output {
   display: block;
-  min-width: 95px;
-  text-align: right;
+  padding-inline: 6px;
+}
+
+#purchase .purchase-settlement {
+  min-width: 0;
+  margin-top: 12px;
+  padding: 8px 12px 12px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+}
+
+#purchase .purchase-settlement legend {
+  padding-inline: 4px;
+  font-weight: 700;
+}
+
+#purchase .purchase-totals {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px 18px;
+  margin: 0;
+  margin-inline-end: auto;
+}
+
+#purchase .purchase-totals dt,
+#purchase .purchase-payment-state {
+  display: block;
+  color: var(--muted);
+  font-size: .8rem;
+}
+
+#purchase .purchase-totals dd {
+  margin: 0;
+  font-weight: 800;
+}
+
+#purchaseDetails {
+  inset: 0;
+  width: min(1080px, calc(100vw - 32px));
+  max-height: min(88vh, 900px);
+  margin: auto;
+  color: var(--ink);
+  overflow: auto;
+}
+
+#purchaseDetails::backdrop {
+  background: rgb(10 14 24 / 65%);
+}
+
+#purchase .purchase-dialog-heading {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+}
+
+#purchaseDetailsDate {
+  margin-block: 0 8px;
+  color: var(--muted);
 }
 
 @media (max-width: 720px) {

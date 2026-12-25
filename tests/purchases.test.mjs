@@ -59,4 +59,19 @@ test("admin purchases validate SKU codes and record payments once without creati
   assert.equal(saved.payments.length, 2);
   assert.equal(saved.payments[0].channel, "kpay");
   assert.equal(saved.payments.reduce((sum, entry) => sum + entry.amount, 0), 100000);
+
+  const paidInput = { ...input, id: "purchase-paid", payment: { amount: 100000, channel: "wave" } };
+  assert.equal((await request({ ...paidInput, payment: { amount: 100001, channel: "wave" } })).status, 400);
+  assert.equal(db.prepare("SELECT COUNT(*) AS count FROM app_entities").get().count, 1);
+  const { purchase: paidPurchase } = await (await request(paidInput)).json();
+  assert.equal(paidPurchase.payments.length, 1);
+  assert.equal(paidPurchase.payments[0].amount, 100000);
+  assert.equal(paidPurchase.payments[0].channel, "wave");
+  assert.equal(paidPurchase.payments[0].date, paidInput.date);
+  assert.deepEqual((await (await request(paidInput)).json()).purchase, paidPurchase);
+  const { purchase: partlyPaid } = await (await request({
+    ...input, id: "purchase-partly-paid", payment: { amount: 40000, channel: "cash" },
+  })).json();
+  assert.equal(partlyPaid.total - partlyPaid.payments[0].amount, 60000);
+  assert.equal(db.prepare("SELECT COUNT(*) AS count FROM app_entities WHERE section = 'expenses'").get().count, 0);
 });

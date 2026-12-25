@@ -3184,6 +3184,8 @@ function showView(nextView = requestedView(), { render = true } = {}) {
   if (!currentStaff()) return;
   const requestedMenuView = inventoryMenuView(nextView);
   const view = canOpenView(requestedMenuView) ? requestedMenuView : firstAllowedView();
+  const purchaseDialog = document.querySelector("#purchaseDetails");
+  if (view !== "purchase" && purchaseDialog?.open) purchaseDialog.close();
   const sectionView = ["stock-inventory", "shop-inventory"].includes(view) ? "inventory" : view;
   if (view === "vouchers" && activeRenderView !== view) {
     els.voucherHistoryDate.value = yangonCalendarDate();
@@ -7186,9 +7188,10 @@ function addPurchaseItem(focus = false) {
   if (items.rows.length >= 100) return;
   const row = items.insertRow();
   row.innerHTML = `
+    <td class="purchase-line-number">${items.rows.length}</td>
     <td><select name="kind" aria-label="ပစ္စည်းအမျိုးအစား"><option value="material">ကုန်ကြမ်း</option><option value="sku">SKU</option></select></td>
     <td><input name="name" aria-label="ပစ္စည်းအမည်" maxlength="160" required /></td>
-    <td><input name="productCode" aria-label="Product Code" list="purchaseSkuOptions" maxlength="80" disabled /></td>
+    <td class="purchase-code-cell"><span aria-hidden="true">–</span><input name="productCode" aria-label="Product Code" list="purchaseSkuOptions" maxlength="80" disabled /></td>
     <td><input name="quantity" aria-label="အရေအတွက်" type="number" min="0.001" step="0.001" value="1" required /></td>
     <td><input name="unit" aria-label="ယူနစ်" placeholder="စည်း၊ ထုပ်၊ ခု" maxlength="40" required /></td>
     <td><input name="unitPrice" aria-label="ဝယ်ဈေး" type="number" min="0" step="1" required /></td>
@@ -7206,14 +7209,35 @@ function purchaseItemValues(row) {
 }
 
 function renderPurchaseDraftTotal() {
+  const form = document.querySelector("#purchaseForm");
   let total = 0;
-  for (const row of document.querySelector("#purchaseItems").rows) {
+  const rows = document.querySelector("#purchaseItems").rows;
+  for (const [index, row] of Array.from(rows).entries()) {
     const { quantity, unitPrice } = purchaseItemValues(row);
     const amount = Math.round(quantity * unitPrice);
+    row.cells[0].textContent = index + 1;
     row.querySelector("[data-purchase-line-total]").textContent = money(amount);
     total += amount;
   }
+  const mode = form.paymentMode.value;
+  const paid = mode === "paid" ? total : mode === "partial" ? Number(form.paidAmount.value || 0) : 0;
+  form.channel.disabled = mode === "unpaid";
+  form.channel.required = mode !== "unpaid";
+  form.paidAmount.disabled = mode === "unpaid";
+  form.paidAmount.required = mode === "partial";
+  form.paidAmount.readOnly = mode !== "partial";
+  form.paidAmount.max = mode === "partial" ? Math.max(0, total - 1) : total;
+  if (mode !== "partial") form.paidAmount.value = paid || "";
   document.querySelector("#purchaseDraftTotal").textContent = money(total);
+  document.querySelector("#purchaseDraftPaid").textContent = money(paid);
+  document.querySelector("#purchaseDraftBalance").textContent = money(total - paid);
+  return { total, paid };
+}
+
+function populatePurchaseCashAccounts(select) {
+  if (select.options.length) return;
+  select.innerHTML = '<option value="">Account ရွေးပါ</option>' + BUSINESS_CASH_CHANNELS.map(({ id, label }) =>
+    `<option value="${id}">${escapeHtml(label)}</option>`).join("");
 }
 
 function renderPurchase() {
@@ -7223,6 +7247,7 @@ function renderPurchase() {
   if (!form.date.value) form.date.value = yangonCalendarDate();
   if (!month.value) month.value = yangonCalendarDate().slice(0, 7);
   if (!document.querySelector("#purchaseItems").rows.length) addPurchaseItem();
+  populatePurchaseCashAccounts(form.channel);
   if (purchaseSkuSource !== state.stock) {
     purchaseSkuSource = state.stock;
     const skus = new Map(state.stock.filter((item) => item.itemType === "sku" && item.productCode)
@@ -7234,22 +7259,30 @@ function renderPurchase() {
     .sort((a, b) => byDateDesc(a, b, "date") || byDateDesc(a, b, "createdAt"));
   document.querySelector("#purchaseHistory").innerHTML = rows.map((purchase) => {
     const paid = purchasePaid(purchase);
+    const paymentStatus = paid === 0 ? "မပေးရသေး" : paid < purchase.total ? "တစ်စိတ်တစ်ပိုင်းပေးပြီး" : "အပြည့်ပေးပြီး";
     return `<tr>
       <td>${escapeHtml(purchase.date)}</td><td>${escapeHtml(purchaseReference(purchase))}</td><td>${escapeHtml(purchase.supplier)}</td>
-      <td>${money(purchase.total)}</td><td>${money(paid)}</td><td><strong>${money(purchase.total - paid)}</strong></td>
+      <td>${money(purchase.total)}</td><td>${money(paid)}<small class="purchase-payment-state">${paymentStatus}</small></td><td><strong>${money(purchase.total - paid)}</strong></td>
       <td><button class="button secondary" type="button" data-open-purchase="${escapeHtml(purchase.id)}">ကြည့်မယ်</button></td>
     </tr>`;
   }).join("") || '<tr><td colspan="7">ဒီလအတွက် အဝယ်စာရင်း မရှိသေးပါ။</td></tr>';
-  renderPurchaseDetails();
+  if (document.querySelector("#purchaseDetails").open) renderPurchaseDetails();
 }
 
 function renderPurchaseDetails() {
   const purchase = state.purchases.find((item) => item.id === selectedPurchaseId);
   const details = document.querySelector("#purchaseDetails");
-  details.hidden = !purchase;
-  if (!purchase) return;
-  const balance = purchase.total - purchasePaid(purchase);
-  document.querySelector("#purchaseDetailsTitle").textContent = `${purchaseReference(purchase)} · ${purchase.supplier} · ကျန်ငွေ ${money(balance)}`;
+  if (!purchase) {
+    if (details.open) details.close();
+    return;
+  }
+  const paid = purchasePaid(purchase);
+  const balance = purchase.total - paid;
+  document.querySelector("#purchaseDetailsTitle").textContent = `${purchaseReference(purchase)} · ${purchase.supplier}`;
+  document.querySelector("#purchaseDetailsDate").textContent = purchase.date;
+  document.querySelector("#purchaseSavedTotal").textContent = money(purchase.total);
+  document.querySelector("#purchaseSavedPaid").textContent = money(paid);
+  document.querySelector("#purchaseSavedBalance").textContent = money(balance);
   document.querySelector("#purchaseSavedItems").innerHTML = purchase.items.map((item) => `<tr>
     <td>${escapeHtml(item.name)}</td><td>${escapeHtml(item.productCode || "–")}</td>
     <td>${item.quantity} ${escapeHtml(item.unit)}</td><td>${money(item.unitPrice)}</td><td>${money(item.total)}</td></tr>`).join("");
@@ -7258,10 +7291,7 @@ function renderPurchaseDetails() {
     <td>${money(payment.amount)}</td><td>${escapeHtml(payment.createdBy)}</td></tr>`).join("")
     || '<tr><td colspan="4">ပေးချေမှု မရှိသေးပါ။</td></tr>';
   const form = document.querySelector("#purchasePaymentForm");
-  if (!form.channel.options.length) {
-    form.channel.innerHTML = '<option value="">Account ရွေးပါ</option>' + BUSINESS_CASH_CHANNELS.map(({ id, label }) =>
-      `<option value="${id}">${escapeHtml(label)}</option>`).join("");
-  }
+  populatePurchaseCashAccounts(form.channel);
   form.date.min = purchase.date > ADMIN_CASH_START_DATE ? purchase.date : ADMIN_CASH_START_DATE;
   if (!form.date.value || form.date.value < form.date.min) {
     const paymentDate = yangonCalendarDate();
@@ -7271,7 +7301,7 @@ function renderPurchaseDetails() {
   form.hidden = balance <= 0;
 }
 
-function openPurchase(id, scroll = false) {
+function openPurchase(id) {
   const purchase = state.purchases.find((item) => item.id === id);
   if (!purchase) return;
   selectedPurchaseId = id;
@@ -7280,7 +7310,9 @@ function openPurchase(id, scroll = false) {
   document.querySelector("#purchasePaymentStatus").hidden = true;
   if (requestedView() !== "purchase") goToView("purchase");
   renderPurchase();
-  if (scroll) document.querySelector("#purchaseDetails").scrollIntoView({ block: "nearest" });
+  renderPurchaseDetails();
+  const dialog = document.querySelector("#purchaseDetails");
+  if (!dialog.open) dialog.showModal();
 }
 
 async function submitPurchaseRequest(form, status, fields) {
@@ -13583,6 +13615,11 @@ els.expenseCategoryFilter?.addEventListener("change", renderExpenseTable);
 
 document.querySelector("#purchaseAddItem").addEventListener("click", () => addPurchaseItem(true));
 document.querySelector("#purchaseItems").addEventListener("input", renderPurchaseDraftTotal);
+document.querySelector("#purchaseForm").paymentMode.addEventListener("change", (event) => {
+  event.target.form.paidAmount.value = "";
+  renderPurchaseDraftTotal();
+});
+document.querySelector("#purchaseForm").paidAmount.addEventListener("input", renderPurchaseDraftTotal);
 document.querySelector("#purchaseItems").addEventListener("change", (event) => {
   const field = event.target;
   const row = field.closest("tr");
@@ -13606,15 +13643,24 @@ document.querySelector("#purchaseItems").addEventListener("click", (event) => {
 document.querySelector("#purchaseForm").addEventListener("submit", async (event) => {
   event.preventDefault();
   const form = event.currentTarget;
-  const purchase = await submitPurchaseRequest(form, document.querySelector("#purchaseStatus"), {
+  const status = document.querySelector("#purchaseStatus");
+  const { total, paid } = renderPurchaseDraftTotal();
+  if (total <= 0 || (form.paymentMode.value !== "unpaid" && paid <= 0) || paid > total) {
+    status.hidden = false;
+    status.textContent = "အဝယ်စုစုပေါင်းနဲ့ ပေးငွေကို စစ်ပါ။";
+    return;
+  }
+  const purchase = await submitPurchaseRequest(form, status, {
     action: "create", date: form.date.value, supplier: form.supplier.value.trim(), invoice: form.invoice.value.trim(),
     items: Array.from(document.querySelector("#purchaseItems").rows, purchaseItemValues),
+    payment: paid ? { amount: paid, channel: form.channel.value } : null,
   });
   if (!purchase) return;
   form.reset();
   document.querySelector("#purchaseItems").replaceChildren();
+  document.querySelector("#purchaseHistoryMonth").value = purchase.date.slice(0, 7);
+  renderPurchase();
   renderPurchaseDraftTotal();
-  openPurchase(purchase.id, true);
 });
 document.querySelector("#purchasePaymentForm").addEventListener("submit", async (event) => {
   event.preventDefault();
@@ -13630,7 +13676,7 @@ document.querySelector("#purchaseHistoryMonth").addEventListener("change", () =>
 });
 document.addEventListener("click", (event) => {
   const button = event.target.closest("[data-open-purchase]");
-  if (button && hasPermission("purchase")) openPurchase(button.dataset.openPurchase, true);
+  if (button && hasPermission("purchase")) openPurchase(button.dataset.openPurchase);
 });
 
 els.expenseTable.addEventListener("click", (event) => {
