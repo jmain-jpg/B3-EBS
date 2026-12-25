@@ -451,8 +451,8 @@ test("dashboard and report COGS preserve pending bouquet cash before and after c
   const [html, app] = await Promise.all([read("index.html"), read("app.js")]);
   assert.match(html, /<span>Cost of Goods Sold<\/span>/);
   assert.doesNotMatch(html, /Cost of Goods Sold \(Bouquet Cash\)/);
-  assert.match(app, /const \{ revenue, cogs \} = voucherProfitTotals\(sales\)/);
-  assert.match(app, /revenue - cogs - expenseTotal/);
+  assert.match(app, /const cogs = soldItemCostForSales\(sales\)/);
+  assert.match(app, /cashReceived - cogs - expenseTotal/);
   assert.match(app, /Total Cost of Goods Sold/);
   assert.match(app, /function savedSaleItemUnitCost\(item\)[\s\S]*pendingBouquetCash[\s\S]*savedUnitCost/);
   assert.match(app, /function resolvedSaleItemCostState\(item, stockItem\)[\s\S]*stockCost > 0 \? stockCost : pendingCost[\s\S]*"pending-cash"/);
@@ -461,11 +461,11 @@ test("dashboard and report COGS preserve pending bouquet cash before and after c
   assert.match(app, /function saleProductionCost\(sale\) \{\s*return \(sale\.items \|\| \[\]\)\.reduce\(\(sum, item\) => sum \+ saleItemCost\(item\), 0\);\s*\}/);
 });
 
-test("cash reporting retains the first positive payment date while Finance uses the voucher date", async () => {
+test("cash reporting and Finance count voucher cost on the first positive payment date", async () => {
   const app = await read("app.js");
   assert.match(app, /function saleCostDate\(sale\) \{\s*return firstPaymentDate\(sale\) \|\| "";\s*\}/);
   assert.match(app, /function soldItemCostForSales\(sales\) \{[\s\S]*?if \(!firstPaymentDate\(sale\)\) return sum;[\s\S]*?saleProductionCost\(sale\)/);
-  assert.match(app, /function renderFinance\(\)[\s\S]*?const sales = state\.sales\.filter\(\(sale\) => String\(sale\.saleDate \|\| ""\)\.slice\(0, 7\) === month\)[\s\S]*?voucherProfitTotals\(sales\)/);
+  assert.match(app, /function renderFinance\(\)[\s\S]*?saleCostDate\(sale\)\.slice\(0, 7\) === month[\s\S]*?const cogs = soldItemCostForSales\(sales\)/);
 
   const firstPaymentDateSource = app.match(/function firstPaymentDate\(sale\) \{[\s\S]*?\n\}/)?.[0];
   const saleCostDateSource = app.match(/function saleCostDate\(sale\) \{[\s\S]*?\n\}/)?.[0];

@@ -592,7 +592,6 @@ const els = {
   pnlGrossProfit: document.querySelector("#pnlGrossProfit"),
   pnlExpense: document.querySelector("#pnlExpense"),
   pnlNetProfit: document.querySelector("#pnlNetProfit"),
-  financeCashReceived: document.querySelector("#financeCashReceived"),
   financeExpenseBreakdown: document.querySelector("#financeExpenseBreakdown"),
   stockEditModal: document.querySelector("#stockEditModal"),
   stockEditForm: document.querySelector("#stockEditForm"),
@@ -10289,14 +10288,6 @@ function soldItemCostForSales(sales) {
   }, 0);
 }
 
-function voucherProfitTotals(sales) {
-  return sales.reduce((totals, sale) => {
-    totals.revenue += Number(sale.totalPrice || 0);
-    totals.cogs += saleProductionCost(sale);
-    return totals;
-  }, { revenue: 0, cogs: 0 });
-}
-
 function cashBouquetValueForSales(sales) {
   const saleIds = new Set(sales.map((sale) => sale.id));
   const stockIds = new Set(sales.flatMap((sale) => (sale.items || []).map((item) => item.stockId).filter(Boolean)));
@@ -11301,16 +11292,17 @@ function transferDailySummary() {
 }
 
 function renderSummary() {
-  const sales = state.sales.filter((sale) => isInPeriod(sale.saleDate));
+  const sales = state.sales.filter((sale) => isInPeriod(saleCostDate(sale)));
   const expenses = state.expenses.filter((expense) => isInPeriod(expense.expenseDate));
   const payments = periodPayments();
-  const { revenue, cogs } = voucherProfitTotals(sales);
+  const cashReceived = paymentTotal(payments);
+  const cogs = soldItemCostForSales(sales);
   const expenseTotal = expenses.reduce((sum, expense) => sum + Number(expense.amount || 0), 0);
 
-  els.summarySale.textContent = money(revenue);
+  els.summarySale.textContent = money(cashReceived);
   els.summaryCost.textContent = money(cogs);
   els.summaryExpense.textContent = money(expenseTotal);
-  els.summaryProfit.textContent = money(revenue - cogs - expenseTotal);
+  els.summaryProfit.textContent = money(cashReceived - cogs - expenseTotal);
 
   const chocolate = chocolateSalesSummary(sales);
   els.summaryChocolateSales.textContent = money(chocolate.sales);
@@ -11527,12 +11519,13 @@ function deleteFinancePayable(id) {
 function renderFinance() {
   if (!els.financeMonth || !els.financeAccountRows) return;
   const month = els.financeMonth.value || currentMonth;
-  const sales = state.sales.filter((sale) => String(sale.saleDate || "").slice(0, 7) === month);
+  const sales = state.sales.filter((sale) => saleCostDate(sale).slice(0, 7) === month);
   const expenses = state.expenses.filter((expense) => String(expense.expenseDate || "").slice(0, 7) === month);
   const payments = allPayments().filter((payment) => String(payment.paymentDate || "").slice(0, 7) === month);
-  const { revenue, cogs } = voucherProfitTotals(sales);
+  const cashReceived = paymentTotal(payments);
+  const cogs = soldItemCostForSales(sales);
   const expenseTotal = expenses.reduce((sum, expense) => sum + Number(expense.amount || 0), 0);
-  const grossProfit = revenue - cogs;
+  const grossProfit = cashReceived - cogs;
   const netProfit = grossProfit - expenseTotal;
   const receivable = state.sales.reduce((sum, sale) => sum + saleBalance(sale), 0);
   const payable = state.sales.reduce((sum, sale) => sum + voucherCostPayable(sale), 0);
@@ -11541,7 +11534,7 @@ function renderFinance() {
   const accountTotal = accountRows.reduce((sum, row) => sum + row.balance, 0);
 
   els.financeAccountsTotal.textContent = money(accountTotal);
-  els.financeRevenue.textContent = money(revenue);
+  els.financeRevenue.textContent = money(cashReceived);
   els.financeGrossProfit.textContent = money(grossProfit);
   els.financeNetProfit.textContent = money(netProfit);
   els.financeReceivable.textContent = money(receivable);
@@ -11551,12 +11544,11 @@ function renderFinance() {
   els.financeInventoryValue.textContent = money(bouquetCash + skuCost);
   els.financeInventoryBouquetCash.textContent = money(bouquetCash);
   els.financeInventorySkuCost.textContent = money(skuCost);
-  els.pnlRevenue.textContent = money(revenue);
+  els.pnlRevenue.textContent = money(cashReceived);
   els.pnlCogs.textContent = money(cogs);
   els.pnlGrossProfit.textContent = money(grossProfit);
   els.pnlExpense.textContent = money(expenseTotal);
   els.pnlNetProfit.textContent = money(netProfit);
-  els.financeCashReceived.textContent = money(paymentTotal(payments));
   els.financePnlPeriod.textContent = financePeriodLabel(month);
 
   document.querySelector(".finance-metric--balance")?.classList.toggle("is-negative", accountTotal < 0);
@@ -11679,7 +11671,7 @@ function soldCostGroupTable(group) {
           <tbody>${group.rows.map(({ sale, item, cost }) => `
             <tr>
               <td>${voucherPopupButton(sale)}</td>
-              <td>${escapeHtml(sale.saleDate || "-")}</td>
+              <td>${escapeHtml(saleCostDate(sale))}</td>
               <td><strong>${escapeHtml(item?.productCode || "-")}</strong></td>
               <td>${escapeHtml(item?.description || "Legacy voucher cost")}</td>
               <td><strong>${item?.costSource === "sku-unverified" && !cost ? "—" : money(cost)}</strong>
@@ -11694,7 +11686,7 @@ function soldCostGroupTable(group) {
 function openSoldCostDetails() {
   const stockLookup = buildStockCostLookup(state.stock);
   const sales = state.sales
-    .filter((sale) => isInPeriod(sale.saleDate))
+    .filter((sale) => isInPeriod(saleCostDate(sale)))
     .sort((a, b) => byDateDesc(a, b, "saleDate"));
   const rows = sales.flatMap((sale) => {
     const itemRows = (sale.items || [])
@@ -12848,23 +12840,25 @@ function exportRows({ exportType, startDate, endDate, stockStatus, salePerson = 
     const statementRange = financialStatementRange(startDate, endDate);
     startDate = statementRange.startDate;
     endDate = statementRange.endDate;
-    const { revenue, cogs } = voucherProfitTotals(state.sales.filter((sale) => inDateRange(sale.saleDate, startDate, endDate)));
+    const payments = allPayments((payment) => inDateRange(payment.paymentDate, startDate, endDate));
+    const cashReceived = paymentTotal(payments);
+    const cogs = soldItemCostForSales(state.sales.filter((sale) => inDateRange(saleCostDate(sale), startDate, endDate)));
     const openingStock = stockValueAt(previousDate(startDate));
     const purchaseAmount = stockPurchaseValueInRange(startDate, endDate);
     const closingStock = stockValueAt(endDate);
     const expenses = state.expenses.filter((expense) => inDateRange(expense.expenseDate, startDate, endDate));
     const expenseGrouped = groupSum(expenses, (expense) => expense.description, (expense) => expense.amount);
     const expenseTotal = Object.values(expenseGrouped).reduce((sum, amount) => sum + Number(amount || 0), 0);
-    const grossProfit = revenue - cogs;
+    const grossProfit = cashReceived - cogs;
     const netProfit = grossProfit - expenseTotal;
     return {
-      title: `Profit and Loss Summary (${startDate} to ${endDate})`,
+      title: `Cash Basis Profit and Loss Summary (${startDate} to ${endDate})`,
       headers: ["Account", "Debit", "Credit"],
       rows: [
         sectionRow("Sales"),
-        ["Total Sales Amount", 0, revenue],
+        ["Total Sales Amount", 0, cashReceived],
         ["Sales Return", 0, 0],
-        ["Net Sales", 0, revenue],
+        ["Net Sales", 0, cashReceived],
         sectionRow("Cost of goods sold"),
         ["Opening Stock", openingStock, 0],
         ["Total Purchase Amount", purchaseAmount, 0],

@@ -240,35 +240,41 @@ test('an edited voucher can reuse its reserved SKU units exactly once across mul
   assert.equal(ctx.availableSkuQuantityForVoucher(stock,[line],[line],'line-2'),5);
 });
 
-test('P&L export combines sales and frozen costs in the voucher month and values dated stock and purchases', () => {
+test('P&L export uses cash dates, counts frozen cost once and values dated stock and purchases', () => {
   const sku = {id:'sku-1',productCode:'SKU1',itemType:'sku',productionDate:'2026-12-20',
     quantityAvailable:13,quantityTotal:14,unitCost:1150,skuAverageUnitCost:15000 / 13};
   const sale = {saleDate:'2026-12-25',totalPrice:2000,productionCost:1250,
-    payments:[{paymentDate:'2027-01-03',amount:2000}],
+    payments:[{paymentDate:'2027-02-05',amount:500},{paymentDate:'2027-01-03',amount:1500}],
     items:[{type:'sku_stock',stockId:'sku-1',quantity:1,skuCostAtSale:1250,skuInventoryUnitCostAtSale:1000}]};
   const state = {stock:[sku],sales:[sale],expenses:[],purchases:[
     {date:'2026-12-20',total:10000,items:[{stockId:'sku-1',quantity:10,total:10000}]},
     {date:'2027-01-02',total:6000,items:[{stockId:'sku-1',quantity:4,total:6000}]},
   ]};
   const ctx = context(['exportRows','financialStatementRange','previousDate','inDateRange','groupSum',
-    'voucherProfitTotals','skuInventoryUnitCost','stockValueAt','stockPurchaseValueInRange','isCashInventoryItem'], {
+    'allPayments','paymentTotal','firstPaymentDate','saleCostDate','soldItemCostForSales',
+    'skuInventoryUnitCost','stockValueAt','stockPurchaseValueInRange','isCashInventoryItem'], {
     state, saleProductionCost: value=>value.items[0].skuCostAtSale, sectionRow: title=>[title,0,0],
   });
   const get = (startDate,endDate)=>Object.fromEntries(ctx.exportRows({exportType:'summary_profit',startDate,endDate})
     .rows.map(([label,debit,credit])=>[label,[debit,credit]]));
   const december = get('2026-12-01','2026-12-31');
   const january = get('2027-01-01','2027-01-31');
-  assert.deepEqual(december['Net Sales'],[0,2000]);
-  assert.deepEqual(december['Cost of goods sold'],[1250,0]);
-  assert.deepEqual(december['Gross Profit'],[0,750]);
+  const february = get('2027-02-01','2027-02-28');
+  assert.deepEqual(december['Net Sales'],[0,0]);
+  assert.deepEqual(december['Cost of goods sold'],[0,0]);
+  assert.deepEqual(december['Gross Profit'],[0,0]);
   assert.deepEqual(december['Total Purchase Amount'],[10000,0]);
   assert.deepEqual(december['Closing Stock'],[0,9000]);
   assert.deepEqual(january['Opening Stock'],[9000,0]);
   assert.deepEqual(january['Closing Stock'],[0,15000]);
-  assert.deepEqual(january['Net Sales'],[0,0]);
-  assert.deepEqual(january['Cost of goods sold'],[0,0]);
+  assert.deepEqual(january['Net Sales'],[0,1500]);
+  assert.deepEqual(january['Cost of goods sold'],[1250,0]);
+  assert.deepEqual(january['Gross Profit'],[0,250]);
   assert.deepEqual(january['Total Purchase Amount'],[6000,0]);
   assert.equal(ctx.stockValueAt('2026-12-24'),10000);
+  assert.deepEqual(february['Net Sales'],[0,500]);
+  assert.deepEqual(february['Cost of goods sold'],[0,0]);
+  assert.deepEqual(february['Gross Profit'],[0,500]);
 });
 
 test('voucher MM SKU usage is itemized and deducted by denomination times quantity',()=>{
@@ -383,9 +389,9 @@ test('chocolate summary reports discount-adjusted sales, cost and profit',()=>{
   assert.deepEqual(JSON.parse(JSON.stringify(result)),{sales:9000,cost:4600,profit:4400,quantity:2});
 });
 
-test('report chocolate summary uses the voucher date as its sale period',()=>{
+test('report chocolate summary uses the first payment date as its sale period',()=>{
   const body=source('renderSummary');
-  assert.match(body,/state\.sales\.filter\(\(sale\) => isInPeriod\(sale\.saleDate\)\)/);
+  assert.match(body,/state\.sales\.filter\(\(sale\) => isInPeriod\(saleCostDate\(sale\)\)\)/);
 });
 
 test('production cash usage is grouped into one reconciliation total per day',()=>{
