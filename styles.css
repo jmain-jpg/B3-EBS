@@ -3314,6 +3314,31 @@ html[data-theme="dark"] .girlfriend-order-group.completed .girlfriend-order-grou
   margin-top: 18px;
 }
 
+#purchase .purchase-entry-fields {
+  grid-template-columns: minmax(135px, 190px) repeat(2, minmax(0, 285px));
+}
+
+#purchase .purchase-supplier-group {
+  margin-top: 6px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+}
+
+#purchase .purchase-supplier-group > summary {
+  cursor: pointer;
+  padding: 8px 12px;
+}
+
+#purchase .purchase-supplier-group > summary small {
+  margin-inline-start: 8px;
+  color: var(--muted);
+}
+
+#purchase .purchase-supplier-group .table-wrap {
+  margin: 0;
+  border-radius: 0 0 10px 10px;
+}
+
 #purchaseForm {
   max-width: 1380px;
 }
@@ -3495,6 +3520,7 @@ html[data-theme="dark"] .girlfriend-order-group.completed .girlfriend-order-grou
 
 @media (max-width: 720px) {
   #purchase .purchase-fields,
+  #purchase .purchase-entry-fields,
   #purchase .purchase-payment-fields:not([hidden]) {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }

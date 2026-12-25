@@ -1564,10 +1564,10 @@
         <section class="panel protected view-section" id="purchase" data-view="purchase" data-permission="purchase">
           <div class="panel-heading"><h2>Purchase / အဝယ်စာရင်း</h2></div>
           <form id="purchaseForm" autocomplete="off">
-            <div class="purchase-fields">
+            <div class="purchase-fields purchase-entry-fields">
               <label>အဝယ်ရက် <input name="date" type="date" required /></label>
-              <label>Supplier <input name="supplier" maxlength="160" required /></label>
-              <label>Supplier ဘောက်ချာနံပါတ် <input name="invoice" maxlength="160" /></label>
+              <label>Supplier <select name="supplierChoice" required></select></label>
+              <label id="purchaseNewSupplier" hidden>Supplier နာမည်အသစ် <input name="supplier" maxlength="160" disabled /></label>
             </div>
             <div class="table-wrap">
               <table class="compact-record-table purchase-items-table" aria-label="အဝယ်ပစ္စည်းများ">
@@ -1606,12 +1606,7 @@
               <h3 id="purchaseHistoryTitle">အဝယ်မှတ်တမ်း</h3>
               <label>စာရင်းလ <input id="purchaseHistoryMonth" type="month" /></label>
             </div>
-            <div class="table-wrap">
-              <table class="compact-record-table" aria-label="အဝယ်မှတ်တမ်း">
-                <thead><tr><th>ရက်စွဲ</th><th>ဘောက်ချာ</th><th>Supplier</th><th>ဝယ်ငွေ</th><th>ပေးပြီး</th><th>ကျန်ငွေ</th><th aria-label="အသေးစိတ်"></th></tr></thead>
-                <tbody id="purchaseHistory"></tbody>
-              </table>
-            </div>
+            <div id="purchaseHistory"></div>
           </section>
           <dialog class="purchase-detail-dialog modal-panel" id="purchaseDetails" aria-labelledby="purchaseDetailsTitle">
               <div class="purchase-dialog-heading">
