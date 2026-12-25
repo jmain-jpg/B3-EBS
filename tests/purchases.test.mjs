@@ -64,7 +64,8 @@ test("admin purchases receive coded SKU stock and record payments exactly once",
   assert.equal(purchase.items[1].stockId, "stock-1");
   assert.deepEqual((await (await request(input)).json()).purchase, purchase);
   assert.deepEqual([stock().quantityTotal, stock().quantityAvailable, stock().status], [14, 2, "available"]);
-  assert.deepEqual([stock().inventoryLocation, stock().unitCost, stock().salePrice], ["pending", 12000, 35000]);
+  assert.deepEqual([stock().inventoryLocation, stock().unitCost, stock().latestPurchaseUnitCost, stock().salePrice],
+    ["pending", 25000, 25000, 35000]);
   assert.equal(stock("SKU-2").quantityAvailable, 5);
 
   const payment = { action: "pay", id: input.id, paymentId: "payment-partial", date: "2026-12-22", channel: "kpay", amount: 60000 };
@@ -98,10 +99,13 @@ test("admin purchases receive coded SKU stock and record payments exactly once",
     ...input, id: "purchase-partly-paid", payment: { amount: 40000, channel: "cash" },
   })).json();
   assert.equal(partlyPaid.total - partlyPaid.payments[0].amount, 60000);
-  const firstMore = { ...input, id: "purchase-more-1", items: [sku, { ...sku, quantity: 3 }] };
+  const firstMore = { ...input, id: "purchase-more-1", items: [sku, { ...sku, quantity: 3, unitPrice: 30000 }] };
   const secondMore = { ...input, id: "purchase-more-2", items: [{ ...sku, quantity: 4 }] };
   const concurrent = await Promise.all([request(firstMore), request(firstMore), request(secondMore)]);
   assert.deepEqual(concurrent.map((response) => response.status), [200, 200, 200]);
   assert.deepEqual([stock().quantityTotal, stock().quantityAvailable, stock().purchaseReceivedQuantity], [27, 15, 15]);
+  assert.equal(stock().unitCost, 26000);
+  assert.equal(stock().productionCost, 26000);
+  assert.ok([25000, 28000].includes(stock().latestPurchaseUnitCost));
   assert.equal(db.prepare("SELECT COUNT(*) AS count FROM app_entities WHERE section = 'expenses'").get().count, 0);
 });

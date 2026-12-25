@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import test from "node:test";
 import vm from "node:vm";
+import { skuRestockCosts } from "../assets/sku-restock-cost.mjs";
 
 const app = await readFile(new URL("../app.js", import.meta.url), "utf8");
 const html = await readFile(new URL("../index.html", import.meta.url), "utf8");
@@ -25,6 +26,13 @@ test("stock unit cost returns the saved SKU purchase price", () => {
   assert.equal(sandbox.stockUnitCost({ itemType: "sku", unitCost: 12500 }), 12500);
   assert.equal(sandbox.stockUnitCost({ itemType: "sku" }), 0);
   assert.equal(sandbox.stockUnitCost({ itemType: "floral", cashValue: 50000 }), 50000);
+});
+
+test("SKU restock uses remaining units and supports a legacy cost or zero-price purchase", () => {
+  assert.deepEqual(skuRestockCosts({ productionCost: 1000 }, 10, 5, 10000),
+    { unitCost: 20000 / 15, productionCost: 20000 / 15, latestPurchaseUnitCost: 2000 });
+  assert.deepEqual(skuRestockCosts({ unitCost: 1000 }, 0, 5, 0),
+    { unitCost: 0, productionCost: 0, latestPurchaseUnitCost: 0 });
 });
 
 test("SKU import accepts purchase price aliases and keeps the field optional", () => {

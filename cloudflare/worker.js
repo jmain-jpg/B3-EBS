@@ -1,6 +1,7 @@
 import { readHomePage, readVoucherPage } from "./page-data.mjs";
 import { authenticatedStaff, publicStaff, readStaff, readStaffDirectory, sameOriginMutation, staffAuthResponse } from "./staff-auth.mjs";
 import { customStaffPages, normalizeStaffUsername, staffAssignablePages, staffUsername, usernamePattern } from "../assets/staff-access.mjs";
+import { skuRestockCosts } from "../assets/sku-restock-cost.mjs";
 
 const STATE_ID = 1;
 const SYNC_PAGE_SIZE_DEFAULT = 2000;
@@ -571,13 +572,13 @@ function validPurchasePayment(date, amount, channel) {
     ["cash", "kpay", "aya_pay", "aya_banking", "wave", "banking"].includes(channel);
 }
 
-async function purchaseStockChanges(db, quantities) {
-  if (!quantities.size) return { changes: {}, stockIds: new Map() };
+async function purchaseStockChanges(db, receipts) {
+  if (!receipts.size) return { changes: {}, stockIds: new Map() };
   const { results } = await db.prepare(`
     SELECT entity_key, updated_at, data FROM app_entities
     WHERE section = 'stock' AND deleted = 0
       AND upper(trim(entity_key)) IN (SELECT value FROM json_each(?))
-  `).bind(JSON.stringify([...quantities.keys()])).all();
+  `).bind(JSON.stringify([...receipts.keys()])).all();
   const stockRows = new Map();
   for (const row of results || []) {
     const code = row.entity_key.trim().toUpperCase();
@@ -585,7 +586,7 @@ async function purchaseStockChanges(db, quantities) {
   }
   const changes = Object.create(null);
   const stockIds = new Map();
-  for (const [code, quantity] of quantities) {
+  for (const [code, { quantity, purchaseTotal }] of receipts) {
     const row = stockRows.get(code);
     const stock = parseStoredJson(row?.data);
     if (!stock?.id || stock.itemType !== "sku" || stock.trackQuantity === false ||
@@ -598,19 +599,22 @@ async function purchaseStockChanges(db, quantities) {
     if (![total, available, received].every(Number.isSafeInteger) || available < quantity || total < available) {
       return { error: `${code} ရဲ့ Inventory အရေအတွက်ကို စစ်ပါ။` };
     }
-    changes[row.entity_key] = { version: Number(row.updated_at), total, available, received };
+    changes[row.entity_key] = {
+      version: Number(row.updated_at), total, available, received,
+      ...skuRestockCosts(stock, available - quantity, quantity, purchaseTotal),
+    };
     stockIds.set(code, stock.id);
   }
   return { changes, stockIds };
 }
 
-async function createPurchaseWithStock(env, purchase, quantities, read) {
+async function createPurchaseWithStock(env, purchase, receipts, read) {
   for (let attempt = 0; attempt < 3; attempt++) {
     if (attempt > 0) {
       const previous = parseStoredJson((await read())?.data);
       if (previous) return json({ purchase: previous });
     }
-    const { changes, stockIds, error } = await purchaseStockChanges(env.DB, quantities);
+    const { changes, stockIds, error } = await purchaseStockChanges(env.DB, receipts);
     if (error) {
       const previous = parseStoredJson((await read())?.data);
       return previous ? json({ purchase: previous }) : json({ error }, 400);
@@ -639,6 +643,9 @@ async function createPurchaseWithStock(env, purchase, quantities, read) {
           '$.quantityTotal', json_extract(change.value, '$.total'),
           '$.quantityAvailable', json_extract(change.value, '$.available'),
           '$.purchaseReceivedQuantity', json_extract(change.value, '$.received'),
+          '$.unitCost', json_extract(change.value, '$.unitCost'),
+          '$.productionCost', json_extract(change.value, '$.productionCost'),
+          '$.latestPurchaseUnitCost', json_extract(change.value, '$.latestPurchaseUnitCost'),
           '$.status', 'available', '$.trackQuantity', json('true'),
           '$.lastStockEntryAt', ?2, '$.updatedAt', ?2)
         FROM json_each(?1) AS change
@@ -672,7 +679,7 @@ export async function savePurchase(request, env, staff) {
       return json({ error: "အဝယ်ရက်၊ Supplier၊ ဘောက်ချာနံပါတ်နဲ့ ပစ္စည်းစာရင်းကို စစ်ပါ။" }, 400);
     }
     const lines = [];
-    const quantities = new Map();
+    const receipts = new Map();
     for (const item of items) {
       const { kind, quantity, unitPrice } = item || {};
       const name = purchaseText(item?.name);
@@ -684,9 +691,10 @@ export async function savePurchase(request, env, staff) {
         return json({ error: "ပစ္စည်းအမည်၊ ယူနစ်၊ အရေအတွက်၊ ဝယ်ဈေးနဲ့ SKU code ကို စစ်ပါ။" }, 400);
       }
       if (productCode) {
-        const count = (quantities.get(productCode) || 0) + quantity;
+        const previous = receipts.get(productCode);
+        const count = (previous?.quantity || 0) + quantity;
         if (!Number.isSafeInteger(count)) return json({ error: "SKU အရေအတွက်ကို စစ်ပါ။" }, 400);
-        quantities.set(productCode, count);
+        receipts.set(productCode, { quantity: count, purchaseTotal: (previous?.purchaseTotal || 0) + total });
       }
       lines.push({ kind, name, productCode, unit, quantity, unitPrice, total });
     }
@@ -701,7 +709,7 @@ export async function savePurchase(request, env, staff) {
       payments.push({ id: `${id}-initial`, date, amount, channel, ...audit });
     }
     const purchase = { id, date, supplier, invoice, items: lines, total, payments, ...audit, updatedAt: now };
-    return createPurchaseWithStock(env, purchase, quantities, read);
+    return createPurchaseWithStock(env, purchase, receipts, read);
   }
 
   const { paymentId, date, amount, channel } = input;

@@ -3075,7 +3075,7 @@ function showSkuRestockHint(item) {
   els.stockSkuRestockHint.innerHTML = item
     ? isCashInventoryItem(item)
       ? `<strong>${escapeHtml(item.productCode)} ငွေသား denomination</strong><span>${escapeHtml(item.description || "-")} · Non-stock / အရေအတွက်မကန့်သတ်ပါ</span><b>Voucher ထဲမှာ သုံးမည့်အရေအတွက်ကိုသာ ထည့်ပါ။</b>`
-      : `<strong>${escapeHtml(item.productCode)} ရှိပြီးသား SKU တွေ့ပါပြီ</strong><span>${escapeHtml(item.description || "-")} · လက်ရှိ Available ${escapeHtml(item.quantityAvailable || 0)} / Total ${escapeHtml(item.quantityTotal || 0)}</span><b>အောက်က Quantity ကိုပဲ အသစ်ဝင်လာတဲ့အရေအတွက် ထည့်ပြီး Stock ထည့်ပါ။</b>`
+      : `<strong>${escapeHtml(item.productCode)} ရှိပြီးသား SKU တွေ့ပါပြီ</strong><span>${escapeHtml(item.description || "-")} · လက်ကျန် ${escapeHtml(item.quantityAvailable || 0)} ခု · ယခင်ဝယ်ဈေး ${money(item.latestPurchaseUnitCost ?? stockUnitCost(item))}</span><b>အသစ်ဝင်တဲ့ အရေအတွက်နဲ့ ယခုတစ်ခေါက် ဝယ်ဈေးကို ထည့်ပါ။</b>`
     : "";
 }
 
@@ -3091,12 +3091,13 @@ function autofillExistingSku() {
   renderSubcategories();
   form.subCategory.value = item.subCategory || "";
   form.description.value = item.description || "";
-  form.unitCost.value = Number(item.unitCost ?? item.productionCost ?? 0) || "";
+  const isCashDenomination = isCashInventoryItem(item);
+  form.unitCost.value = isCashDenomination ? Number(item.unitCost ?? item.productionCost ?? 0) || "" : "";
   form.salePrice.value = Number(item.salePrice || 0) || "";
   if (!form.quantity.value) form.quantity.value = "1";
-  els.stockStatus.textContent = isCashInventoryItem(item)
+  els.stockStatus.textContent = isCashDenomination
     ? `${item.productCode} ငွေသား denomination — Stock quantity မတွက်ပါ`
-    : `${item.productCode} ရှိပြီးသား SKU — Quantity ပဲထည့်ပါ`;
+    : `${item.productCode} ရှိပြီးသား SKU — အရေအတွက်နဲ့ ယခုဝယ်ဈေး ထည့်ပါ`;
 }
 
 function escapeHtml(value) {
@@ -4560,13 +4561,28 @@ async function addStock(form) {
     };
   }
   if (mode === "sku" && duplicateItem) {
+    let restockCosts;
+    if (hasSkuUnitCost && !isCashDenomination) {
+      submitButton.disabled = true;
+      try {
+        const { skuRestockCosts } = await import("./assets/sku-restock-cost.mjs");
+        restockCosts = skuRestockCosts(duplicateItem, Number(duplicateItem.quantityAvailable || 0), quantity, unitCost * quantity);
+      } catch {
+        els.stockStatus.textContent = "ဝယ်ရင်းဈေး မတွက်နိုင်ပါ။ ပြန်စမ်းပါ။";
+        return;
+      } finally {
+        submitButton.disabled = false;
+      }
+    }
     duplicateItem.itemType = "sku";
     duplicateItem.productionDate = normalizeDateValue(form.productionDate.value);
     duplicateItem.description = form.description.value.trim();
     duplicateItem.category = form.category.value;
     duplicateItem.subCategory = form.subCategory.value;
     duplicateItem.paperColor = "-";
-    if (hasSkuUnitCost) {
+    if (restockCosts) {
+      Object.assign(duplicateItem, restockCosts);
+    } else if (hasSkuUnitCost) {
       duplicateItem.unitCost = unitCost;
       duplicateItem.productionCost = unitCost;
     }
@@ -10765,7 +10781,9 @@ function renderInventory() {
         const costText = isSku
           ? isCashDenomination
             ? `${money(cashCost)}<br><span class="muted">Bouquet cash only</span>`
-            : `${money(cashCost)}<br><span class="muted">Total ${money(cashCost * Number(item.quantityTotal || 0))}</span>`
+            : `${item.latestPurchaseUnitCost == null ? "" : "ပျမ်းမျှ "}${money(cashCost)}<br><span class="muted">${item.latestPurchaseUnitCost == null
+              ? `လက်ကျန်တန်ဖိုး ${money(cashCost * Number(item.quantityAvailable || 0))}`
+              : `နောက်ဆုံးဝယ်ဈေး ${money(item.latestPurchaseUnitCost)}`}</span>`
           : money(cashCost);
         const statusText = isCashDenomination ? "non-stock" : isSku ? (Number(item.quantityAvailable || 0) > 0 ? "available" : "sold") : item.status;
         const voucher = !isSku && item.status === "sold" ? inventorySale(item) : null;
