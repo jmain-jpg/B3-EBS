@@ -887,6 +887,19 @@ async function saveQueuedVoucher(patch, commit, env, staff) {
   };
   const previous = await confirmation();
   if (previous) return previous;
+  if (env.LIVE_DEVICE_QUEUE_COMPAT === "true") {
+    // Older Live clients committed the record before receipts existed.
+    const prior = await env.DB.prepare(`SELECT data FROM app_entities
+      WHERE section = 'sales' AND entity_key = ?1 AND deleted = 0
+        AND json_extract(data, '$.syncRevision') = ?2`).bind(sale.id, commit.revision).first();
+    if (prior) {
+      const payments = parseStoredJson(prior.data)?.payments ?? [];
+      if (JSON.stringify(payments) !== JSON.stringify(sale.payments)) {
+        return json({ error: "Cloud voucher payments do not match the save request" }, 409);
+      }
+      return json({ savedRevision: commit.revision, verifiedPaymentCount: payments.length });
+    }
+  }
 
   const guards = [env.DB.prepare(`SELECT json(CASE WHEN NOT EXISTS (
       SELECT 1 FROM app_entities WHERE section = 'sales' AND deleted = 0 AND entity_key <> ?1
@@ -979,6 +992,13 @@ async function writeSyncChanges(request, env, staff = null) {
   if (baseCursor !== null && (!Number.isSafeInteger(baseCursor) || baseCursor < 0)) {
     return json({ error: "Invalid sync base cursor" }, 400);
   }
+  const expenseEntries = patch.arrays?.expenses;
+  const queuedExpense = staff && env.LIVE_DEVICE_QUEUE_COMPAT === "true" && payload.expenseWrite === true &&
+    Object.keys(patch.arrays || {}).length === 1 && !Object.keys(patch.values || {}).length &&
+    expenseEntries?.upserts?.length === 1 && !expenseEntries.deletes?.length ? expenseEntries.upserts[0] : null;
+  const expenseAlreadySaved = async () => Boolean(queuedExpense?.id && await env.DB.prepare(
+    "SELECT 1 FROM app_entities WHERE section = 'expenses' AND entity_key = ?1 AND deleted = 0 AND data = ?2"
+  ).bind(queuedExpense.id, JSON.stringify(queuedExpense)).first());
   try {
     if (payload.voucherCommit) {
       const pages = customStaffPages(staff);
@@ -988,8 +1008,10 @@ async function writeSyncChanges(request, env, staff = null) {
       }
       return await saveQueuedVoucher(patch, payload.voucherCommit, env, staff);
     }
+    if (await expenseAlreadySaved()) return json({ applied: 1 });
     return json(await writeEntityPatchData(patch, env, staff ? { actorId: staff.id, actorName: staff.name } : payload?.actor || {}, baseCursor, null, accessCheck.staffVersion));
   } catch (error) {
+    if (await expenseAlreadySaved()) return json({ applied: 1 });
     if ((baseCursor !== null || accessCheck.staffVersion !== null) && /CHECK constraint failed: id = 1/.test(error?.message || "")) {
       return json({ error: "Cloud records changed on another device. Refreshing before retry." }, 409);
     }
@@ -1611,6 +1633,7 @@ export default {
           if (env.DURABLE_VOUCHER_QUEUE === "true") {
             head.append('<meta name="b3-voucher-queue" content="true">', { html: true });
           }
+          if (env.LIVE_DEVICE_QUEUE_COMPAT === "true") head.append('<meta name="b3-live-device-queues" content="true">', { html: true });
           if (env.PAGE_DATA_LOADING === "true") {
             head.append('<meta name="b3-page-data" content="true">', { html: true });
           }

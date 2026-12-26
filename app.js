@@ -184,6 +184,10 @@ const staffUsernameLogin = document.querySelector('meta[name="b3-staff-username"
 let staffAccessModule;
 const pageDataEnabled = staffSessionEnabled && document.querySelector('meta[name="b3-page-data"]')?.content === "true";
 const durableVoucherQueue = staffSessionEnabled && document.querySelector('meta[name="b3-voucher-queue"]')?.content === "true";
+const liveDeviceQueues = staffSessionEnabled && document.querySelector('meta[name="b3-live-device-queues"]')?.content === "true";
+const queuedExpenses = new Map();
+let expenseQueueFlush = null;
+let expenseQueueRetry = null;
 let pendingVoucherFlush = null;
 let pendingVoucherRetry = null;
 let voucherQueueModule = null;
@@ -1498,7 +1502,7 @@ function setCloudSyncStatus(status, message) {
     els.cloudSyncStatus.textContent = message;
   }
   const expenseStatus = els.expenseSyncStatus;
-  if (!expenseStatus || expenseStatus.hidden) return;
+  if (liveDeviceQueues || !expenseStatus || expenseStatus.hidden) return;
   expenseStatus.dataset.state = status;
   if (status === "synced" && !sharedSyncDirty) {
     expenseStatus.textContent = "Cloud မှာ သိမ်းပြီးပါပြီ။";
@@ -2334,6 +2338,7 @@ function startSharedSync() {
   pullSharedStateAndReschedule();
   window.addEventListener("online", () => {
     if (durableVoucherQueue) void flushPendingVouchers();
+    if (liveDeviceQueues) void flushLiveExpenseQueue();
     void pullSharedStateAndReschedule();
   });
   window.addEventListener("focus", refreshSharedSyncIfStale);
@@ -5797,7 +5802,7 @@ function removeSalePaymentLine(id) {
 }
 
 function voucherStorage() {
-  voucherQueueModule ??= import("./assets/staging-voucher-queue.mjs");
+  voucherQueueModule ??= import("./assets/staging-voucher-queue.mjs?v=2");
   return voucherQueueModule;
 }
 
@@ -5820,7 +5825,7 @@ function flushPendingVouchers() {
     try {
       const storage = await voucherStorage();
       if (sharedSyncSavePromise) await sharedSyncSavePromise;
-      const entries = await storage.readPendingVouchers(staffId);
+      const entries = await storage.readPendingVouchers(staffId, liveDeviceQueues);
       const blocked = new Set();
       let retry = false;
       if (cloudStaff?.id !== staffId) return saved;
@@ -5845,7 +5850,7 @@ function flushPendingVouchers() {
             retry = true;
             break;
           }
-          await storage.removePendingVoucher(entry.id);
+          await storage.removePendingVoucher(entry.id, liveDeviceQueues);
           saved.add(entry.id);
         } catch {
           retry = true;
@@ -5885,7 +5890,7 @@ async function storeVoucherBeforeUpload(entry) {
   els.saveSaleButton.disabled = true;
   try {
     const storage = await voucherStorage();
-    if (await storage.enqueueVoucher(entry)) return true;
+    if (await storage.enqueueVoucher(entry, liveDeviceQueues)) return true;
     els.saleStatus.textContent = "ဒီ voucher သို့မဟုတ် stock ကို Cloud တင်ဖို့ စောင့်နေပါတယ်";
     return false;
   } catch {
@@ -7228,10 +7233,61 @@ async function saveDeliveryExpense(form) {
   }
 }
 
-function addExpense(form) {
+function showExpenseQueueStatus(message) {
+  els.expenseSyncStatus.hidden = false;
+  els.expenseSyncStatus.textContent = message;
+}
+
+function flushLiveExpenseQueue() {
+  const staffId = cloudStaff?.id;
+  if (!liveDeviceQueues || !staffId) return Promise.resolve();
+  if (expenseQueueFlush) return expenseQueueFlush;
+  clearTimeout(expenseQueueRetry);
+  expenseQueueFlush = (async () => {
+    const storage = await voucherStorage();
+    const entries = await storage.readLegacyExpenses(staffId);
+    if (!entries.length || cloudStaff?.id !== staffId) return;
+    for (const entry of entries) queuedExpenses.set(entry.id, entry);
+    renderExpenseTable();
+    showExpenseQueueStatus("Cloud သို့ Expense သိမ်းနေသည်…");
+    let blocked = false;
+    let saved = false;
+    for (const entry of entries) {
+      if (cloudStaff?.id !== staffId) return;
+      const response = await fetch(SHARED_SYNC_ENDPOINT, {
+        method: "POST",
+        credentials: "include",
+        headers: { "Content-Type": "application/json" },
+        signal: AbortSignal.timeout(15000),
+        body: JSON.stringify({ expenseWrite: true, baseCursor: entry.baseCursor ?? 0,
+          patch: { arrays: { expenses: { upserts: [entry.expense] } } } }),
+      });
+      if ([400, 401, 403, 409].includes(response.status)) {
+        blocked = true;
+        continue;
+      }
+      if (!response.ok || (await response.json()).applied !== 1) throw Error("Expense save is unconfirmed");
+      await storage.removeLegacyExpense(entry.id);
+      queuedExpenses.delete(entry.id);
+      saved = true;
+    }
+    if (cloudStaff?.id !== staffId) return;
+    showExpenseQueueStatus(blocked
+      ? "Cloud မှာ မသိမ်းရသေးတဲ့ Expense ရှိပါတယ်။ စက်ထဲမှာ သိမ်းထားပြီး Cloud စာရင်းနဲ့ ပြန်စစ်ပါ။"
+      : "Expense ကို Cloud မှာ သိမ်းပြီးပါပြီ။");
+    if (saved && hasPageWorkspace()) void pullSharedStateAndReschedule();
+  })().catch(() => {
+    if (cloudStaff?.id !== staffId) return;
+    showExpenseQueueStatus("Expense ကို စက်ထဲ သိမ်းထားပါတယ်။ Cloud သို့ ထပ်ကြိုးစားပါမယ်။");
+    expenseQueueRetry = setTimeout(flushLiveExpenseQueue, 15000);
+  }).finally(() => { expenseQueueFlush = null; });
+  return expenseQueueFlush;
+}
+
+async function addExpense(form) {
   if (!hasPermission("expense")) return;
   const existingExpense = editingExpenseId ? state.expenses.find((expense) => expense.id === editingExpenseId) : null;
-  const expense = existingExpense || {
+  const expense = existingExpense ? { ...existingExpense } : {
     id: uid("expense"),
     expenseDate: els.expenseDate.value,
     createdAt: new Date().toISOString(),
@@ -7246,12 +7302,34 @@ function addExpense(form) {
     paidBy: form.paidBy.value || "Cash",
   });
 
-  if (!existingExpense) state.expenses.unshift(expense);
+  if (liveDeviceQueues) {
+    const staffId = cloudStaff?.id;
+    const submit = form.querySelector('button[type="submit"]');
+    if (!staffId || submit.disabled || queuedExpenses.has(expense.id)) return;
+    const entry = { id: expense.id, expense, staffId, baseCursor: existingExpense ? sharedSyncUpdatedAt : 0 };
+    submit.disabled = true;
+    try {
+      const storage = await voucherStorage();
+      await storage.enqueueLegacyExpense(entry);
+    } catch {
+      showExpenseQueueStatus("Expense ကို စက်ထဲ မသိမ်းရသေးပါ။ ထပ်စမ်းပါ။");
+      return;
+    } finally {
+      submit.disabled = false;
+    }
+    queuedExpenses.set(entry.id, entry);
+    showExpenseQueueStatus("Expense ကို စက်ထဲ သိမ်းထားပါတယ်။ Cloud သို့ သိမ်းနေသည်…");
+    if (expenseQueueFlush) void expenseQueueFlush.then(() => flushLiveExpenseQueue());
+    else void flushLiveExpenseQueue();
+  } else if (existingExpense) Object.assign(existingExpense, expense);
+  else state.expenses.unshift(expense);
   editingExpenseId = "";
-  const syncOverHttp = location.protocol.startsWith("http");
-  if (syncOverHttp && els.expenseSyncStatus) els.expenseSyncStatus.hidden = false;
-  saveState();
-  if (syncOverHttp) void flushSharedStateSave();
+  if (!liveDeviceQueues) {
+    const syncOverHttp = location.protocol.startsWith("http");
+    if (syncOverHttp && els.expenseSyncStatus) els.expenseSyncStatus.hidden = false;
+    saveState();
+    if (syncOverHttp) void flushSharedStateSave();
+  }
   form.reset();
   els.expenseDate.value = expense.expenseDate;
   setButtonIconLabel(els.expenseForm.querySelector("button[type=\"submit\"]"), "plus", "Expense ထည့်မယ်");
@@ -7260,7 +7338,7 @@ function addExpense(form) {
 }
 
 function editExpense(id) {
-  if (!hasPermission("expense")) return;
+  if (!hasPermission("expense") || queuedExpenses.has(id)) return;
   const expense = state.expenses.find((item) => item.id === id);
   if (!expense || expense.deliverySaleId) return;
   editingExpenseId = id;
@@ -7276,7 +7354,7 @@ function editExpense(id) {
 }
 
 function deleteExpense(id) {
-  if (!hasPermission("expense")) return;
+  if (!hasPermission("expense") || queuedExpenses.has(id)) return;
   const linked = state.expenses.find((item) => item.id === id)?.deliverySaleId;
   if (linked && (currentStaff()?.role !== "admin" || !confirm("Voucher နဲ့ ချိတ်ထားတဲ့ Delivery Expense ကို ဖျက်မလား?"))) return;
   state.expenses = state.expenses.filter((expense) => expense.id !== id);
@@ -7294,7 +7372,11 @@ function deleteExpense(id) {
 function renderExpenseTable() {
   const selectedDate = els.expenseDate.value || today;
   const selectedCategory = els.expenseCategoryFilter?.value || "";
-  const rows = state.expenses
+  const visibleExpenses = new Map(state.expenses.map((expense) => [expense.id, expense]));
+  for (const entry of queuedExpenses.values()) {
+    if (entry.staffId === cloudStaff?.id) visibleExpenses.set(entry.id, entry.expense);
+  }
+  const rows = [...visibleExpenses.values()]
     .filter((expense) => expense.expenseDate === selectedDate)
     .filter((expense) => !selectedCategory || expenseCategoryName(expense.category) === selectedCategory)
     .sort((a, b) => byDateDesc(a, b, "createdAt"));
@@ -13390,6 +13472,7 @@ async function activateCloudStaff(staff) {
   setCloudSyncGuard(!pageDataEnabled || sharedSyncDirty);
   renderAll();
   if (durableVoucherQueue) void flushPendingVouchers();
+  if (liveDeviceQueues && hasPermission("expense")) void flushLiveExpenseQueue();
   if (pageDataEnabled && (sharedSyncDirty || !pageReadsWithoutWorkspace())) await loadPageWorkspace();
   else await pullSharedStateAndReschedule({ initial: true });
 }

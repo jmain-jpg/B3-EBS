@@ -11,7 +11,7 @@ test("a queued voucher and payment commit once, including stock and production c
     database.exec(readFileSync(new URL(`../cloudflare/migrations/${file}.sql`, import.meta.url), "utf8"));
   }
   const insert = database.prepare("INSERT INTO app_entities VALUES (?, ?, 0, 10, 0, ?)");
-  insert.run("staff", "staff-1", JSON.stringify({ id: "staff-1", name: "Cashier", role: "cashier", password: "fixture" }));
+  insert.run("staff", "staff-1", JSON.stringify({ id: "staff-1", name: "Cashier", role: "cashier_expense", password: "fixture" }));
   insert.run("stock", "S-1", JSON.stringify({ id: "stock-1", productCode: "S-1", itemType: "sku", quantityAvailable: 2 }));
   const db = {
     prepare(sql) {
@@ -103,4 +103,24 @@ test("a queued voucher and payment commit once, including stock and production c
   edit.patch.arrays.stock.upserts[0].quantityAvailable = 0;
   assert.equal((await send(edit)).status, 200);
   assert.equal(stock(), 0);
+
+  environment.LIVE_DEVICE_QUEUE_COMPAT = "true";
+  const legacySale = { id: "legacy-sale", voucherNumber: "V-Legacy", syncRevision: "legacy-revision",
+    payments: [{ id: "p-legacy", amount: 5000 }], items: [] };
+  insert.run("sales", legacySale.id, JSON.stringify(legacySale));
+  const oldVoucher = {
+    voucherCommit: { baseCursor: 0, existing: false, revision: legacySale.syncRevision },
+    patch: { arrays: { sales: { upserts: [legacySale] } } },
+  };
+  assert.deepEqual(await (await send(oldVoucher)).json(), { savedRevision: "legacy-revision", verifiedPaymentCount: 1 });
+  assert.equal(database.prepare("SELECT COUNT(*) AS count FROM voucher_save_receipts").get().count, 2);
+
+  const expenseRecord = { id: "expense-1", expenseDate: "2026-12-26", description: "Fixture", amount: 5000 };
+  const expense = {
+    expenseWrite: true, baseCursor: 0,
+    patch: { arrays: { expenses: { upserts: [expenseRecord] } } },
+  };
+  assert.equal((await (await send(expense)).json()).applied, 1);
+  assert.equal((await (await send(expense)).json()).applied, 1);
+  assert.equal(database.prepare("SELECT COUNT(*) AS count FROM app_entities WHERE section = 'expenses'").get().count, 1);
 });
