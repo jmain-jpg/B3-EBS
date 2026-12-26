@@ -105,6 +105,7 @@ test("a queued voucher and payment commit once, including stock and production c
   assert.equal(stock(), 0);
 
   environment.LIVE_DEVICE_QUEUE_COMPAT = "true";
+  environment.STAFF_EXPENSE_OWNERSHIP = "true";
   const legacySale = { id: "legacy-sale", voucherNumber: "V-Legacy", syncRevision: "legacy-revision",
     payments: [{ id: "p-legacy", amount: 5000 }], items: [] };
   insert.run("sales", legacySale.id, JSON.stringify(legacySale));
@@ -123,4 +124,6 @@ test("a queued voucher and payment commit once, including stock and production c
   assert.equal((await (await send(expense)).json()).applied, 1);
   assert.equal((await (await send(expense)).json()).applied, 1);
   assert.equal(database.prepare("SELECT COUNT(*) AS count FROM app_entities WHERE section = 'expenses'").get().count, 1);
+  const savedExpense = JSON.parse(database.prepare("SELECT data FROM app_entities WHERE section = 'expenses'").get().data);
+  assert.equal(savedExpense.createdByStaffId, "staff-1");
 });
