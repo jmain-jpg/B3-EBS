@@ -185,6 +185,7 @@ let staffAccessModule;
 const pageDataEnabled = staffSessionEnabled && document.querySelector('meta[name="b3-page-data"]')?.content === "true";
 const durableVoucherQueue = staffSessionEnabled && document.querySelector('meta[name="b3-voucher-queue"]')?.content === "true";
 const liveDeviceQueues = staffSessionEnabled && document.querySelector('meta[name="b3-live-device-queues"]')?.content === "true";
+const expenseOwnershipEnabled = staffSessionEnabled && document.querySelector('meta[name="b3-staff-expense-ownership"]')?.content === "true";
 const queuedExpenses = new Map();
 let expenseQueueFlush = null;
 let expenseQueueRetry = null;
@@ -1771,6 +1772,9 @@ function applySharedState(nextState) {
   const activeSaleWorkspace = captureActiveSaleWorkspace();
   const currentStaffId = state.currentStaffId;
   const normalized = normalizeState(nextState || {});
+  if (expenseOwnershipEnabled && cloudStaff?.role !== "admin") {
+    normalized.expenses = normalized.expenses.filter((expense) => expenseVisibleForStaff(expense, cloudStaff));
+  }
   normalized.currentStaffId = currentStaffId;
   Object.keys(state).forEach((key) => delete state[key]);
   Object.assign(state, normalized);
@@ -7287,10 +7291,13 @@ function flushLiveExpenseQueue() {
 async function addExpense(form) {
   if (!hasPermission("expense")) return;
   const existingExpense = editingExpenseId ? state.expenses.find((expense) => expense.id === editingExpenseId) : null;
+  const staff = currentStaff();
+  if (editingExpenseId && (!existingExpense || !expenseVisibleForStaff(existingExpense, staff))) return;
   const expense = existingExpense ? { ...existingExpense } : {
     id: uid("expense"),
     expenseDate: els.expenseDate.value,
     createdAt: new Date().toISOString(),
+    ...(expenseOwnershipEnabled && staff ? { createdByStaffId: staff.id, createdBy: staff.name } : {}),
   };
 
   Object.assign(expense, {
@@ -7340,7 +7347,7 @@ async function addExpense(form) {
 function editExpense(id) {
   if (!hasPermission("expense") || queuedExpenses.has(id)) return;
   const expense = state.expenses.find((item) => item.id === id);
-  if (!expense || expense.deliverySaleId) return;
+  if (!expense || expense.deliverySaleId || !expenseVisibleForStaff(expense, currentStaff())) return;
   editingExpenseId = id;
   els.expenseDate.value = expense.expenseDate;
   renderDropdowns();
@@ -7355,7 +7362,9 @@ function editExpense(id) {
 
 function deleteExpense(id) {
   if (!hasPermission("expense") || queuedExpenses.has(id)) return;
-  const linked = state.expenses.find((item) => item.id === id)?.deliverySaleId;
+  const expense = state.expenses.find((item) => item.id === id);
+  if (!expense || !expenseVisibleForStaff(expense, currentStaff())) return;
+  const linked = expense.deliverySaleId;
   if (linked && (currentStaff()?.role !== "admin" || !confirm("Voucher နဲ့ ချိတ်ထားတဲ့ Delivery Expense ကို ဖျက်မလား?"))) return;
   state.expenses = state.expenses.filter((expense) => expense.id !== id);
   if (editingExpenseId === id) {
@@ -7369,10 +7378,34 @@ function deleteExpense(id) {
   renderAll();
 }
 
+function expenseVisibleForStaff(expense, staff) {
+  return !expenseOwnershipEnabled || staff?.role === "admin" || Boolean(staff?.id && expense.createdByStaffId === staff.id);
+}
+
+function scopeExpenseCache(staff) {
+  if (!expenseOwnershipEnabled || staff.role === "admin") return;
+  const own = (expense) => expenseVisibleForStaff(expense, staff);
+  state.expenses = state.expenses.filter(own);
+  if (sharedSyncBase) {
+    sharedSyncBase = { ...sharedSyncBase, expenses: (sharedSyncBase.expenses || []).filter(own) };
+  }
+  if (sharedSyncLocalSnapshot) {
+    sharedSyncLocalSnapshot = { ...sharedSyncLocalSnapshot, expenses: (sharedSyncLocalSnapshot.expenses || []).filter(own) };
+  }
+  if (sharedSyncDeleteIntents.expenses?.length) {
+    const ownIds = new Set([...state.expenses, ...(sharedSyncBase?.expenses || [])].map((expense) => expense.id));
+    sharedSyncDeleteIntents.expenses = sharedSyncDeleteIntents.expenses.filter((id) => ownIds.has(id));
+    persistSyncDeleteIntents();
+  }
+}
+
 function renderExpenseTable() {
   const selectedDate = els.expenseDate.value || today;
   const selectedCategory = els.expenseCategoryFilter?.value || "";
-  const visibleExpenses = new Map(state.expenses.map((expense) => [expense.id, expense]));
+  const staff = currentStaff();
+  const showCreator = expenseOwnershipEnabled && staff?.role === "admin";
+  const visibleExpenses = new Map(state.expenses.filter((expense) => expenseVisibleForStaff(expense, staff))
+    .map((expense) => [expense.id, expense]));
   for (const entry of queuedExpenses.values()) {
     if (entry.staffId === cloudStaff?.id) visibleExpenses.set(entry.id, entry.expense);
   }
@@ -7401,11 +7434,14 @@ function renderExpenseTable() {
           const summary = summaryDetail && summaryDetail.toLowerCase() !== category.toLowerCase()
             ? `${category} · ${summaryDetail}`
             : category;
+          const creator = showCreator
+            ? `<small class="muted">ထည့်သူ ${escapeHtml(expense.createdBy || "မသိရှိပါ")}</small>`
+            : "";
           return `
             <tr class="expense-record">
-              <td><span class="expense-record-number">${index + 1}</span><span class="expense-record-summary">${escapeHtml(summary)}</span></td>
+              <td><span class="expense-record-number">${index + 1}</span><span class="expense-record-summary">${escapeHtml(summary)}${creator ? `<br>${creator}` : ""}</span></td>
               <td><span class="stock-badge">${escapeHtml(category)}</span></td>
-              <td>${escapeHtml(expense.description || "-")}${expense.deliverySaleId ? `<br>${voucherPopupButton(deliverySale, expense.deliveryVoucherNumber)}<br><small>Customer Deli ခ ${money(expense.deliveryCharge)} · ကွာဟချက် ${money(expense.amount - expense.deliveryCharge)}${expense.deliveryReason ? ` · ${escapeHtml(expense.deliveryReason)}` : ""}<br>${escapeHtml(expense.createdBy || "")} · ${escapeHtml(expense.createdAt || "")}</small>` : ""}</td>
+              <td>${escapeHtml(expense.description || "-")}${creator ? `<br>${creator}` : ""}${expense.deliverySaleId ? `<br>${voucherPopupButton(deliverySale, expense.deliveryVoucherNumber)}<br><small>Customer Deli ခ ${money(expense.deliveryCharge)} · ကွာဟချက် ${money(expense.amount - expense.deliveryCharge)}${expense.deliveryReason ? ` · ${escapeHtml(expense.deliveryReason)}` : ""}<br>${escapeHtml(showCreator ? "" : expense.createdBy || "")}${showCreator ? "" : " · "}${escapeHtml(expense.createdAt || "")}</small>` : ""}</td>
               <td>${escapeHtml(expensePaidBy(expense))}</td>
               <td class="expense-record-amount">
                 <strong>${money(expense.amount)}</strong>
@@ -13469,6 +13505,7 @@ async function activateCloudStaff(staff) {
     setSyncDirty(true);
     restoredStaffSync = { staffId: staff.id, revision: pending.revision };
   }
+  scopeExpenseCache(staff);
   els.loginPassword.value = "";
   els.loginStatus.textContent = "";
   setCloudSyncGuard(!pageDataEnabled || sharedSyncDirty);

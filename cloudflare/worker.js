@@ -286,19 +286,27 @@ function staffProductionTransferFilter(sections) {
     : "";
 }
 
-async function readEntityState(env, redactStaff = false, hidePurchases = false, sections = null) {
+function staffExpenseOwner(staff, env) {
+  return env.STAFF_EXPENSE_OWNERSHIP === "true" && staff?.role !== "admin" ? staff?.id || null : null;
+}
+
+function expenseOwnerFilter(parameter) {
+  return ` AND (section <> 'expenses' OR json_extract(data, '$.createdByStaffId') = ?${parameter})`;
+}
+
+async function readEntityState(env, redactStaff = false, hidePurchases = false, sections = null, expenseOwner = null) {
+  const entities = env.DB.prepare(
+    `SELECT section, entity_key AS entityKey, sort_order AS sortOrder, updated_at AS updatedAt, data
+     FROM app_entities
+     WHERE deleted = 0${hidePurchases ? " AND section <> 'purchases'" : ""}${staffSectionFilter("section", sections)}${staffProductionTransferFilter(sections)}${expenseOwner ? expenseOwnerFilter(1) : ""}
+     ORDER BY section, sort_order, updated_at DESC`
+  );
   const [entityResult, valueResult, versionResult] = await env.DB.batch([
-    env.DB.prepare(
-      `SELECT section, entity_key AS entityKey, sort_order AS sortOrder,
-              updated_at AS updatedAt, data
-       FROM app_entities
-       WHERE deleted = 0${hidePurchases ? " AND section <> 'purchases'" : ""}${staffSectionFilter("section", sections)}${staffProductionTransferFilter(sections)}
-       ORDER BY section, sort_order, updated_at DESC`
-    ),
+    expenseOwner ? entities.bind(expenseOwner) : entities,
     env.DB.prepare(
       `SELECT key, updated_at AS updatedAt, data
        FROM app_values
-       WHERE deleted = 0${staffSectionFilter("key", sections)}
+       WHERE deleted = 0${staffSectionFilter("key", sections)}${expenseOwner ? " AND key <> 'expenses'" : ""}
        ORDER BY key`
     ),
     dataVersionQuery(env),
@@ -316,7 +324,7 @@ async function readEntityState(env, redactStaff = false, hidePurchases = false, 
   return { updatedAt: version, state };
 }
 
-async function readSyncChanges(request, env, redactStaff = false, hidePurchases = false, sections = null) {
+async function readSyncChanges(request, env, redactStaff = false, hidePurchases = false, sections = null, expenseOwner = null) {
   const url = new URL(request.url);
   const since = Number(url.searchParams.get("since") || 0);
   if (!Number.isFinite(since) || since < 0) return json({ error: "Invalid sync cursor" }, 400);
@@ -344,14 +352,14 @@ async function readSyncChanges(request, env, redactStaff = false, hidePurchases 
       `SELECT section, entity_key AS entityKey, sort_order AS sortOrder,
               updated_at AS updatedAt, deleted, data
        FROM app_entities
-       WHERE ${entityWhere}${hidePurchases ? " AND section <> 'purchases'" : ""}${staffSectionFilter("section", sections)}${staffProductionTransferFilter(sections)}
+       WHERE ${entityWhere}${hidePurchases ? " AND section <> 'purchases'" : ""}${staffSectionFilter("section", sections)}${staffProductionTransferFilter(sections)}${expenseOwner ? expenseOwnerFilter(5) : ""}
        ORDER BY updated_at, section, sort_order, entity_key
        LIMIT ?3 OFFSET ?4`
-    ).bind(since, snapshotVersion, pageSize + 1, Math.floor(entityOffset)).all() : Promise.resolve({ results: [] }),
+    ).bind(since, snapshotVersion, pageSize + 1, Math.floor(entityOffset), ...(expenseOwner ? [expenseOwner] : [])).all() : Promise.resolve({ results: [] }),
     includeValues ? env.DB.prepare(
       `SELECT key, updated_at AS updatedAt, deleted, data
        FROM app_values
-       WHERE ${valueWhere}${staffSectionFilter("key", sections)}
+       WHERE ${valueWhere}${staffSectionFilter("key", sections)}${expenseOwner ? " AND key <> 'expenses'" : ""}
        ORDER BY updated_at, key
        LIMIT ?3 OFFSET ?4`
     ).bind(since, snapshotVersion, pageSize + 1, Math.floor(valueOffset)).all() : Promise.resolve({ results: [] }),
@@ -393,7 +401,7 @@ async function readSyncChanges(request, env, redactStaff = false, hidePurchases 
   });
 }
 
-async function writeEntityPatchData(patch, env, audit = {}, baseCursor = null, queuedSave = null, staffVersion = null) {
+async function writeEntityPatchData(patch, env, audit = {}, baseCursor = null, queuedSave = null, staffVersion = null, expenseGuard = null) {
   const arrays = patch?.arrays && typeof patch.arrays === "object" && !Array.isArray(patch.arrays) ? patch.arrays : {};
   const values = patch?.values && typeof patch.values === "object" && !Array.isArray(patch.values) ? patch.values : {};
   const changeCount = Object.values(arrays).reduce(
@@ -447,7 +455,10 @@ async function writeEntityPatchData(patch, env, audit = {}, baseCursor = null, q
          ON CONFLICT(section, entity_key) DO UPDATE SET
            updated_at = excluded.updated_at,
            deleted = 1,
-           data = NULL
+           data = CASE WHEN app_entities.section = 'expenses' AND app_entities.data IS NOT NULL
+             THEN json_object('createdByStaffId', json_extract(app_entities.data, '$.createdByStaffId'),
+               'createdBy', json_extract(app_entities.data, '$.createdBy'))
+             ELSE NULL END
          WHERE app_entities.updated_at <= excluded.updated_at`
       ).bind(section, String(entityKey)));
     });
@@ -490,6 +501,7 @@ async function writeEntityPatchData(patch, env, audit = {}, baseCursor = null, q
     ).bind(JSON.stringify(entityKeys), JSON.stringify(Object.keys(values)), baseCursor));
   }
   if (queuedSave) transaction.push(...queuedSave.guards);
+  if (expenseGuard) transaction.push(expenseGuard);
   const dataStart = transaction.length;
   transaction.push(...statements);
   if (queuedSave) transaction.push(queuedSave.receipt);
@@ -787,6 +799,42 @@ export async function saveDeliveryExpense(request, env, staff) {
   return json({ ok: true });
 }
 
+async function validateExpenseOwnership(expenses, staff, env, accessCheck) {
+  const upserts = Array.isArray(expenses.upserts) ? expenses.upserts : [];
+  const deletes = Array.isArray(expenses.deletes) ? expenses.deletes : [];
+  const keys = [...upserts.map((item) => item?.id), ...deletes];
+  if (!keys.length) return null;
+  if (keys.length > 5000 || keys.some((id) => typeof id !== "string" || !id || id.length > 256) ||
+      new Set(keys).size !== keys.length) {
+    return json({ error: "Expense စာရင်းကို ပြန်စစ်ပါ။" }, 400);
+  }
+  const { results } = await env.DB.prepare(`SELECT entity_key, updated_at, deleted,
+      json_extract(data, '$.createdByStaffId') AS owner_id, json_extract(data, '$.createdBy') AS owner_name
+    FROM app_entities WHERE section = 'expenses' AND entity_key IN (SELECT value FROM json_each(?))`)
+    .bind(JSON.stringify(keys)).all();
+  const records = new Map(results.map((record) => [record.entity_key, record]));
+  if (staff.role !== "admin" && (
+    deletes.some((id) => records.get(id)?.owner_id !== staff.id) ||
+    upserts.some(({ id }) => records.has(id) && (records.get(id).owner_id !== staff.id || records.get(id).deleted))
+  )) return json({ error: "ကိုယ်ထည့်ထားတဲ့ Expense ကိုပဲ ပြင်ခွင့်ရှိပါတယ်။" }, 403);
+
+  for (const item of upserts) {
+    const record = records.get(item.id);
+    item.createdByStaffId = record ? record.owner_id || "" : staff.id;
+    item.createdBy = record ? record.owner_name || "" : staff.name;
+  }
+  // A competing edit or creation must not invalidate the ownership check.
+  const versions = keys.map((key) => [key, records.get(key)?.updated_at ?? -1]);
+  accessCheck.expenseGuard = env.DB.prepare(`INSERT INTO sync_meta (id, version)
+    SELECT 0, 0 WHERE EXISTS (
+      SELECT 1 FROM json_each(?) AS checked
+      LEFT JOIN app_entities AS current ON current.section = 'expenses'
+        AND current.entity_key = json_extract(checked.value, '$[0]')
+      WHERE COALESCE(current.updated_at, -1) <> json_extract(checked.value, '$[1]')
+    )`).bind(JSON.stringify(versions));
+  return null;
+}
+
 async function validateStaffPatch(patch, staff, env, accessCheck) {
   const sections = Object.keys(patch.arrays || {});
   const values = Object.keys(patch.values || {});
@@ -803,6 +851,13 @@ async function validateStaffPatch(patch, staff, env, accessCheck) {
     (staff.role !== "admin" && Array.isArray(expenses?.deletes) &&
       expenses.deletes.some((id) => String(id).startsWith("voucher-delivery:")))) {
     return json({ error: "Voucher Delivery Expense ကို သတ်မှတ်ထားသော form မှ သိမ်းပါ။" }, 403);
+  }
+  if (env.STAFF_EXPENSE_OWNERSHIP === "true") {
+    if (values.includes("expenses")) return json({ error: "Expense changes must use individual records" }, 403);
+    if (expenses) {
+      const error = await validateExpenseOwnership(expenses, staff, env, accessCheck);
+      if (error) return error;
+    }
   }
   const change = patch.arrays?.staff;
   if (!change) return null;
@@ -983,7 +1038,7 @@ async function writeSyncChanges(request, env, staff = null) {
   if (!patch || typeof patch !== "object" || Array.isArray(patch)) {
     return json({ error: "Patch must be an object" }, 400);
   }
-  const accessCheck = { staffVersion: null };
+  const accessCheck = { staffVersion: null, expenseGuard: null };
   if (staff) {
     const rejected = await validateStaffPatch(patch, staff, env, accessCheck);
     if (rejected) return rejected;
@@ -1009,10 +1064,11 @@ async function writeSyncChanges(request, env, staff = null) {
       return await saveQueuedVoucher(patch, payload.voucherCommit, env, staff);
     }
     if (await expenseAlreadySaved()) return json({ applied: 1 });
-    return json(await writeEntityPatchData(patch, env, staff ? { actorId: staff.id, actorName: staff.name } : payload?.actor || {}, baseCursor, null, accessCheck.staffVersion));
+    return json(await writeEntityPatchData(patch, env, staff ? { actorId: staff.id, actorName: staff.name } : payload?.actor || {},
+      baseCursor, null, accessCheck.staffVersion, accessCheck.expenseGuard));
   } catch (error) {
     if (await expenseAlreadySaved()) return json({ applied: 1 });
-    if ((baseCursor !== null || accessCheck.staffVersion !== null) && /CHECK constraint failed: id = 1/.test(error?.message || "")) {
+    if ((baseCursor !== null || accessCheck.staffVersion !== null || accessCheck.expenseGuard) && /CHECK constraint failed: id = 1/.test(error?.message || "")) {
       return json({ error: "Cloud records changed on another device. Refreshing before retry." }, 409);
     }
     logWorkerEvent("error", "sync_write_failed", { message: error?.message || "Sync write failed" });
@@ -1492,6 +1548,7 @@ export default {
     const redactStaff = staffSessionAuth && !maintenance;
     const hidePurchases = redactStaff && staff?.role !== "admin";
     const staffSections = readableStaffSections(staff);
+    const expenseOwner = staffExpenseOwner(staff, env);
 
     if (["POST", "PUT", "PATCH", "DELETE"].includes(request.method) && url.pathname !== "/api/stock-photo") {
       const contentType = (request.headers.get("Content-Type") || "").split(";", 1)[0].trim().toLowerCase();
@@ -1510,7 +1567,7 @@ export default {
       return page ? json(page) : json({ error: "Staff permission does not allow voucher access" }, 403);
     }
     if (url.pathname === "/api/state") {
-      if (request.method === "GET") return json(await readEntityState(env, redactStaff, hidePurchases, staffSections));
+      if (request.method === "GET") return json(await readEntityState(env, redactStaff, hidePurchases, staffSections, expenseOwner));
       if (request.method === "POST" && !staff) return writeState(request, env);
       return json({ error: "Method not allowed" }, 405);
     }
@@ -1537,7 +1594,8 @@ export default {
           const row = await env.DB.prepare(
             "SELECT data FROM app_entities WHERE section = 'expenses' AND entity_key = ? AND deleted = 0"
           ).bind(`voucher-delivery:${saleId}`).first();
-          return json({ expense: row ? JSON.parse(row.data) : null });
+          const expense = row ? JSON.parse(row.data) : null;
+          return json({ expense: !expenseOwner || expense?.createdByStaffId === expenseOwner ? expense : null });
         }
         return json({ error: "Method not allowed" }, 405);
       } catch (error) {
@@ -1573,7 +1631,7 @@ export default {
     if (url.pathname === "/api/sync") {
       if (request.method === "GET") {
         try {
-          return await readSyncChanges(request, env, redactStaff, hidePurchases, staffSections);
+          return await readSyncChanges(request, env, redactStaff, hidePurchases, staffSections, expenseOwner);
         } catch (error) {
           const message = error?.message || "Cloud read failed";
           const dailyReadLimitReached = message.includes("exceeded D1's free tier daily row read limit");
@@ -1634,6 +1692,7 @@ export default {
             head.append('<meta name="b3-voucher-queue" content="true">', { html: true });
           }
           if (env.LIVE_DEVICE_QUEUE_COMPAT === "true") head.append('<meta name="b3-live-device-queues" content="true">', { html: true });
+          if (env.STAFF_EXPENSE_OWNERSHIP === "true") head.append('<meta name="b3-staff-expense-ownership" content="true">', { html: true });
           if (env.PAGE_DATA_LOADING === "true") {
             head.append('<meta name="b3-page-data" content="true">', { html: true });
           }

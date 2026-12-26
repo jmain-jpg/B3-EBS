@@ -8,6 +8,7 @@
   "vars": {
     "STAFF_SESSION_AUTH": "true",
     "STAFF_USERNAME_LOGIN": "true",
+    "STAFF_EXPENSE_OWNERSHIP": "true",
     "PAGE_DATA_LOADING": "true",
     "DURABLE_VOUCHER_QUEUE": "true"
   },
