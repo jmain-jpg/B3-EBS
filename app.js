@@ -2114,7 +2114,7 @@ function renderHomePageSummary() {
   if (!pageDataEnabled || !cloudStaff) return;
   const panel = els.homePageSummary;
   const stats = homePageSummary?.staffId === cloudStaff.id ? homePageSummary.data : null;
-  panel.hidden = Boolean(activeHomeGroup) || (!stats?.sales && !stats?.production);
+  panel.hidden = cloudStaff.role === "production" || Boolean(activeHomeGroup) || (!stats?.sales && !stats?.production);
   if (panel.hidden) return;
   panel.innerHTML = [
     stats.sales && `<article class="metric"><span>ဒီနေ့ Voucher</span><strong>${Number(stats.sales.count)}</strong><small>${money(stats.sales.total)} ရောင်းရငွေ</small></article>`,
@@ -3261,13 +3261,13 @@ function showView(nextView = requestedView(), { render = true } = {}) {
     currentViewTitle.textContent = activeLabel?.textContent?.trim() || fallbackTitles[view] || "B3 Floral EBS";
   }
   if (els.appBackButton) {
-    const lockedToProduction = currentStaff()?.role === "production" && !Array.isArray(currentStaff()?.pageAccess);
+    const lockedToProduction = currentStaff()?.role === "production";
     const atHomeRoot = view === "home" && (!activeHomeGroup || lockedToProduction);
     els.appBackButton.disabled = atHomeRoot;
     els.appBackButton.setAttribute("aria-disabled", String(atHomeRoot));
   }
   els.appHomeButton?.classList.toggle("is-active", view === "home" && (!activeHomeGroup ||
-    (currentStaff()?.role === "production" && !Array.isArray(currentStaff()?.pageAccess))));
+    currentStaff()?.role === "production"));
   if (location.hash !== `#${view}`) {
     history.replaceState(null, "", `#${view}`);
   }
@@ -9130,7 +9130,7 @@ function renderHome() {
     refreshHomePage();
   }
   const productionOnly = productionOrdersEnabled && hasPermission("production") && !hasPermission("sale");
-  const productionAccount = staff?.role === "production" && !Array.isArray(staff.pageAccess);
+  const productionAccount = staff?.role === "production";
   const adminAccount = staff?.role === "admin";
   const personalSale = isPersonalSaleAccount(staff) && hasPermission("sale") && hasPermission("vouchers");
   const allowedActions = quickActionsForCurrentRole()
@@ -9141,12 +9141,11 @@ function renderHome() {
     if (saleAccount && !personalSale && group.id === "sale") return false;
     return allowedActions.some((action) => action.group === group.id);
   });
-  if (activeHomeGroup && !allowedGroups.some((group) => group.id === activeHomeGroup)) activeHomeGroup = "";
-  if (productionAccount && allowedGroups.some((group) => group.id === "production")) activeHomeGroup = "production";
+  if (productionAccount || (activeHomeGroup && !allowedGroups.some((group) => group.id === activeHomeGroup))) activeHomeGroup = "";
   const selectedGroup = allowedGroups.find((group) => group.id === activeHomeGroup);
 
-  els.homeGroupGrid.hidden = Boolean(selectedGroup);
-  els.quickActionGrid.hidden = !selectedGroup;
+  els.homeGroupGrid.hidden = productionAccount || Boolean(selectedGroup);
+  els.quickActionGrid.hidden = !productionAccount && !selectedGroup;
   els.homeWorkQueues.hidden = true;
   els.personalSaleActions.hidden = !personalSale || Boolean(selectedGroup);
   els.saleAccountHome.dataset.staffRole = staff?.role || "";
@@ -9154,9 +9153,11 @@ function renderHome() {
   els.adminDirectHome.hidden = !adminAccount || Boolean(selectedGroup);
   els.homeGroupBack.hidden = !selectedGroup || productionAccount;
   els.homeEyebrow.textContent = selectedGroup ? "Main Menu / " + selectedGroup.title : saleAccount ? "B3 Floral EBS / Sale Team" : "B3 Floral EBS";
-  els.homeTitle.textContent = selectedGroup?.title || (adminAccount ? "Admin Home" : personalSale ? staff.name : saleAccount ? "Sale Team Home" : "ဘယ်အပိုင်းကို သုံးမလဲ?");
+  els.homeTitle.textContent = productionAccount ? "Production & Stock"
+    : selectedGroup?.title || (adminAccount ? "Admin Home" : personalSale ? staff.name : saleAccount ? "Sale Team Home" : "ဘယ်အပိုင်းကို သုံးမလဲ?");
+  els.homeDescription.hidden = productionAccount;
   els.homeDescription.textContent = selectedGroup ? "လုပ်ဆောင်လိုသည်ကို ရွေးပါ။" : saleAccount ? "Sale လုပ်ငန်းတွေကို တစ်နေရာတည်းကနေ ရွေးနိုင်ပါတယ်။" : "လုပ်ငန်းအပိုင်းကို အရင်ရွေးပါ။";
-  els.homeGroupGrid.innerHTML = allowedGroups
+  els.homeGroupGrid.innerHTML = (productionAccount ? [] : allowedGroups)
     .map((group) => {
       const actionCount = allowedActions.filter((action) => action.group === group.id).length;
       return `
@@ -9170,16 +9171,17 @@ function renderHome() {
     .join("");
 
   els.saleAccountActions.dataset.homeGroup = "sale";
-  els.quickActionGrid.dataset.homeGroup = activeHomeGroup || "";
+  els.quickActionGrid.dataset.homeGroup = productionAccount ? "production" : activeHomeGroup;
   els.saleAccountActions.innerHTML = saleAccount && !personalSale ? quickActionCardsHtml(allowedActions.filter((action) => action.group === "sale")) : "";
   const adminDirectActionOrder = ["reports", "adminCash", "vouchers", "expense", "purchase", "stock-inventory", "shop-inventory"];
   const adminDirectActions = adminDirectActionOrder
     .map((key) => allowedActions.find((action) => (action.action || action.view) === key))
     .filter(Boolean);
   els.adminDirectActions.innerHTML = adminAccount ? quickActionCardsHtml(adminDirectActions) : "";
-  const groupActions = allowedActions.filter((action) => action.group === activeHomeGroup);
-  if (productionAccount) groupActions.sort((left, right) => Number(right.view === "production") - Number(left.view === "production"));
-  els.quickActionGrid.innerHTML = quickActionCardsHtml(groupActions);
+  const groupActions = allowedActions.filter((action) => action.group === els.quickActionGrid.dataset.homeGroup);
+  els.quickActionGrid.innerHTML = productionAccount && !groupActions.length
+    ? '<p class="empty">Production page များအတွက် Admin ဆီမှ access တောင်းပါ။</p>'
+    : quickActionCardsHtml(groupActions);
 
   if (pageDataEnabled && !hasPageWorkspace()) return;
   const orderDateValue = (order) => order.fulfillmentDate || order.orderDate || order.saleDate || today;

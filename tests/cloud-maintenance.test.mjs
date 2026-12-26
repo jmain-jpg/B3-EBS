@@ -60,10 +60,34 @@ test("voucher loading, confirmed cloud save, and report date arrows are exposed"
 
 test("Production account opens its work area without a group chooser", async () => {
   const app = await read("app.js");
-  assert.match(app, /const productionAccount = staff\?\.role === "production" && !Array\.isArray\(staff\.pageAccess\);/);
-  assert.match(app, /if \(productionAccount && allowedGroups\.some\(\(group\) => group\.id === "production"\)\) activeHomeGroup = "production";/);
-  assert.match(app, /els\.homeGroupBack\.hidden = !selectedGroup \|\| productionAccount;/);
-  assert.match(app, /currentStaff\(\)\?\.role === "production"/);
+  const elements = Object.fromEntries([
+    "queueDateLabel", "homeGroupGrid", "quickActionGrid", "homeWorkQueues", "personalSaleActions",
+    "saleAccountHome", "adminDirectHome", "homeGroupBack", "homeEyebrow", "homeTitle", "homeDescription",
+    "saleAccountActions", "adminDirectActions",
+  ].map((id) => [id, { dataset: {} }]));
+  const staff = { role: "production", pageAccess: ["stock", "shop-inventory"] };
+  const groups = [{ id: "production", title: "Production & Stock" }, { id: "finance", title: "Finance" }];
+  const allActions = ["stock", "sticker", "stock-inventory", "shop-inventory", "stock-audit", "production", "cashfloat"]
+    .map((view) => ({ group: "production", view }));
+  const context = vm.createContext({
+    els: elements, today: "2026-12-26", pageDataEnabled: true, productionOrdersEnabled: true,
+    hasPageWorkspace: () => false, renderHomePageSummary() {}, refreshHomePage() {},
+    currentStaff: () => staff, hasPermission: () => false, isPersonalSaleAccount: () => false,
+    isSaleTeamAccount: () => false, homeGroups: groups, activeHomeGroup: "finance",
+    quickActionsForCurrentRole: () => allActions.filter((action) => !staff.pageAccess || staff.pageAccess.includes(action.view)),
+    quickActionCardsHtml: (actions) => actions.map((action) => action.view).join(","),
+  });
+  vm.runInContext(app.match(/function renderHome\(\) \{[\s\S]*?\n\}/)[0], context);
+  context.renderHome();
+  assert.equal(elements.homeGroupGrid.hidden, true);
+  assert.equal(elements.homeGroupGrid.innerHTML, "");
+  assert.equal(elements.homeGroupBack.hidden, true);
+  assert.equal(elements.quickActionGrid.hidden, false);
+  assert.equal(elements.quickActionGrid.innerHTML, "stock,shop-inventory");
+  assert.equal(context.activeHomeGroup, "");
+  delete staff.pageAccess;
+  context.renderHome();
+  assert.equal(elements.quickActionGrid.innerHTML, allActions.map((action) => action.view).join(","));
 });
 
 test("Wati is available as a florist for stock entry and reporting", async () => {

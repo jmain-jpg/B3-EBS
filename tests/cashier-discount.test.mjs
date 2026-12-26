@@ -149,7 +149,7 @@ test("sale home removes the production form and exposes reports directly", () =>
 });
 
 test("all role homes use the bordered priority dashboard", () => {
-  assert.match(app, /els\.quickActionGrid\.dataset\.homeGroup = activeHomeGroup \|\| ""/);
+  assert.match(app, /els\.quickActionGrid\.dataset\.homeGroup = productionAccount \? "production" : activeHomeGroup/);
   assert.match(css, /#quickActionGrid\[data-home-group="production"\] \.quick-action-card\[data-quick-view="stock"\]/);
   assert.match(css, /#quickActionGrid\[data-home-group="finance"\] \.quick-action-card\[data-quick-view="finance"\]/);
   assert.match(css, /#adminDirectActions \.quick-action-card\[data-quick-action="adminCash"\]/);
