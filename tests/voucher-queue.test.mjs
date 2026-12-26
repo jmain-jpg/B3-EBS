@@ -100,9 +100,50 @@ test("a queued voucher and payment commit once, including stock and production c
   const editedSale = edit.patch.arrays.sales.upserts[0];
   editedSale.syncRevision = "rev-3";
   editedSale.items.push({ ...editedSale.items[0], id: "line-2" });
+  const deliveryLine = { id: "delivery", type: "manual", description: "Deli", quantity: 1, requiresCode: false };
+  editedSale.items.push(deliveryLine,
+    { ...deliveryLine, id: "done" },
+    { ...deliveryLine, id: "making" },
+    { ...deliveryLine, id: "other-voucher" },
+    { ...deliveryLine, id: "linked" },
+    { ...deliveryLine, id: "still-needed", requiresCode: true });
+  const addOrder = (itemId, changes = {}) => {
+    const order = {
+      id: `prod-auto-${itemId}`, sourceSaleId: "sale-1", sourceSaleItemId: itemId,
+      status: "new", ...changes,
+    };
+    insert.run("productionOrders", order.id, JSON.stringify(order));
+    return order.id;
+  };
+  const removedOrder = addOrder("delivery");
+  const keptOrders = [
+    addOrder("done", { status: "done" }),
+    addOrder("making", { status: "making" }),
+    addOrder("other-voucher", { sourceSaleId: "sale-2" }),
+    addOrder("linked", { assignedProductCode: "F123" }),
+    addOrder("still-needed"),
+    addOrder("delivery", { id: "manual-delivery-order" }),
+  ];
+  const orderRow = database.prepare("SELECT deleted, updated_at FROM app_entities WHERE section = 'productionOrders' AND entity_key = ?");
+  const updateOrderVersion = database.prepare("UPDATE app_entities SET updated_at = ? WHERE section = 'productionOrders' AND entity_key = ?");
   edit.patch.arrays.stock.upserts[0].quantityAvailable = 0;
+
+  updateOrderVersion.run(version + 1, removedOrder);
+  assert.equal((await send(edit)).status, 409);
+  assert.equal(orderRow.get(removedOrder).deleted, 0);
+  assert.equal(stock(), 1);
+  updateOrderVersion.run(version, removedOrder);
+
   assert.equal((await send(edit)).status, 200);
   assert.equal(stock(), 0);
+  const removal = orderRow.get(removedOrder);
+  assert.equal(removal.deleted, 1);
+  for (const id of keptOrders) assert.equal(orderRow.get(id).deleted, 0);
+  const savedVoucher = JSON.parse(database.prepare("SELECT data FROM app_entities WHERE section = 'sales' AND entity_key = 'sale-1'").get().data);
+  assert.deepEqual(savedVoucher.items.find((item) => item.id === "delivery"), deliveryLine);
+  assert.deepEqual(savedVoucher.payments, editedSale.payments);
+  assert.deepEqual(await (await send(edit)).json(), { savedRevision: "rev-3", verifiedPaymentCount: 1 });
+  assert.equal(orderRow.get(removedOrder).updated_at, removal.updated_at);
 
   environment.LIVE_DEVICE_QUEUE_COMPAT = "true";
   environment.STAFF_EXPENSE_OWNERSHIP = "true";

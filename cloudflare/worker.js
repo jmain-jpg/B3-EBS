@@ -907,6 +907,32 @@ async function validateStaffPatch(patch, staff, env, accessCheck) {
   return null;
 }
 
+async function withObsoleteProductionOrderDeletes(patch, env, sale) {
+  const itemIds = (Array.isArray(sale.items) ? sale.items : [])
+    .filter((item) => item?.id && item.requiresCode === false && !item.productCode && !item.stockId)
+    .map((item) => item.id);
+  if (!itemIds.length) return patch;
+  const { results } = await env.DB.prepare(`SELECT order_row.entity_key AS id
+    FROM json_each(?1) AS item
+    JOIN app_entities AS order_row ON order_row.section = 'productionOrders'
+      AND order_row.entity_key = 'prod-auto-' || item.value
+    WHERE order_row.deleted = 0
+      AND json_extract(order_row.data, '$.sourceSaleId') = ?2
+      AND json_extract(order_row.data, '$.sourceSaleItemId') = item.value
+      AND COALESCE(json_extract(order_row.data, '$.status'), 'new') = 'new'
+      AND COALESCE(json_extract(order_row.data, '$.linkedSaleId'), '') = ''
+      AND COALESCE(json_extract(order_row.data, '$.linkedSaleItemId'), '') = ''
+      AND COALESCE(json_extract(order_row.data, '$.assignedProductCode'), '') = ''`)
+    .bind(JSON.stringify(itemIds), sale.id).all();
+  if (!results.length) return patch;
+  const orders = patch.arrays.productionOrders;
+  const deletes = new Set(results.map((order) => order.id));
+  return { ...patch, arrays: { ...patch.arrays, productionOrders: {
+    upserts: (orders?.upserts || []).filter((order) => !deletes.has(order.id)),
+    deletes: [...deletes],
+  } } };
+}
+
 // The receipt and the changes it acknowledges commit in the same D1 batch.
 async function saveQueuedVoucher(patch, commit, env, staff) {
   const arrays = patch.arrays || {};
@@ -1014,7 +1040,9 @@ async function saveQueuedVoucher(patch, commit, env, staff) {
     (revision, staff_id, sale_id, payment_count, payload_hash) VALUES (?, ?, ?, ?, ?)`)
     .bind(commit.revision, staff.id, sale.id, sale.payments.length, payloadHash);
   try {
-    await writeEntityPatchData(patch, env, { actorId: staff.id, actorName: staff.name },
+    // Derive deletes on the server so pending vouchers from older clients keep working.
+    const voucherPatch = commit.existing ? await withObsoleteProductionOrderDeletes(patch, env, sale) : patch;
+    await writeEntityPatchData(voucherPatch, env, { actorId: staff.id, actorName: staff.name },
       commit.baseCursor, { guards, receipt });
   } catch (error) {
     const saved = await confirmation();

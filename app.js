@@ -6111,6 +6111,7 @@ async function saveSale() {
     if (!await storeVoucherBeforeUpload(entry)) return;
   } else {
     if (!existingSale) state.sales.unshift(sale);
+    if (existingSale) removeObsoleteVoucherProductionOrders(sale);
     productionOrders = addVoucherProductionOrders(sale);
     if (activeSaleDraftId) state.saleDrafts = state.saleDrafts.filter((draft) => draft.id !== activeSaleDraftId);
     saveState();
@@ -6926,6 +6927,7 @@ function markSavedSaleItemCodeNotRequired(saleId, itemId) {
   item.requiresCode = false;
   item.type = item.type === "stock" || item.type === "sku_stock" ? "manual" : item.type || "manual";
   sale.updatedAt = new Date().toISOString();
+  removeObsoleteVoucherProductionOrders(sale);
   saveState();
   renderAll();
 }
@@ -9792,6 +9794,18 @@ function openProductionOrderFromSale() {
   renderHome();
   goToView("home");
   document.querySelector("#saleHomeProductionOrder")?.scrollIntoView({ behavior: "smooth", block: "start" });
+}
+
+function removeObsoleteVoucherProductionOrders(sale) {
+  const codeFreeItemIds = new Set((sale.items || [])
+    .filter((item) => item.id && item.requiresCode === false && !item.productCode && !item.stockId)
+    .map((item) => item.id));
+  if (!codeFreeItemIds.size) return;
+  state.productionOrders = state.productionOrders.filter((order) => !(
+    order.sourceSaleId === sale.id && codeFreeItemIds.has(order.sourceSaleItemId) &&
+    order.id === `prod-auto-${order.sourceSaleItemId}` && (order.status || "new") === "new" &&
+    !order.linkedSaleId && !order.linkedSaleItemId && !order.assignedProductCode
+  ));
 }
 
 function addVoucherProductionOrders(sale, workspace = state) {
