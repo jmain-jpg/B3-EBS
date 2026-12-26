@@ -61,7 +61,7 @@ test("voucher loading, confirmed cloud save, and report date arrows are exposed"
 test("Production account opens its work area without a group chooser", async () => {
   const app = await read("app.js");
   const elements = Object.fromEntries([
-    "queueDateLabel", "homeGroupGrid", "quickActionGrid", "homeWorkQueues", "personalSaleActions",
+    "queueDateLabel", "homeGroupGrid", "quickActionGrid", "homeWorkQueues", "personalSaleActions", "personalSaleExpense",
     "saleAccountHome", "adminDirectHome", "homeGroupBack", "homeEyebrow", "homeTitle", "homeDescription",
     "saleAccountActions", "adminDirectActions",
   ].map((id) => [id, { dataset: {} }]));
@@ -88,6 +88,48 @@ test("Production account opens its work area without a group chooser", async () 
   delete staff.pageAccess;
   context.renderHome();
   assert.equal(elements.quickActionGrid.innerHTML, allActions.map((action) => action.view).join(","));
+});
+
+test("personal Sale Home opens Daily Expense directly when permitted", async () => {
+  const [app, html] = await Promise.all([read("app.js"), read("index.html")]);
+  assert.match(html, /id="personalSaleExpense"[^>]+data-quick-view="expense"[^>]+hidden/);
+  const elements = new Proxy({}, {
+    get(target, key) {
+      return target[key] ??= { dataset: {} };
+    },
+  });
+  const staff = { role: "cashier", name: "Sale staff" };
+  const actions = ["sale", "vouchers", "expense"].map((view) => ({ group: "sale", view }));
+  const permissions = new Set(["sale", "vouchers", "expense"]);
+  let view = "home";
+  const context = vm.createContext({
+    els: elements, today: "2026-12-26", pageDataEnabled: true, productionOrdersEnabled: true,
+    hasPageWorkspace: () => false, renderHomePageSummary() {}, refreshHomePage() {},
+    currentStaff: () => staff, hasPermission: (key) => permissions.has(key), isPersonalSaleAccount: () => true,
+    isSaleTeamAccount: () => true, homeGroups: [{ id: "sale", title: "Sale" }], activeHomeGroup: "",
+    quickActionsForCurrentRole: () => actions.filter((action) => permissions.has(action.view)),
+    quickActionCardsHtml: () => "", escapeHtml: String, lucideMarkup: () => "",
+    goToView: (nextView) => { view = nextView; }, requestedView: () => view,
+    history: { state: null }, openHomeRoot: () => { view = "home"; },
+  });
+  for (const name of ["renderHome", "handleQuickActionClick", "returnToHomeGroup"]) {
+    vm.runInContext(app.match(new RegExp(`(?:async )?function ${name}\\([^\\n]*[\\s\\S]*?\\n\\}`))[0], context);
+  }
+  context.renderHome();
+  assert.equal(elements.personalSaleActions.hidden, false);
+  assert.equal(elements.personalSaleExpense.hidden, false);
+  await context.handleQuickActionClick({
+    target: { closest: () => ({ dataset: { quickView: "expense" } }) },
+    currentTarget: elements.personalSaleActions,
+  });
+  assert.equal(view, "expense");
+  context.returnToHomeGroup();
+  assert.equal(view, "home");
+
+  permissions.delete("expense");
+  context.renderHome();
+  assert.equal(elements.personalSaleActions.hidden, false);
+  assert.equal(elements.personalSaleExpense.hidden, true);
 });
 
 test("Wati is available as a florist for stock entry and reporting", async () => {

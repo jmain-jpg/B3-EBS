@@ -295,6 +295,7 @@ const els = {
   saleAccountHome: document.querySelector("#saleAccountHome"),
   saleAccountActions: document.querySelector("#saleAccountActions"),
   personalSaleActions: document.querySelector("#personalSaleActions"),
+  personalSaleExpense: document.querySelector("#personalSaleExpense"),
   adminDirectHome: document.querySelector("#adminDirectHome"),
   adminDirectActions: document.querySelector("#adminDirectActions"),
   cloudSyncStatus: document.querySelector("#cloudSyncStatus"),
@@ -9184,6 +9185,7 @@ function renderHome() {
   els.quickActionGrid.hidden = !productionAccount && !selectedGroup;
   els.homeWorkQueues.hidden = true;
   els.personalSaleActions.hidden = !personalSale || Boolean(selectedGroup);
+  els.personalSaleExpense.hidden = !personalSale || !allowedActions.some((action) => action.view === "expense");
   els.saleAccountHome.dataset.staffRole = staff?.role || "";
   els.saleAccountHome.hidden = !saleAccount || personalSale || Boolean(selectedGroup);
   els.adminDirectHome.hidden = !adminAccount || Boolean(selectedGroup);
@@ -13830,7 +13832,7 @@ function returnToHomeGroup() {
     return;
   }
   if (history.state?.adminHomeShortcut === currentView ||
-      (isPersonalSaleAccount() && ["sale", "vouchers"].includes(currentView))) {
+      (isPersonalSaleAccount() && ["sale", "vouchers", "expense"].includes(currentView))) {
     openHomeRoot();
     return;
   }

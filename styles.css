@@ -12910,6 +12910,12 @@ html.glass-ui .side-nav a {
   min-height: 52px;
 }
 
+@media (min-width: 521px) {
+  .personal-sale-actions:has(> #personalSaleExpense:not([hidden])) {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
 html.glass-ui #quickActionGrid[data-home-group="production"] .quick-action-card[data-quick-view="production"] {
   grid-column: 1 / -1;
   min-height: 64px;
