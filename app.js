@@ -6035,7 +6035,9 @@ async function saveSale() {
   const stockIds = durableVoucherQueue
     ? [...new Set([...saleItems, ...(existingSale?.items || [])].map((item) => item.stockId).filter(Boolean))]
     : [];
-  const stock = durableVoucherQueue ? cloneSharedState(state.stock.filter((item) => stockIds.includes(item.id))) : state.stock;
+  const originalStock = durableVoucherQueue ? new Map(state.stock.filter((item) => stockIds.includes(item.id))
+    .map((item) => [item.id, item])) : null;
+  const stock = durableVoucherQueue ? cloneSharedState([...originalStock.values()]) : state.stock;
   const originalOrders = durableVoucherQueue
     ? state.productionOrders.filter((order) => order.sourceSaleId === sale.id || order.linkedSaleId === sale.id ||
       String(order.voucherNumber || "").toLowerCase() === voucherNumber.toLowerCase())
@@ -6094,7 +6096,11 @@ async function saveSale() {
     sale.syncRevision = queuedRevision;
     productionOrders = addVoucherProductionOrders(sale, orderWorkspace);
     const arrays = { sales: { upserts: [sale] } };
-    if (stock.length) arrays.stock = { upserts: stock };
+    const changedStock = stock.filter((item) => {
+      const original = originalStock.get(item.id);
+      return !sameSharedState({ ...item, updatedAt: original.updatedAt }, original);
+    });
+    if (changedStock.length) arrays.stock = { upserts: changedStock };
     const updatedOrders = orderWorkspace.productionOrders.filter((order) =>
       !sameSharedState(order, originalOrders.find((previous) => previous.id === order.id)));
     if (updatedOrders.length) arrays.productionOrders = { upserts: updatedOrders.map((order) => ({ ...order, sourceSaleId: sale.id })) };
@@ -6104,7 +6110,7 @@ async function saveSale() {
       staffId: currentStaff().id,
       voucherNumber,
       queuedAt: Date.now(),
-      stockIds,
+      stockIds: changedStock.map((item) => item.id),
       patch: { arrays },
       commit: { baseCursor: sharedSyncUpdatedAt, existing: Boolean(existingSale), revision: queuedRevision },
     };

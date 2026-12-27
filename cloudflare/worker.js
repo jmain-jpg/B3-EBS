@@ -486,6 +486,9 @@ async function writeEntityPatchData(patch, env, audit = {}, baseCursor = null, q
   if (baseCursor !== null) {
     // sync_meta permits only id 1. A stale record aborts the D1 transaction,
     // including all writes associated with this voucher or stock movement.
+    const versionedKeys = entityKeys.map(([section, key]) => [
+      section, key, (section === "stock" ? queuedSave?.stockVersions?.get(key) : undefined) ?? baseCursor,
+    ]);
     transaction.push(env.DB.prepare(
       `INSERT INTO sync_meta (id, version)
        SELECT 0, 0
@@ -493,13 +496,13 @@ async function writeEntityPatchData(patch, env, audit = {}, baseCursor = null, q
          SELECT 1 FROM json_each(?1) AS changed
          JOIN app_entities AS row ON row.section = json_extract(changed.value, '$[0]')
            AND row.entity_key = json_extract(changed.value, '$[1]')
-         WHERE row.updated_at > ?3
+         WHERE row.updated_at > json_extract(changed.value, '$[2]')
        ) OR EXISTS (
          SELECT 1 FROM json_each(?2) AS changed
          JOIN app_values AS row ON row.key = changed.value
          WHERE row.updated_at > ?3
        )`
-    ).bind(JSON.stringify(entityKeys), JSON.stringify(Object.keys(values)), baseCursor));
+    ).bind(JSON.stringify(versionedKeys), JSON.stringify(Object.keys(values)), baseCursor));
   }
   if (queuedSave) transaction.push(...queuedSave.guards);
   if (expenseGuard) transaction.push(expenseGuard);
@@ -1055,11 +1058,59 @@ async function saveProductionBatchSku(request, env, staff) {
   return response();
 }
 
+async function rebaseQueuedVoucherSkuStock(db, sale, stock, cursor) {
+  const stockVersions = new Map();
+  if (!stock.length) return { stock, stockVersions };
+  const { results } = await db.prepare(`SELECT entity_key, updated_at, data FROM app_entities
+    WHERE section = 'stock' AND deleted = 0 AND updated_at > ?1
+      AND entity_key IN (SELECT value FROM json_each(?2))`)
+    .bind(cursor, JSON.stringify(stock.map((item) => patchEntityKey(item, "stock")))).all();
+  const staleRows = new Map(results.map((row) => [row.entity_key, row]));
+  if (!staleRows.size) return { stock, stockVersions };
+  const saved = parseStoredJson((await db.prepare(`SELECT data FROM app_entities
+    WHERE section = 'sales' AND entity_key = ?1 AND deleted = 0 AND updated_at <= ?2`)
+    .bind(sale.id, cursor).first())?.data);
+  if (!Array.isArray(saved?.items) || !Array.isArray(sale.items)) return null;
+
+  const rebased = [];
+  for (const item of stock) {
+    const code = patchEntityKey(item, "stock");
+    const row = staleRows.get(code);
+    if (!row) {
+      rebased.push(item);
+      continue;
+    }
+    const current = parseStoredJson(row.data);
+    if (!current || current.itemType !== "sku" || current.id !== item.id || current.productCode !== code ||
+        current.category?.trim() === "ငွေသား" || current.trackQuantity === false ||
+        (current.inventoryLocation || "shop") !== (item.inventoryLocation || "shop") || current.status === "reserved") return null;
+    const previous = saved.items.filter((line) => line.stockId === current.id);
+    const next = sale.items.filter((line) => line.stockId === current.id);
+    if (previous.length + next.length === 0 || [...previous, ...next].some((line) =>
+      line.type !== "sku_stock" || !Number.isSafeInteger(line.quantity) || line.quantity < 1)) return null;
+    const quantity = (lines) => lines.reduce((sum, line) => sum + line.quantity, 0);
+    const delta = quantity(next) - quantity(previous);
+    const available = Number(current.quantityAvailable ?? current.quantityTotal) - delta;
+    if (!Number.isSafeInteger(available) || available < 0) return null;
+    const rawCost = Number(current.unitCost ?? current.productionCost ?? 0);
+    const unitCost = Number.isInteger(rawCost) ? rawCost : Math.round(rawCost / 10) * 10;
+    const inventoryCost = Number(current.skuAverageUnitCost ?? rawCost);
+    const previousIds = new Set(previous.map((line) => line.id));
+    if (next.some((line) => !previousIds.has(line.id) &&
+      (line.skuCostAtSale !== unitCost || line.skuInventoryUnitCostAtSale !== inventoryCost))) return null;
+    if (!delta) continue;
+    stockVersions.set(code, Number(row.updated_at));
+    rebased.push({ ...current, quantityAvailable: available, status: available > 0 ? "available" : "sold",
+      updatedAt: new Date().toISOString() });
+  }
+  return { stock: rebased, stockVersions };
+}
+
 // The receipt and the changes it acknowledges commit in the same D1 batch.
 async function saveQueuedVoucher(patch, commit, env, staff) {
   const arrays = patch.arrays || {};
   const sale = arrays.sales?.upserts?.[0];
-  const stock = arrays.stock?.upserts || [];
+  const requestedStock = arrays.stock?.upserts || [];
   const orders = arrays.productionOrders?.upserts || [];
   const draftDeletes = arrays.saleDrafts?.deletes || [];
   if (!Number.isSafeInteger(commit.baseCursor) || commit.baseCursor < 0 ||
@@ -1069,7 +1120,7 @@ async function saveQueuedVoucher(patch, commit, env, staff) {
       Object.keys(patch.values || {}).length ||
       Object.keys(arrays).some((section) => !["sales", "stock", "saleDrafts", "productionOrders"].includes(section)) ||
       !Array.isArray(arrays.sales.upserts) || arrays.sales.upserts.length !== 1 || arrays.sales.deletes?.length ||
-      !Array.isArray(stock) || stock.some((item) => !item?.id || !patchEntityKey(item, "stock")) || arrays.stock?.deletes?.length ||
+      !Array.isArray(requestedStock) || requestedStock.some((item) => !item?.id || !patchEntityKey(item, "stock")) || arrays.stock?.deletes?.length ||
       !Array.isArray(orders) || orders.some((item) => !item?.id || item.sourceSaleId !== sale.id) || arrays.productionOrders?.deletes?.length ||
       !Array.isArray(draftDeletes) || draftDeletes.length > 1 || arrays.saleDrafts?.upserts?.length) {
     return json({ error: "Invalid queued voucher" }, 400);
@@ -1104,6 +1155,10 @@ async function saveQueuedVoucher(patch, commit, env, staff) {
     }
   }
 
+  const rebased = commit.existing ? await rebaseQueuedVoucherSkuStock(env.DB, sale, requestedStock, commit.baseCursor)
+    : { stock: requestedStock, stockVersions: new Map() };
+  if (!rebased) return await confirmation() || json({ error: "Voucher or stock changed in the cloud" }, 409);
+  const { stock, stockVersions } = rebased;
   const guards = [env.DB.prepare(`SELECT json(CASE WHEN NOT EXISTS (
       SELECT 1 FROM app_entities WHERE section = 'sales' AND deleted = 0 AND entity_key <> ?1
         AND lower(trim(json_extract(data, '$.voucherNumber'))) = lower(trim(?2))
@@ -1115,10 +1170,11 @@ async function saveQueuedVoucher(patch, commit, env, staff) {
     ) THEN 'true' ELSE 'voucher conflict' END)`)
     .bind(sale.id, sale.voucherNumber, Number(commit.existing), commit.baseCursor)];
   for (const item of stock) {
+    const key = patchEntityKey(item, "stock");
     guards.push(env.DB.prepare(`SELECT json(CASE WHEN EXISTS (
       SELECT 1 FROM app_entities WHERE section = 'stock' AND entity_key = ?1 AND deleted = 0
         AND updated_at <= ?2 AND json_extract(data, '$.id') = ?3
-    ) THEN 'true' ELSE 'stock conflict' END)`).bind(patchEntityKey(item, "stock"), commit.baseCursor, item.id));
+    ) THEN 'true' ELSE 'stock conflict' END)`).bind(key, stockVersions.get(key) ?? commit.baseCursor, item.id));
   }
   guards.push(env.DB.prepare(`WITH
       prior AS (
@@ -1163,9 +1219,10 @@ async function saveQueuedVoucher(patch, commit, env, staff) {
     .bind(commit.revision, staff.id, sale.id, sale.payments.length, payloadHash);
   try {
     // Derive deletes on the server so pending vouchers from older clients keep working.
-    const voucherPatch = commit.existing ? await withObsoleteProductionOrderDeletes(patch, env, sale) : patch;
+    const nextPatch = arrays.stock ? { ...patch, arrays: { ...arrays, stock: { upserts: stock } } } : patch;
+    const voucherPatch = commit.existing ? await withObsoleteProductionOrderDeletes(nextPatch, env, sale) : nextPatch;
     await writeEntityPatchData(voucherPatch, env, { actorId: staff.id, actorName: staff.name },
-      commit.baseCursor, { guards, receipt });
+      commit.baseCursor, { guards, receipt, stockVersions });
   } catch (error) {
     const saved = await confirmation();
     if (saved) return saved;

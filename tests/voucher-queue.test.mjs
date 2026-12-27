@@ -233,4 +233,44 @@ test("a queued voucher and payment commit once, including stock and production c
   assert.equal(stockSale.productionCost, 2200);
   assert.equal(stockSale.items[0].skuInventoryUnitCostAtSale, 1098);
   assert.ok(stockSale.items.every((item) => item.productCode === "ON-HAND"));
+
+  const cursor = database.prepare("SELECT version FROM sync_meta WHERE id=1").get().version;
+  const inventory = (code, available, unitCost = 10000) => ({
+    id: `stock-${code}`, itemType: "sku", productCode: code, quantityTotal: 150,
+    quantityAvailable: available, unitCost, inventoryLocation: "shop", status: available ? "available" : "sold",
+  });
+  const line = (id, code) => ({
+    id, stockId: `stock-${code}`, productCode: code, type: "sku_stock", quantity: 20,
+    price: 400000, skuCostAtSale: 10000, skuInventoryUnitCostAtSale: 10000,
+  });
+  const beforeSwap = { id: "swap", voucherNumber: "03781", items: [line("a", "OLD"), line("b", "SAME")],
+    payments: [{ id: "already-paid", amount: 800000 }] };
+  insert.run("sales", beforeSwap.id, JSON.stringify(beforeSwap));
+  insert.run("stock", "OLD", JSON.stringify(inventory("OLD", 0)));
+  insert.run("stock", "NEW", JSON.stringify(inventory("NEW", 69, 11000)));
+  insert.run("stock", "SAME", JSON.stringify(inventory("SAME", 65)));
+  const updateStock = database.prepare("UPDATE app_entities SET updated_at = ?, data = ? WHERE section = 'stock' AND entity_key = ?");
+  updateStock.run(cursor + 1, JSON.stringify(inventory("NEW", 69, 11000)), "NEW");
+  updateStock.run(cursor + 1, JSON.stringify(inventory("SAME", 65)), "SAME");
+  const swap = {
+    voucherCommit: { baseCursor: cursor, existing: true, revision: "swap-sku" },
+    patch: { arrays: {
+      sales: { upserts: [{ ...beforeSwap, items: [line("a", "NEW"), line("b", "SAME")], syncRevision: "swap-sku" }] },
+      stock: { upserts: [inventory("OLD", 20), inventory("NEW", 19), inventory("SAME", 12)] },
+    } },
+  };
+  assert.equal((await send(swap)).status, 409);
+  assert.equal(readEntity("stock", "OLD").quantityAvailable, 0);
+  assert.equal(readEntity("sales", "swap").items[0].productCode, "OLD");
+  updateStock.run(cursor + 2, JSON.stringify(inventory("NEW", 69)), "NEW");
+  const swapped = await send(swap);
+  assert.equal(swapped.status, 200, await swapped.clone().text());
+  assert.deepEqual(await swapped.json(), { savedRevision: "swap-sku", verifiedPaymentCount: 1 });
+  assert.equal(readEntity("stock", "OLD").quantityAvailable, 20);
+  assert.equal(readEntity("stock", "NEW").quantityAvailable, 49);
+  assert.equal(readEntity("stock", "SAME").quantityAvailable, 65);
+  assert.deepEqual(readEntity("sales", "swap").payments, beforeSwap.payments);
+  assert.deepEqual(readEntity("sales", "swap").items.map((item) => item.productCode), ["NEW", "SAME"]);
+  assert.deepEqual(await (await send(swap)).json(), { savedRevision: "swap-sku", verifiedPaymentCount: 1 });
+  assert.equal(readEntity("stock", "NEW").quantityAvailable, 49);
 });
