@@ -9825,6 +9825,8 @@ function addVoucherProductionOrders(sale, workspace = state) {
     if (existingOrder && (quantity === 1 || !existingSingleBouquetJob)) return [item];
 
     // Each bouquet gets its own item and job so Production can link one code per bouquet.
+    const batchId = existingOrder?.productionBatchId || (quantity > 1 ? item.id : "");
+    if (existingOrder && batchId) existingOrder.productionBatchId = batchId;
     const unitPrice = Number(item.price || 0) / quantity;
     const unitCost = Number(item.cost || 0) / quantity;
     const pieces = quantity === 1 ? [item] : Array.from({ length: quantity }, (_, index) => ({
@@ -9844,6 +9846,7 @@ function addVoucherProductionOrders(sale, workspace = state) {
         voucherNumber: sale.voucherNumber,
         sourceSaleId: sale.id,
         sourceSaleItemId: piece.id,
+        ...(batchId ? { productionBatchId: batchId } : {}),
         orderDate: today,
         saleDate: sale.saleDate,
         salePerson: sale.salePerson,
@@ -9921,6 +9924,21 @@ function sendProductionOrder() {
   renderAll();
 }
 
+function productionOrderBatchKey(order) {
+  return order.sourceSaleId && order.productionBatchId
+    ? JSON.stringify([order.sourceSaleId, order.productionBatchId]) : "";
+}
+
+function productionOrderBatches(orders) {
+  const batches = new Map();
+  for (const order of orders) {
+    const key = productionOrderBatchKey(order) || order.id;
+    if (!batches.has(key)) batches.set(key, []);
+    batches.get(key).push(order);
+  }
+  return batches;
+}
+
 function renderProductionOrders() {
   if (!els.productionOrderList) return;
   const date = yangonCalendarDate();
@@ -9933,33 +9951,71 @@ function renderProductionOrders() {
   });
   renderNavBadges();
 
+  const openBatches = new Set([...els.productionOrderList.querySelectorAll("details[data-production-batch][open]")]
+    .map((details) => details.dataset.productionBatch));
   const grouped = { overdue: [], today: [], upcoming: [], undated: [], done: [] };
-  for (const order of state.productionOrders) {
+  for (const [key, orders] of productionOrderBatches(state.productionOrders)) {
+    const order = orders.find((entry) => {
+      const group = productionDueGroup(entry, date);
+      return (scope === "open" ? group !== "done" : group === scope) &&
+        (!selectedDate || productionDueDate(entry) === selectedDate);
+    });
+    if (!order) continue;
     const group = productionDueGroup(order, date);
-    if (scope === "open" ? group === "done" : group !== scope) continue;
-    if (selectedDate && productionDueDate(order) !== selectedDate) continue;
-    const itemText = (order.items || []).map((item) => `${item.productCode || ""} ${item.description || ""}`).join(" ");
-    const text = [productionJobNumber(order), order.voucherNumber, order.requirement, order.salePerson, order.createdBy, productionOrderUrgencyLabel(order.urgency), itemText].join(" ").toLowerCase();
-    if (text.includes(keyword)) grouped[group].push(order);
+    const matches = !keyword || orders.some((entry) => {
+      const itemText = (entry.items || []).map((item) => `${item.productCode || ""} ${item.description || ""}`).join(" ");
+      const text = [productionJobNumber(entry), entry.voucherNumber, entry.requirement, entry.salePerson, entry.createdBy,
+        productionOrderUrgencyLabel(entry.urgency), entry.assignedProductCode, itemText].join(" ").toLowerCase();
+      return text.includes(keyword);
+    });
+    if (matches) grouped[group].push({ order, orders, key });
   }
 
   const titles = { overdue: "ရက်ကျော်", today: "ဒီနေ့", upcoming: "နောက်ရက်", undated: "ရက်မသတ်မှတ်ရသေး", done: "ပြီးပြီ" };
-  const sections = Object.entries(grouped).filter(([, orders]) => orders.length).map(([group, orders]) => {
-    orders.sort((a, b) => {
+  const sections = Object.entries(grouped).filter(([, cards]) => cards.length).map(([group, cards]) => {
+    cards.sort(({ order: a }, { order: b }) => {
       if (group === "done") return byDateDesc(a, b, "updatedAt");
       return productionDueDate(a).localeCompare(productionDueDate(b)) ||
         Number(isProductionOrderUrgent(b)) - Number(isProductionOrderUrgent(a)) ||
         String(a.createdAt || "").localeCompare(String(b.createdAt || ""));
     });
     return `<section class="production-column" data-due-group="${group}">
-      <div class="production-column-head"><h3>${titles[group]}</h3><span>${orders.length}</span></div>
-      <div class="production-column-list">${orders.map((order) => productionOrderCardHtml(order, group)).join("")}</div>
+      <div class="production-column-head"><h3>${titles[group]}</h3><span>${cards.length}</span></div>
+      <div class="production-column-list">${cards.map(({ order, orders, key }) => orders.length > 1
+        ? productionBatchCardHtml(order, orders, group, key, openBatches.has(key))
+        : productionOrderCardHtml(order, group)).join("")}</div>
     </section>`;
   });
   els.productionOrderList.innerHTML = sections.join("") || '<div class="empty compact-empty">ကိုက်ညီတဲ့ Production Order မရှိပါ</div>';
 }
 
-function productionOrderCardHtml(order, dueGroup) {
+function productionBatchCardHtml(order, orders, dueGroup, key, open) {
+  const title = order.items?.[0]?.description || order.requirement || "Production Order";
+  const dueDate = productionDueDate(order);
+  const newCount = orders.filter((entry) => productionOrderColumn(entry.status) === "order").length;
+  return `
+    <article class="production-order-card" data-due-group="${dueGroup}">
+      <div class="production-order-main">
+        <div class="production-order-copy">
+          <strong>${escapeHtml(title)}</strong> <span class="production-row-status">Qty ${orders.length}</span>
+          <div class="production-order-meta">
+            ${voucherPopupButtonByNumber(order.voucherNumber)}
+            <span class="production-due-date" data-due-group="${dueGroup}">${dueDate ? `<time datetime="${escapeHtml(dueDate)}">${escapeHtml(dueDate)}</time>` : "ရက်မသတ်မှတ်ရသေး"}</span>
+          </div>
+        </div>
+        ${dueGroup !== "done" && newCount ? `<div class="production-row-action"><button class="button primary tiny-button" type="button" data-accept-production-batch="${escapeHtml(order.id)}">${newCount} စည်း${newCount === orders.length ? "လုံး" : ""} လက်ခံမယ်</button></div>` : ""}
+      </div>
+      <details class="production-order-details" data-production-batch="${escapeHtml(key)}"${open ? " open" : ""}>
+        <summary>အသေးစိတ်</summary>
+        <div class="production-order-detail-body">
+          ${orders.map((entry) => productionOrderCardHtml(entry, dueGroup, true)).join("")}
+        </div>
+      </details>
+    </article>
+  `;
+}
+
+function productionOrderCardHtml(order, dueGroup, batchMember = false) {
   const urgency = productionOrderUrgencyLabel(order.urgency);
   const dueDate = productionDueDate(order);
   const itemDescriptions = (order.items || []).map((item) => String(item.description || "").trim()).filter(Boolean);
@@ -9999,6 +10055,22 @@ function productionOrderCardHtml(order, dueGroup) {
         : ""
     }
   `;
+
+  if (batchMember) {
+    const code = order.assignedProductCode || order.items?.[0]?.productCode;
+    return `<div class="production-batch-member">
+      <div class="production-order-main">
+        <div class="production-order-copy">
+          <small class="production-job-number">${escapeHtml(productionJobNumber(order))}</small>
+          <p>${escapeHtml(productionOrderStatusLabel(order.status))} · ${code ? `<strong>${escapeHtml(code)}</strong>` : "Code မထုတ်ရသေးပါ"}</p>
+        </div>
+        <div class="production-row-action">${primaryAction}</div>
+      </div>
+      ${requirementHtml}
+      ${photos ? `<div class="order-photo-grid">${photos}</div>` : ""}
+      ${secondaryActions.trim() ? `<div class="row-actions">${secondaryActions}</div>` : ""}
+    </div>`;
+  }
 
   return `
     <article class="production-order-card" data-due-group="${dueGroup}">
@@ -10051,6 +10123,21 @@ function updateProductionOrderStatus(id, status) {
     if (!confirm(`${productionJobNumber(order)} · ${order.voucherNumber} ကို ပြီးပြီလို့ မှတ်မလား?`)) return;
   }
   recordProductionOrderStatus(order, status);
+  saveState();
+  renderProductionOrders();
+  renderHome();
+}
+
+function acceptProductionBatch(orderId) {
+  if (!hasPermission("production") && !hasPermission("sale")) return;
+  const order = state.productionOrders.find((entry) => entry.id === orderId);
+  const key = order && productionOrderBatchKey(order);
+  if (!key) return;
+  const pending = state.productionOrders.filter((entry) =>
+    productionOrderBatchKey(entry) === key && productionOrderColumn(entry.status) === "order");
+  if (!pending.length) return;
+  const acceptedAt = new Date().toISOString();
+  pending.forEach((entry) => recordProductionOrderStatus(entry, "making", acceptedAt));
   saveState();
   renderProductionOrders();
   renderHome();
@@ -14123,6 +14210,12 @@ els.productionOrderFilters.addEventListener("click", (event) => {
 });
 
 els.productionOrderList.addEventListener("click", (event) => {
+  const acceptBatchButton = event.target.closest("[data-accept-production-batch]");
+  if (acceptBatchButton) {
+    acceptProductionBatch(acceptBatchButton.dataset.acceptProductionBatch);
+    return;
+  }
+
   const photoButton = event.target.closest("[data-view-production-photo]");
   if (photoButton) {
     const [orderId, photoIndex] = photoButton.dataset.viewProductionPhoto.split("|");

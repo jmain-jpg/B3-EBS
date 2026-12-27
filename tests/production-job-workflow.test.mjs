@@ -82,6 +82,7 @@ test("saving a voucher queues linked jobs for code-pending bouquets without dupl
   const orders = context.addVoucherProductionOrders(sale);
   assert.equal(orders.length, 2);
   assert.deepEqual(Array.from(orders, (order) => order.sourceSaleItemId), ["pending", "item-1"]);
+  assert.ok(orders.every((order) => order.productionBatchId === "pending"));
   assert.ok(orders.every((order) => order.sourceSaleId === sale.id && order.voucherNumber === sale.voucherNumber));
   assert.ok(orders.every((order) => order.fulfillmentDate === sale.fulfillmentDate && order.items[0].quantity === 1));
   assert.ok(orders.every((order) => order.photos[0].name === "ref.jpg"));
@@ -95,12 +96,81 @@ test("saving a voucher queues linked jobs for code-pending bouquets without dupl
   Object.assign(sale.items[0], { quantity: 2, price: 100000, cost: 60000 });
   const extraOrders = context.addVoucherProductionOrders(sale);
   assert.deepEqual(Array.from(extraOrders, (order) => order.sourceSaleItemId), ["item-2"]);
+  assert.equal(extraOrders[0].productionBatchId, "pending");
   assert.equal(extraOrders[0].photos[0].name, "ref.jpg");
   assert.equal(state.productionOrders.length, 4);
   assert.equal(context.addVoucherProductionOrders(sale).length, 0);
 
   assert.match(app, /productionOrders = addVoucherProductionOrders\(sale\);[\s\S]*?saveState\(\);/);
   assert.doesNotMatch(app, /data-send-production-item/);
+});
+
+test("Production shows ten wholesale units on one card and accepts only pending jobs from that line", async () => {
+  const app = await read("app.js");
+  const renderStart = app.indexOf("function productionOrderBatchKey(");
+  const renderEnd = app.indexOf("function canCompleteUnlinkedProductionOrder(");
+  const batch = Array.from({ length: 10 }, (_, index) => ({
+    id: `order-${index}`, sourceSaleId: "sale-1", productionBatchId: "line-1", voucherNumber: "V-10",
+    items: [{ description: "Chocolate bouquet" }], status: "new", due: "2026-12-28",
+  }));
+  const unrelated = [
+    { ...batch[0], id: "same-name", productionBatchId: "line-2", status: "new" },
+    { ...batch[0], id: "other-sale", sourceSaleId: "sale-2", status: "new" },
+    { ...batch[0], id: "legacy", productionBatchId: "", status: "new" },
+  ];
+  const state = { productionOrders: [...batch, ...unrelated] };
+  const list = { querySelectorAll: () => [], innerHTML: "" };
+  let saves = 0;
+  const context = vm.createContext({
+    state,
+    els: {
+      productionOrderList: list, productionOrderSearch: { value: "" }, productionOrderDateFilter: { value: "" },
+      productionOrderFilters: {
+        querySelector: () => ({ dataset: { productionFilter: "open" } }),
+        querySelectorAll: () => [],
+      },
+    },
+    yangonCalendarDate: () => "2026-12-27",
+    productionDueGroup: (order) => order.status === "done" ? "done" : "upcoming",
+    productionOrderCounts: () => ({}),
+    productionDueDate: (order) => order.due,
+    isProductionOrderUrgent: () => false,
+    productionJobNumber: (order) => order.id,
+    productionOrderStatusLabel: String,
+    productionOrderUrgencyLabel: () => "",
+    productionOrderColumn: (status) => status === "new" ? "order" : status,
+    productionOrderLinkTarget: (order) => ({ item: { id: order.id } }),
+    canCompleteProductionOrderManually: () => false,
+    hasPermission: (key) => key === "production",
+    voucherPopupButtonByNumber: String,
+    escapeHtml: (value) => String(value).replaceAll('"', "&quot;"),
+    currentStaff: () => ({ id: "production-1" }),
+    saveState: () => { saves += 1; },
+    renderNavBadges() {},
+    renderHome() {},
+  });
+  vm.runInContext(app.slice(renderStart, renderEnd), context);
+  context.renderProductionOrders();
+  assert.equal(list.innerHTML.match(/<article/g).length, 4);
+  assert.match(list.innerHTML, /Qty 10/);
+  assert.match(list.innerHTML, /10 စည်းလုံး လက်ခံမယ်/);
+  assert.equal(list.innerHTML.match(/class="production-batch-member"/g).length, 10);
+
+  batch[0].status = "done";
+  batch[0].assignedProductCode = "F100";
+  batch[1].status = "ready_for_code";
+  context.acceptProductionBatch(batch[2].id);
+  assert.equal(saves, 1);
+  assert.equal(batch[0].status, "done");
+  assert.equal(batch[1].status, "ready_for_code");
+  assert.ok(batch.slice(2).every((order) => order.status === "making" && order.statusHistory[0].staffId === "production-1"));
+  assert.ok(unrelated.every((order) => order.status === "new"));
+  assert.doesNotMatch(list.innerHTML, /data-accept-production-batch/);
+  assert.match(list.innerHTML, /<details[^>]+data-production-batch[^>]*>[\s\S]*?F100/);
+  assert.doesNotMatch(list.innerHTML.split("<details")[0], /F100/);
+  assert.match(list.innerHTML, /data-production-open-stock="order-1"/);
+  context.acceptProductionBatch(batch[2].id);
+  assert.equal(saves, 1);
 });
 
 test("only legacy ready jobs without a voucher-item link can be marked done manually", async () => {
@@ -196,7 +266,7 @@ test("the production inbox prioritizes outstanding overdue jobs using Yangon dat
   const sources = [
     app.slice(app.indexOf("function normalizeDateValue("), app.indexOf("function descriptionIncludesAny(")),
     app.slice(app.indexOf("function productionDueDate("), app.indexOf("function todayFulfillmentDueCount(")),
-    app.slice(app.indexOf("function renderProductionOrders("), app.indexOf("function productionOrderCardHtml(")),
+    app.slice(app.indexOf("function productionOrderBatchKey("), app.indexOf("function productionOrderCardHtml(")),
     app.slice(app.indexOf("function quickActionCardsHtml("), app.indexOf("function homeGroupForView(")),
   ].join("\n");
   let filter = "open";
@@ -208,7 +278,7 @@ test("the production inbox prioritizes outstanding overdue jobs using Yangon dat
   const els = {
     productionOrderDateFilter: { value: "" },
     productionOrderSearch: { value: "" },
-    productionOrderList: {},
+    productionOrderList: { querySelectorAll: () => [] },
     productionOrderFilters: {
       querySelector: () => buttons.find((button) => button.dataset.productionFilter === filter),
       querySelectorAll: () => buttons,

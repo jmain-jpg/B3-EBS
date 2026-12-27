@@ -2344,6 +2344,12 @@ html.glass-ui[data-theme="dark"] .sale-home-production-compose label {
   padding-block: 4px;
 }
 
+.production-batch-member {
+  min-width: 0;
+  border-top: 1px solid var(--content-border);
+  padding-block: 7px;
+}
+
 .production-job-number {
   color: var(--accent-strong);
   font-size: 0.78rem;
