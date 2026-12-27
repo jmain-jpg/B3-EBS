@@ -10313,6 +10313,7 @@ async function startProductionCodeEntry(orderId) {
 
 function cancelProductionCodeEntry({ resetForm = true } = {}) {
   linkingProductionOrderId = "";
+  if (productionBatchStock) els.stockForm.salePrice.closest("label").hidden = false;
   productionBatchStock = null;
   els.stockModeSwitch.hidden = false;
   els.stockForm.quantity.readOnly = false;
@@ -14287,12 +14288,6 @@ const productionSkuDialog = document.querySelector("#productionSkuDialog");
 const productionSkuForm = document.querySelector("#productionSkuForm");
 let productionSkuOrderId = "";
 
-function renderProductionSkuCost() {
-  const produced = productionSkuForm.elements.mode.value === "produce";
-  document.querySelector("#productionSkuCost").hidden = !produced;
-  productionSkuForm.elements.batchUnitCost.required = produced;
-}
-
 function openProductionBatchSku(orderId) {
   const order = state.productionOrders.find((entry) => entry.id === orderId);
   const key = order && productionOrderBatchKey(order);
@@ -14300,13 +14295,11 @@ function openProductionBatchSku(orderId) {
   if (orders.length < 2 || orders.some((entry) => entry.status !== "ready_for_code")) return;
   productionSkuOrderId = orderId;
   productionSkuForm.reset();
-  renderProductionSkuCost();
   document.querySelector("#productionSkuSummary").textContent = `${order.voucherNumber} · ${order.items?.[0]?.description || order.requirement || ""} · Qty ${orders.length}`;
   document.querySelector("#productionSkuStatus").hidden = true;
   productionSkuDialog.showModal();
 }
 
-productionSkuForm.elements.mode.addEventListener("change", renderProductionSkuCost);
 document.querySelector("#productionSkuCancel").addEventListener("click", () => productionSkuDialog.close());
 document.querySelector("#productionSkuNew").addEventListener("click", () => {
   const order = state.productionOrders.find((entry) => entry.id === productionSkuOrderId);
@@ -14332,7 +14325,7 @@ document.querySelector("#productionSkuNew").addEventListener("click", () => {
   renderSubcategories();
   forceAutoProductCode();
   form.description.value = line?.description || order.requirement || "";
-  form.salePrice.value = Number(line?.unitPrice ?? line?.price ?? 0) || "";
+  form.salePrice.closest("label").hidden = true;
   form.productionDate.value = yangonCalendarDate();
   form.quantity.value = String(orders.length);
   form.quantity.readOnly = true;
@@ -14372,7 +14365,7 @@ async function saveNewProductionBatchSku(form) {
   if (!productionBatchStock || button.disabled) return;
   const request = { orderId: productionBatchStock.orderId, code: form.productCode.value, mode: "produce", create: true,
     description: form.description.value, category: form.category.value, subCategory: form.subCategory.value,
-    salePrice: Number(form.salePrice.value || 0), unitCost: Number(form.unitCost.value), productionDate: form.productionDate.value };
+    unitCost: Number(form.unitCost.value), productionDate: form.productionDate.value };
   button.disabled = true;
   els.stockStatus.textContent = "Cloud သို့ SKU သိမ်းနေသည်…";
   try {
@@ -14392,14 +14385,13 @@ productionSkuForm.addEventListener("submit", async (event) => {
   const status = document.querySelector("#productionSkuStatus");
   const button = productionSkuForm.querySelector('[type="submit"]');
   if (button.disabled || !productionSkuOrderId) return;
-  const { code, mode, batchUnitCost } = productionSkuForm.elements;
+  const { code, mode } = productionSkuForm.elements;
   code.value = normalizeCode(code.value);
   if (!code.value) {
     code.reportValidity();
     return;
   }
-  const request = { orderId: productionSkuOrderId, code: code.value, mode: mode.value,
-    ...(mode.value === "produce" ? { unitCost: Number(batchUnitCost.value) } : {}) };
+  const request = { orderId: productionSkuOrderId, code: code.value, mode: mode.value };
   button.disabled = true;
   status.hidden = false;
   status.textContent = "Cloud သို့ သိမ်းနေသည်…";
