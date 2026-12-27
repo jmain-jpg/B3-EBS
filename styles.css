@@ -2350,6 +2350,15 @@ html.glass-ui[data-theme="dark"] .sale-home-production-compose label {
   padding-block: 7px;
 }
 
+.production-sku-dialog {
+  width: min(92vw, 460px);
+  color: var(--ink);
+}
+
+.production-sku-dialog::backdrop {
+  background: rgba(0, 0, 0, 0.55);
+}
+
 .production-job-number {
   color: var(--accent-strong);
   font-size: 0.78rem;

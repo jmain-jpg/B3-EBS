@@ -1,4 +1,4 @@
-﻿const STORAGE_KEY = "b3-floral-ebs-v2";
+const STORAGE_KEY = "b3-floral-ebs-v2";
 const LEGACY_STORAGE_KEY = "b3-floral-ebs-v1";
 const AUTH_SESSION_KEY = "b3-floral-auth-device-v3";
 const LEGACY_AUTH_SESSION_KEY = "b3-floral-auth-session-v2";
@@ -9993,6 +9993,17 @@ function productionBatchCardHtml(order, orders, dueGroup, key, open) {
   const title = order.items?.[0]?.description || order.requirement || "Production Order";
   const dueDate = productionDueDate(order);
   const newCount = orders.filter((entry) => productionOrderColumn(entry.status) === "order").length;
+  const readyCount = orders.filter((entry) => entry.status === "ready_for_code").length;
+  const canMarkReady = orders.every((entry) => ["making", "accepted", "ready_for_code"].includes(entry.status));
+  const orderId = escapeHtml(order.id);
+  let action = "";
+  if (dueGroup !== "done" && newCount) {
+    action = `<button class="button primary tiny-button" type="button" data-accept-production-batch="${orderId}">${newCount} စည်း${newCount === orders.length ? "လုံး" : ""} လက်ခံမယ်</button>`;
+  } else if (readyCount === orders.length) {
+    action = `<button class="button primary tiny-button" type="button" data-production-batch-sku="${orderId}">SKU code ချိတ်မယ်</button>`;
+  } else if (canMarkReady) {
+    action = `<button class="button primary tiny-button" type="button" data-ready-production-batch="${orderId}">အားလုံး Code အသင့်</button>`;
+  }
   return `
     <article class="production-order-card" data-due-group="${dueGroup}">
       <div class="production-order-main">
@@ -10003,7 +10014,7 @@ function productionBatchCardHtml(order, orders, dueGroup, key, open) {
             <span class="production-due-date" data-due-group="${dueGroup}">${dueDate ? `<time datetime="${escapeHtml(dueDate)}">${escapeHtml(dueDate)}</time>` : "ရက်မသတ်မှတ်ရသေး"}</span>
           </div>
         </div>
-        ${dueGroup !== "done" && newCount ? `<div class="production-row-action"><button class="button primary tiny-button" type="button" data-accept-production-batch="${escapeHtml(order.id)}">${newCount} စည်း${newCount === orders.length ? "လုံး" : ""} လက်ခံမယ်</button></div>` : ""}
+        ${action ? `<div class="production-row-action">${action}</div>` : ""}
       </div>
       <details class="production-order-details" data-production-batch="${escapeHtml(key)}"${open ? " open" : ""}>
         <summary>အသေးစိတ်</summary>
@@ -10128,16 +10139,19 @@ function updateProductionOrderStatus(id, status) {
   renderHome();
 }
 
-function acceptProductionBatch(orderId) {
+function updateProductionBatchStatus(orderId, status) {
   if (!hasPermission("production") && !hasPermission("sale")) return;
   const order = state.productionOrders.find((entry) => entry.id === orderId);
   const key = order && productionOrderBatchKey(order);
   if (!key) return;
-  const pending = state.productionOrders.filter((entry) =>
-    productionOrderBatchKey(entry) === key && productionOrderColumn(entry.status) === "order");
+  const orders = state.productionOrders.filter((entry) => productionOrderBatchKey(entry) === key);
+  const making = (entry) => ["making", "accepted"].includes(entry.status);
+  if (status === "ready_for_code" && !orders.every((entry) => making(entry) || entry.status === status)) return;
+  const pending = orders.filter(status === "making"
+    ? (entry) => productionOrderColumn(entry.status) === "order" : making);
   if (!pending.length) return;
   const acceptedAt = new Date().toISOString();
-  pending.forEach((entry) => recordProductionOrderStatus(entry, "making", acceptedAt));
+  pending.forEach((entry) => recordProductionOrderStatus(entry, status, acceptedAt));
   saveState();
   renderProductionOrders();
   renderHome();
@@ -14209,10 +14223,75 @@ els.productionOrderFilters.addEventListener("click", (event) => {
   renderProductionOrders();
 });
 
+const productionSkuDialog = document.querySelector("#productionSkuDialog");
+const productionSkuForm = document.querySelector("#productionSkuForm");
+let productionSkuOrderId = "";
+
+function renderProductionSkuCost() {
+  const produced = productionSkuForm.elements.mode.value === "produce";
+  document.querySelector("#productionSkuCost").hidden = !produced;
+  productionSkuForm.elements.batchUnitCost.required = produced;
+}
+
+function openProductionBatchSku(orderId) {
+  const order = state.productionOrders.find((entry) => entry.id === orderId);
+  const key = order && productionOrderBatchKey(order);
+  const orders = key ? state.productionOrders.filter((entry) => productionOrderBatchKey(entry) === key) : [];
+  if (orders.length < 2 || orders.some((entry) => entry.status !== "ready_for_code")) return;
+  productionSkuOrderId = orderId;
+  productionSkuForm.reset();
+  renderProductionSkuCost();
+  document.querySelector("#productionSkuSummary").textContent = `${order.voucherNumber} · ${order.items?.[0]?.description || order.requirement || ""} · Qty ${orders.length}`;
+  document.querySelector("#productionSkuStatus").hidden = true;
+  productionSkuDialog.showModal();
+}
+
+productionSkuForm.elements.mode.addEventListener("change", renderProductionSkuCost);
+document.querySelector("#productionSkuCancel").addEventListener("click", () => productionSkuDialog.close());
+productionSkuForm.addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const status = document.querySelector("#productionSkuStatus");
+  const button = productionSkuForm.querySelector('[type="submit"]');
+  if (button.disabled || !productionSkuOrderId) return;
+  const { code, mode, batchUnitCost } = productionSkuForm.elements;
+  const request = { orderId: productionSkuOrderId, code: code.value, mode: mode.value,
+    ...(mode.value === "produce" ? { unitCost: Number(batchUnitCost.value) } : {}) };
+  button.disabled = true;
+  status.hidden = false;
+  status.textContent = "Cloud သို့ သိမ်းနေသည်…";
+  try {
+    if (!await flushSharedStateSave()) throw new Error("Cloud Sync ပြီးမှ ပြန်စမ်းပါ။");
+    const response = await fetch("/api/production-batch-sku", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(request), signal: AbortSignal.timeout(15000),
+    });
+    const result = await response.json();
+    if (!response.ok) throw new Error(result.error || "SKU code ချိတ်မရသေးပါ။");
+    productionSkuDialog.close();
+    await pullSharedStateAndReschedule();
+    showActionNotice({ type: "success", title: `${result.code} · Qty ${result.quantity}`,
+      message: "Voucher နဲ့ SKU ချိတ်ပြီး Production အစုကို Done မှတ်လိုက်ပါပြီ။" });
+  } catch (error) {
+    status.textContent = error?.message || "Cloud ချိတ်ဆက်မှု စစ်ပြီး ပြန်စမ်းပါ။";
+  } finally {
+    button.disabled = false;
+  }
+});
+
 els.productionOrderList.addEventListener("click", (event) => {
   const acceptBatchButton = event.target.closest("[data-accept-production-batch]");
   if (acceptBatchButton) {
-    acceptProductionBatch(acceptBatchButton.dataset.acceptProductionBatch);
+    updateProductionBatchStatus(acceptBatchButton.dataset.acceptProductionBatch, "making");
+    return;
+  }
+  const readyBatchButton = event.target.closest("[data-ready-production-batch]");
+  if (readyBatchButton) {
+    updateProductionBatchStatus(readyBatchButton.dataset.readyProductionBatch, "ready_for_code");
+    return;
+  }
+  const batchSku = event.target.closest("[data-production-batch-sku]");
+  if (batchSku) {
+    openProductionBatchSku(batchSku.dataset.productionBatchSku);
     return;
   }
 

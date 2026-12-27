@@ -167,4 +167,60 @@ test("a queued voucher and payment commit once, including stock and production c
   assert.equal(database.prepare("SELECT COUNT(*) AS count FROM app_entities WHERE section = 'expenses'").get().count, 1);
   const savedExpense = JSON.parse(database.prepare("SELECT data FROM app_entities WHERE section = 'expenses'").get().data);
   assert.equal(savedExpense.createdByStaffId, "staff-1");
+
+  insert.run("staff", "production-1", JSON.stringify({ id: "production-1", name: "Production", role: "production", password: "fixture" }));
+  const productionLogin = await post("/api/auth/login", { id: "production-1", password: "fixture" });
+  assert.equal(productionLogin.status, 200);
+  const productionCookie = productionLogin.headers.get("Set-Cookie").split(";")[0];
+  const submitSku = (body) => post("/api/production-batch-sku", body, productionCookie);
+  const readRecord = database.prepare("SELECT data FROM app_entities WHERE section = ? AND entity_key = ?");
+  const readEntity = (section, id) => JSON.parse(readRecord.get(section, id).data);
+  const seedBatch = (batchId, quantity) => {
+    const items = Array.from({ length: quantity }, (_, index) => ({
+      id: `${batchId}-${index}`, description: "Chocolate bouquet", type: "manual",
+      requiresCode: true, quantity: 1, price: 2500, cost: 500, unitCost: 500,
+    }));
+    const sale = { id: batchId, voucherNumber: batchId, items, totalPrice: 2500 * quantity, productionCost: 500 * quantity,
+      payments: [{ id: "kept-payment", amount: 1000, paymentDate: "2026-12-26" }] };
+    insert.run("sales", sale.id, JSON.stringify(sale));
+    for (const item of items) {
+      const id = `prod-auto-${item.id}`;
+      insert.run("productionOrders", id, JSON.stringify({ id, sourceSaleId: sale.id, productionBatchId: "original-line",
+        sourceSaleItemId: item.id, status: "ready_for_code" }));
+    }
+    return sale;
+  };
+  const wholesale = seedBatch("wholesale", 10);
+  const fromInventory = seedBatch("from-inventory", 2);
+  const producedSku = { orderId: "prod-auto-wholesale-0", code: "choc-10", mode: "produce", unitCost: 800 };
+  assert.equal((await post("/api/production-batch-sku", producedSku)).status, 401);
+  assert.equal((await submitSku({ ...producedSku, mode: "stock" })).status, 409);
+  assert.equal(readEntity("productionOrders", "prod-auto-wholesale-0").status, "ready_for_code");
+  const linked = await submitSku(producedSku);
+  assert.equal(linked.status, 200, await linked.clone().text());
+  assert.deepEqual(await linked.json(), { code: "CHOC-10", quantity: 10 });
+  const sku = readEntity("stock", "CHOC-10");
+  assert.equal(sku.quantityTotal, 10);
+  assert.equal(sku.quantityAvailable, 0);
+  assert.equal(sku.skuStockChanges[0].quantity, 10);
+  const linkedSale = readEntity("sales", wholesale.id);
+  assert.ok(linkedSale.items.every((item) => item.stockId === sku.id && item.productCode === "CHOC-10" && item.skuCostAtSale === 800));
+  assert.equal(linkedSale.productionCost, 8000);
+  assert.equal(linkedSale.totalPrice, wholesale.totalPrice);
+  assert.deepEqual(linkedSale.payments, wholesale.payments);
+  assert.ok(wholesale.items.every((item) => readEntity("productionOrders", `prod-auto-${item.id}`).status === "done"));
+  assert.deepEqual(await (await submitSku(producedSku)).json(), { code: "CHOC-10", quantity: 10 });
+  assert.equal(readEntity("stock", "CHOC-10").quantityTotal, 10);
+  assert.equal((await submitSku({ ...producedSku, code: "CHOC-OTHER" })).status, 409);
+
+  insert.run("stock", "ON-HAND", JSON.stringify({ id: "sku-on-hand", productCode: "ON-HAND", itemType: "sku",
+    quantityTotal: 8, quantityAvailable: 3, unitCost: 1100, skuAverageUnitCost: 1098 }));
+  const stockRequest = { orderId: "prod-auto-from-inventory-0", code: "ON-HAND", mode: "stock" };
+  assert.deepEqual(await (await submitSku(stockRequest)).json(), { code: "ON-HAND", quantity: 2 });
+  assert.equal(readEntity("stock", "ON-HAND").quantityAvailable, 1);
+  assert.equal(readEntity("stock", "ON-HAND").quantityTotal, 8);
+  const stockSale = readEntity("sales", fromInventory.id);
+  assert.equal(stockSale.productionCost, 2200);
+  assert.equal(stockSale.items[0].skuInventoryUnitCostAtSale, 1098);
+  assert.ok(stockSale.items.every((item) => item.productCode === "ON-HAND"));
 });

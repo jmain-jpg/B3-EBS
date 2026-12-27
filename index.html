@@ -1058,6 +1058,25 @@
             </details>
           </div>
           <div class="production-order-list" id="productionOrderList"></div>
+          <dialog class="modal-panel production-sku-dialog" id="productionSkuDialog" aria-labelledby="productionSkuTitle">
+            <h3 id="productionSkuTitle">လက်ကား SKU ချိတ်မယ်</h3>
+            <p id="productionSkuSummary"></p>
+            <form class="form-grid" id="productionSkuForm" autocomplete="off">
+              <label class="wide">SKU code <input name="code" maxlength="80" required autofocus /></label>
+              <label class="wide">Stock အရင်းအမြစ်
+                <select name="mode">
+                  <option value="produce">အခုထုတ်လုပ်တဲ့ အရေအတွက်</option>
+                  <option value="stock">ရှိပြီးသား Inventory လက်ကျန်</option>
+                </select>
+              </label>
+              <label class="wide" id="productionSkuCost">တစ်စည်းရင်းဈေး (MMK) <input name="batchUnitCost" type="number" min="0" step="1" required /></label>
+              <div class="wide row-actions">
+                <button class="button primary" type="submit">SKU ချိတ်ပြီး Done လုပ်မယ်</button>
+                <button class="button secondary" type="button" id="productionSkuCancel">ပိတ်မယ်</button>
+              </div>
+              <p class="wide" id="productionSkuStatus" role="status" hidden></p>
+            </form>
+          </dialog>
         </section>
 
         <section class="protected view-section cash-float-view" id="cashfloat" data-view="cashfloat" data-permission="cashfloat">

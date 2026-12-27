@@ -933,6 +933,118 @@ async function withObsoleteProductionOrderDeletes(patch, env, sale) {
   } } };
 }
 
+async function saveProductionBatchSku(request, env, staff) {
+  if (!staff || !staffCanWriteSection(staff, "productionOrders") || !staffCanWriteSection(staff, "stock")) {
+    return json({ error: "Production နှင့် Stock ထည့်သွင်းခွင့် လိုပါတယ်။" }, 403);
+  }
+  const input = await request.json().catch(() => null);
+  const code = typeof input?.code === "string" ? input.code.trim().toUpperCase() : "";
+  const produced = input?.mode === "produce";
+  if (typeof input?.orderId !== "string" || !input.orderId || input.orderId.length > 128 || !code || code.length > 80 ||
+      (!produced && input.mode !== "stock") || (produced && (!Number.isSafeInteger(input.unitCost) || input.unitCost < 0))) {
+    return json({ error: "SKU code နှင့် တစ်ခုရင်းဈေးကို စစ်ပါ။" }, 400);
+  }
+  const cursor = await currentDataVersion(env);
+  const getEntity = async (section, id) => parseStoredJson((await env.DB.prepare(
+    "SELECT data FROM app_entities WHERE section = ? AND entity_key = ? AND deleted = 0"
+  ).bind(section, id).first())?.data);
+  const order = await getEntity("productionOrders", input.orderId);
+  if (!order?.productionBatchId || !order.sourceSaleId) return json({ error: "လက်ကား order မတွေ့ပါ။" }, 404);
+  const { results } = await env.DB.prepare(`SELECT data FROM app_entities
+    WHERE section = 'productionOrders' AND deleted = 0
+      AND json_extract(data, '$.sourceSaleId') = ?1
+      AND json_extract(data, '$.productionBatchId') = ?2`)
+    .bind(order.sourceSaleId, order.productionBatchId).all();
+  const orders = results.map((row) => JSON.parse(row.data));
+  const quantity = orders.length;
+  const response = () => json({ code, quantity });
+  if (quantity < 2) return json({ error: "လက်ကားအရေအတွက်ကို စစ်ပါ။" }, 409);
+  if (orders.every((job) => job.status === "done" && String(job.assignedProductCode || "").toUpperCase() === code &&
+      job.batchSkuMode === input.mode && (!produced || job.batchSkuUnitCost === input.unitCost))) return response();
+  if (orders.some((job) => job.status !== "ready_for_code" || job.assignedProductCode || job.linkedSaleId || job.linkedSaleItemId ||
+      job.id !== `prod-auto-${job.sourceSaleItemId}`)) {
+    return json({ error: "အစုထဲက ပန်းစည်းအားလုံး Code အသင့်ဖြစ်မှ SKU တစ်ခုနဲ့ ချိတ်လို့ရပါမယ်။" }, 409);
+  }
+  const sale = await getEntity("sales", order.sourceSaleId);
+  const itemIds = new Set(orders.map((job) => job.sourceSaleItemId));
+  const lines = (sale?.items || []).filter((item) => itemIds.has(item.id));
+  if (itemIds.size !== quantity || lines.length !== quantity ||
+      new Set(lines.map((line) => String(line.description || "").trim())).size !== 1 || lines.some((line) =>
+    Number(line.quantity) !== 1 || line.requiresCode !== true || line.stockId || line.productCode)) {
+    return json({ error: "Voucher ထဲက Code Pending item တွေကို ပြန်စစ်ပါ။" }, 409);
+  }
+  const stockRows = await env.DB.prepare(`SELECT entity_key, data FROM app_entities
+    WHERE section = 'stock' AND deleted = 0 AND upper(trim(entity_key)) = ?`).bind(code).all();
+  const stock = parseStoredJson(stockRows.results[0]?.data);
+  if (stockRows.results.length > 1 || (stock && (!stock.id || stock.productCode !== stockRows.results[0].entity_key ||
+    stock.itemType !== "sku" || stock.trackQuantity === false || stock.category?.trim() === "ငွေသား" ||
+    stock.inventoryLocation === "pending" || stock.status === "reserved")) || (!stock && !produced)) {
+    return json({ error: "ဆိုင် Inventory ထဲက အရေအတွက်တွက်တဲ့ SKU code ကို သုံးပါ။" }, 409);
+  }
+  const available = Number(stock?.quantityAvailable ?? stock?.quantityTotal ?? 0);
+  const total = Number(stock?.quantityTotal ?? available);
+  if (!Number.isSafeInteger(available) || !Number.isSafeInteger(total) || available < 0 || total < available ||
+      (produced ? !Number.isSafeInteger(total + quantity) : available < quantity)) {
+    return json({ error: "SKU လက်ကျန်အရေအတွက်ကို စစ်ပါ။" }, 409);
+  }
+  const now = new Date();
+  const timestamp = now.toISOString();
+  const date = new Date(now.getTime() + 390 * 60000).toISOString().slice(0, 10);
+  const existingCost = Number(stock?.unitCost ?? stock?.productionCost ?? 0);
+  const unitCost = produced ? input.unitCost : Number.isInteger(existingCost) ? existingCost : Math.round(existingCost / 10) * 10;
+  const inventoryCost = produced ? unitCost : Number(stock?.skuAverageUnitCost ?? existingCost);
+  if (![unitCost, inventoryCost, unitCost * quantity].every((value) => Number.isFinite(value) && value >= 0 && value <= Number.MAX_SAFE_INTEGER)) {
+    return json({ error: "SKU ရင်းဈေးကို စစ်ပါ။" }, 409);
+  }
+  const nextStock = stock || {
+    id: `stock-${crypto.randomUUID()}`, productCode: code, itemType: "sku", trackQuantity: true, inventoryLocation: "shop",
+    category: "လက်ကား", subCategory: "", paperColor: "-", description: lines[0].description || code,
+    salePrice: Number(lines[0].unitPrice ?? lines[0].price ?? 0), createdAt: timestamp, createdBy: staff.name,
+  };
+  if (produced) {
+    // This run is allocated to its voucher immediately. The cost of units already on hand stays intact.
+    nextStock.skuFirstStockDate ||= nextStock.productionDate || date;
+    nextStock.productionDate = date;
+    nextStock.lastStockEntryAt = timestamp;
+    nextStock.skuStockChanges = [...(nextStock.skuStockChanges || []), { date, quantity, value: unitCost * quantity }];
+    if (!available) Object.assign(nextStock, { unitCost, productionCost: unitCost, skuAverageUnitCost: unitCost });
+  }
+  const remaining = produced ? available : available - quantity;
+  Object.assign(nextStock, { quantityAvailable: remaining, quantityTotal: total + (produced ? quantity : 0),
+    status: remaining ? "available" : "sold", updatedAt: timestamp });
+  const previousCost = lines.reduce((sum, line) =>
+    sum + Number(line.pendingBouquetCash || line.unitCost || line.cost || 0), 0);
+  const voucherCost = Number(sale.productionCost ?? sale.items.reduce((sum, line) => sum + Number(line.cost || 0), 0));
+  for (const line of lines) {
+    Object.assign(line, { type: "sku_stock", stockId: nextStock.id, productCode: nextStock.productCode,
+      skuCostAtSale: unitCost, skuInventoryUnitCostAtSale: inventoryCost, unitCost, cost: unitCost,
+      pendingBouquetCash: 0, costSource: "sku-at-sale" });
+  }
+  sale.productionCost = Math.max(0, voucherCost - previousCost) + unitCost * quantity;
+  sale.updatedAt = timestamp;
+  for (const job of orders) {
+    Object.assign(job, { status: "done", completedAt: job.completedAt || timestamp, updatedAt: timestamp,
+      assignedProductCode: nextStock.productCode, linkedSaleId: sale.id, linkedSaleItemId: job.sourceSaleItemId,
+      codeAssignedAt: timestamp, codeAssignedBy: staff.name, batchSkuMode: input.mode,
+      ...(produced ? { batchSkuUnitCost: unitCost } : {}),
+      statusHistory: [...(job.statusHistory || []), {
+        from: "ready_for_code", to: "done", at: timestamp, staffId: staff.id, staffName: staff.name,
+      }],
+    });
+  }
+  try {
+    await writeEntityPatchData({ arrays: {
+      sales: { upserts: [sale] }, stock: { upserts: [nextStock] }, productionOrders: { upserts: orders },
+    } }, env, { actorId: staff.id, actorName: staff.name }, cursor);
+  } catch (error) {
+    if (/CHECK constraint failed: id = 1/.test(error?.message || "")) {
+      return json({ error: "စာရင်းပြောင်းသွားပါတယ်။ Refresh လုပ်ပြီး ပြန်စမ်းပါ။" }, 409);
+    }
+    throw error;
+  }
+  return response();
+}
+
 // The receipt and the changes it acknowledges commit in the same D1 batch.
 async function saveQueuedVoucher(patch, commit, env, staff) {
   const arrays = patch.arrays || {};
@@ -1607,6 +1719,16 @@ export default {
       } catch (error) {
         logWorkerEvent("error", "purchase_save_failed", { message: error?.message || "Purchase save failed" });
         return json({ error: "Purchase မသိမ်းနိုင်သေးပါ။ ထပ်စမ်းပါ။" }, 500);
+      }
+    }
+
+    if (url.pathname === "/api/production-batch-sku") {
+      if (request.method !== "POST") return json({ error: "Method not allowed" }, 405);
+      try {
+        return await saveProductionBatchSku(request, env, staff);
+      } catch (error) {
+        logWorkerEvent("error", "production_batch_sku_failed", { message: error?.message || "SKU link failed" });
+        return json({ error: "SKU code ချိတ်မရသေးပါ။ ပြန်စမ်းပါ။" }, 500);
       }
     }
 

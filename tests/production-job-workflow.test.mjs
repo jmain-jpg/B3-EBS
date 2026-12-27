@@ -159,7 +159,7 @@ test("Production shows ten wholesale units on one card and accepts only pending 
   batch[0].status = "done";
   batch[0].assignedProductCode = "F100";
   batch[1].status = "ready_for_code";
-  context.acceptProductionBatch(batch[2].id);
+  context.updateProductionBatchStatus(batch[2].id, "making");
   assert.equal(saves, 1);
   assert.equal(batch[0].status, "done");
   assert.equal(batch[1].status, "ready_for_code");
@@ -169,8 +169,16 @@ test("Production shows ten wholesale units on one card and accepts only pending 
   assert.match(list.innerHTML, /<details[^>]+data-production-batch[^>]*>[\s\S]*?F100/);
   assert.doesNotMatch(list.innerHTML.split("<details")[0], /F100/);
   assert.match(list.innerHTML, /data-production-open-stock="order-1"/);
-  context.acceptProductionBatch(batch[2].id);
+  context.updateProductionBatchStatus(batch[2].id, "making");
   assert.equal(saves, 1);
+  batch[0].status = "making";
+  delete batch[0].assignedProductCode;
+  context.renderProductionOrders();
+  assert.match(list.innerHTML, /data-ready-production-batch="order-0"/);
+  context.updateProductionBatchStatus(batch[0].id, "ready_for_code");
+  assert.equal(saves, 2);
+  assert.ok(batch.every((order) => order.status === "ready_for_code"));
+  assert.match(list.innerHTML, /data-production-batch-sku="order-0"/);
 });
 
 test("only legacy ready jobs without a voucher-item link can be marked done manually", async () => {
