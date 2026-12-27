@@ -53,7 +53,11 @@ test("a queued voucher and payment commit once, including stock and production c
     voucherCommit: { baseCursor: 10, existing: false, revision: "rev-1" },
     patch: { arrays: {
       sales: { upserts: [{ id: "sale-1", voucherNumber: "V-1", syncRevision: "rev-1",
-        items: [{ id: "line-1", type: "sku_stock", stockId: "stock-1", quantity: 1, skuCostAtSale: 1000 }],
+        items: [
+          { id: "line-1", type: "sku_stock", stockId: "stock-1", quantity: 1, skuCostAtSale: 1000 },
+          { id: "replaced-bouquet", quantity: 1, requiresCode: true },
+          { id: "completed-bouquet", quantity: 1, requiresCode: true },
+        ],
         payments: [{ id: "payment-1", amount: 5000 }] }] },
       stock: { upserts: [{ id: "stock-1", productCode: "S-1", itemType: "sku", quantityAvailable: 1 }] },
       productionOrders: { upserts: [{ id: "job-1", sourceSaleId: "sale-1", status: "new" }] },
@@ -99,6 +103,7 @@ test("a queued voucher and payment commit once, including stock and production c
   edit.voucherCommit = { baseCursor: version, existing: true, revision: "rev-3" };
   const editedSale = edit.patch.arrays.sales.upserts[0];
   editedSale.syncRevision = "rev-3";
+  editedSale.items = editedSale.items.filter((item) => item.id === "line-1");
   editedSale.items.push({ ...editedSale.items[0], id: "line-2" });
   const deliveryLine = { id: "delivery", type: "manual", description: "Deli", quantity: 1, requiresCode: false };
   editedSale.items.push(deliveryLine,
@@ -116,6 +121,7 @@ test("a queued voucher and payment commit once, including stock and production c
     return order.id;
   };
   const removedOrder = addOrder("delivery");
+  const replacedOrder = addOrder("replaced-bouquet", { status: "ready_for_code" });
   const keptOrders = [
     addOrder("done", { status: "done" }),
     addOrder("making", { status: "making" }),
@@ -123,6 +129,7 @@ test("a queued voucher and payment commit once, including stock and production c
     addOrder("linked", { assignedProductCode: "F123" }),
     addOrder("still-needed"),
     addOrder("delivery", { id: "manual-delivery-order" }),
+    addOrder("completed-bouquet", { status: "done" }),
   ];
   const orderRow = database.prepare("SELECT deleted, updated_at FROM app_entities WHERE section = 'productionOrders' AND entity_key = ?");
   const updateOrderVersion = database.prepare("UPDATE app_entities SET updated_at = ? WHERE section = 'productionOrders' AND entity_key = ?");
@@ -138,6 +145,9 @@ test("a queued voucher and payment commit once, including stock and production c
   assert.equal(stock(), 0);
   const removal = orderRow.get(removedOrder);
   assert.equal(removal.deleted, 1);
+  assert.equal(orderRow.get(replacedOrder).deleted, 1);
+  const archived = database.prepare("SELECT data FROM app_entities WHERE section = 'productionOrders' AND entity_key = ?").get(replacedOrder);
+  assert.equal(JSON.parse(archived.data).status, "ready_for_code");
   for (const id of keptOrders) assert.equal(orderRow.get(id).deleted, 0);
   const savedVoucher = JSON.parse(database.prepare("SELECT data FROM app_entities WHERE section = 'sales' AND entity_key = 'sale-1'").get().data);
   assert.deepEqual(savedVoucher.items.find((item) => item.id === "delivery"), deliveryLine);

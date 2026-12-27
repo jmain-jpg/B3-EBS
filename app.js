@@ -6111,7 +6111,7 @@ async function saveSale() {
     if (!await storeVoucherBeforeUpload(entry)) return;
   } else {
     if (!existingSale) state.sales.unshift(sale);
-    if (existingSale) removeObsoleteVoucherProductionOrders(sale);
+    if (existingSale) removeObsoleteVoucherProductionOrders(sale, beforeSale);
     productionOrders = addVoucherProductionOrders(sale);
     if (activeSaleDraftId) state.saleDrafts = state.saleDrafts.filter((draft) => draft.id !== activeSaleDraftId);
     saveState();
@@ -9796,14 +9796,17 @@ function openProductionOrderFromSale() {
   document.querySelector("#saleHomeProductionOrder")?.scrollIntoView({ behavior: "smooth", block: "start" });
 }
 
-function removeObsoleteVoucherProductionOrders(sale) {
+function removeObsoleteVoucherProductionOrders(sale, beforeSale) {
   const codeFreeItemIds = new Set((sale.items || [])
     .filter((item) => item.id && item.requiresCode === false && !item.productCode && !item.stockId)
     .map((item) => item.id));
-  if (!codeFreeItemIds.size) return;
+  const currentItemIds = new Set((sale.items || []).map((item) => item.id));
+  const removedItemIds = new Set((beforeSale?.items || []).filter((item) => !currentItemIds.has(item.id)).map((item) => item.id));
+  if (!codeFreeItemIds.size && !removedItemIds.size) return;
   state.productionOrders = state.productionOrders.filter((order) => !(
-    order.sourceSaleId === sale.id && codeFreeItemIds.has(order.sourceSaleItemId) &&
-    order.id === `prod-auto-${order.sourceSaleItemId}` && (order.status || "new") === "new" &&
+    order.sourceSaleId === sale.id && order.id === `prod-auto-${order.sourceSaleItemId}` &&
+    ((codeFreeItemIds.has(order.sourceSaleItemId) && (order.status || "new") === "new") ||
+      (removedItemIds.has(order.sourceSaleItemId) && ["new", "accepted", "making", "ready_for_code"].includes(order.status || "new"))) &&
     !order.linkedSaleId && !order.linkedSaleItemId && !order.assignedProductCode
   ));
 }

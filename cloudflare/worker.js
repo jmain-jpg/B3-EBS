@@ -455,12 +455,13 @@ async function writeEntityPatchData(patch, env, audit = {}, baseCursor = null, q
          ON CONFLICT(section, entity_key) DO UPDATE SET
            updated_at = excluded.updated_at,
            deleted = 1,
-           data = CASE WHEN app_entities.section = 'expenses' AND app_entities.data IS NOT NULL
+           data = CASE WHEN ?3 = 1 THEN app_entities.data
+             WHEN app_entities.section = 'expenses' AND app_entities.data IS NOT NULL
              THEN json_object('createdByStaffId', json_extract(app_entities.data, '$.createdByStaffId'),
                'createdBy', json_extract(app_entities.data, '$.createdBy'))
              ELSE NULL END
          WHERE app_entities.updated_at <= excluded.updated_at`
-      ).bind(section, String(entityKey)));
+      ).bind(section, String(entityKey), Number(section === "productionOrders" && Boolean(queuedSave))));
     });
   });
 
@@ -908,22 +909,31 @@ async function validateStaffPatch(patch, staff, env, accessCheck) {
 }
 
 async function withObsoleteProductionOrderDeletes(patch, env, sale) {
-  const itemIds = (Array.isArray(sale.items) ? sale.items : [])
+  if (!Array.isArray(sale.items)) return patch;
+  const itemIds = sale.items
     .filter((item) => item?.id && item.requiresCode === false && !item.productCode && !item.stockId)
     .map((item) => item.id);
-  if (!itemIds.length) return patch;
-  const { results } = await env.DB.prepare(`SELECT order_row.entity_key AS id
-    FROM json_each(?1) AS item
+  const { results } = await env.DB.prepare(`WITH obsolete AS (
+      SELECT value AS id, 0 AS removed FROM json_each(?1)
+      UNION ALL
+      SELECT json_extract(line.value, '$.id') AS id, 1 AS removed
+      FROM app_entities AS saved, json_each(saved.data, '$.items') AS line
+      WHERE saved.section = 'sales' AND saved.entity_key = ?2 AND saved.deleted = 0
+        AND json_extract(line.value, '$.id') NOT IN (SELECT value FROM json_each(?3))
+    )
+    SELECT order_row.entity_key AS id
+    FROM obsolete AS item
     JOIN app_entities AS order_row ON order_row.section = 'productionOrders'
-      AND order_row.entity_key = 'prod-auto-' || item.value
+      AND order_row.entity_key = 'prod-auto-' || item.id
     WHERE order_row.deleted = 0
       AND json_extract(order_row.data, '$.sourceSaleId') = ?2
-      AND json_extract(order_row.data, '$.sourceSaleItemId') = item.value
-      AND COALESCE(json_extract(order_row.data, '$.status'), 'new') = 'new'
+      AND json_extract(order_row.data, '$.sourceSaleItemId') = item.id
+      AND (COALESCE(json_extract(order_row.data, '$.status'), 'new') = 'new'
+        OR (item.removed = 1 AND json_extract(order_row.data, '$.status') IN ('accepted', 'making', 'ready_for_code')))
       AND COALESCE(json_extract(order_row.data, '$.linkedSaleId'), '') = ''
       AND COALESCE(json_extract(order_row.data, '$.linkedSaleItemId'), '') = ''
       AND COALESCE(json_extract(order_row.data, '$.assignedProductCode'), '') = ''`)
-    .bind(JSON.stringify(itemIds), sale.id).all();
+    .bind(JSON.stringify(itemIds), sale.id, JSON.stringify(sale.items.map((item) => item?.id).filter(Boolean))).all();
   if (!results.length) return patch;
   const orders = patch.arrays.productionOrders;
   const deletes = new Set(results.map((order) => order.id));
