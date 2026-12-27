@@ -202,9 +202,10 @@ test("a queued voucher and payment commit once, including stock and production c
   };
   const wholesale = seedBatch("wholesale", 10);
   const fromInventory = seedBatch("from-inventory", 2);
-  const producedSku = { orderId: "prod-auto-wholesale-0", code: "choc-10", mode: "produce", unitCost: 800 };
+  const producedSku = { orderId: "prod-auto-wholesale-0", code: "choc-10", mode: "produce", unitCost: 800,
+    create: true, category: "လက်ကား", description: "Chocolate SKU", productionDate: "2026-12-26", salePrice: 2500 };
   assert.equal((await post("/api/production-batch-sku", producedSku)).status, 401);
-  assert.equal((await submitSku({ ...producedSku, mode: "stock" })).status, 409);
+  assert.equal((await submitSku({ ...producedSku, create: false, mode: "stock" })).status, 409);
   assert.equal(readEntity("productionOrders", "prod-auto-wholesale-0").status, "ready_for_code");
   const linked = await submitSku(producedSku);
   assert.equal(linked.status, 200, await linked.clone().text());
@@ -212,13 +213,21 @@ test("a queued voucher and payment commit once, including stock and production c
   const sku = readEntity("stock", "CHOC-10");
   assert.equal(sku.quantityTotal, 10);
   assert.equal(sku.quantityAvailable, 0);
+  assert.equal(sku.description, "Chocolate SKU");
   assert.equal(sku.skuStockChanges[0].quantity, 10);
   const linkedSale = readEntity("sales", wholesale.id);
+  assert.equal(linkedSale.items.length, 1);
+  assert.equal(linkedSale.items[0].quantity, 10);
+  assert.equal(linkedSale.items[0].price, 25000);
   assert.ok(linkedSale.items.every((item) => item.stockId === sku.id && item.productCode === "CHOC-10" && item.skuCostAtSale === 800));
   assert.equal(linkedSale.productionCost, 8000);
   assert.equal(linkedSale.totalPrice, wholesale.totalPrice);
   assert.deepEqual(linkedSale.payments, wholesale.payments);
-  assert.ok(wholesale.items.every((item) => readEntity("productionOrders", `prod-auto-${item.id}`).status === "done"));
+  for (const item of wholesale.items) {
+    const order = readEntity("productionOrders", `prod-auto-${item.id}`);
+    assert.equal(order.status, "done");
+    assert.equal(order.linkedSaleItemId, linkedSale.items[0].id);
+  }
   assert.deepEqual(await (await submitSku(producedSku)).json(), { code: "CHOC-10", quantity: 10 });
   assert.equal(readEntity("stock", "CHOC-10").quantityTotal, 10);
   assert.equal((await submitSku({ ...producedSku, code: "CHOC-OTHER" })).status, 409);
@@ -230,6 +239,8 @@ test("a queued voucher and payment commit once, including stock and production c
   assert.equal(readEntity("stock", "ON-HAND").quantityAvailable, 1);
   assert.equal(readEntity("stock", "ON-HAND").quantityTotal, 8);
   const stockSale = readEntity("sales", fromInventory.id);
+  assert.equal(stockSale.items.length, 1);
+  assert.equal(stockSale.items[0].quantity, 2);
   assert.equal(stockSale.productionCost, 2200);
   assert.equal(stockSale.items[0].skuInventoryUnitCostAtSale, 1098);
   assert.ok(stockSale.items.every((item) => item.productCode === "ON-HAND"));

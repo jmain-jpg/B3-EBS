@@ -953,9 +953,16 @@ async function saveProductionBatchSku(request, env, staff) {
   const input = await request.json().catch(() => null);
   const code = typeof input?.code === "string" ? input.code.trim().toUpperCase() : "";
   const produced = input?.mode === "produce";
+  const create = input?.create === true;
+  const category = create ? purchaseText(input.category, 80) : "လက်ကား";
+  const description = create ? purchaseText(input.description) : "";
   if (typeof input?.orderId !== "string" || !input.orderId || input.orderId.length > 128 || !code || code.length > 80 ||
       (!produced && input.mode !== "stock") || (produced && (!Number.isSafeInteger(input.unitCost) || input.unitCost < 0))) {
     return json({ error: "SKU code နှင့် တစ်ခုရင်းဈေးကို စစ်ပါ။" }, 400);
+  }
+  if (create && (!produced || !category || category === "ငွေသား" || !description ||
+      !validPurchaseDate(input.productionDate) || !Number.isSafeInteger(input.salePrice) || input.salePrice < 0)) {
+    return json({ error: "SKU အသစ်အတွက် အမျိုးအစား၊ ရက်စွဲနဲ့ ဈေးနှုန်းကို စစ်ပါ။" }, 400);
   }
   const cursor = await currentDataVersion(env);
   const getEntity = async (section, id) => parseStoredJson((await env.DB.prepare(
@@ -982,13 +989,15 @@ async function saveProductionBatchSku(request, env, staff) {
   const itemIds = new Set(orders.map((job) => job.sourceSaleItemId));
   const lines = (sale?.items || []).filter((item) => itemIds.has(item.id));
   if (itemIds.size !== quantity || lines.length !== quantity ||
-      new Set(lines.map((line) => String(line.description || "").trim())).size !== 1 || lines.some((line) =>
+      new Set(lines.map((line) => String(line.description || "").trim())).size !== 1 ||
+      new Set(lines.map((line) => Number(line.price))).size !== 1 || lines.some((line) =>
     Number(line.quantity) !== 1 || line.requiresCode !== true || line.stockId || line.productCode)) {
     return json({ error: "Voucher ထဲက Code Pending item တွေကို ပြန်စစ်ပါ။" }, 409);
   }
   const stockRows = await env.DB.prepare(`SELECT entity_key, data FROM app_entities
     WHERE section = 'stock' AND deleted = 0 AND upper(trim(entity_key)) = ?`).bind(code).all();
   const stock = parseStoredJson(stockRows.results[0]?.data);
+  if (create && stockRows.results.length) return json({ error: "ဒီ SKU code ရှိပြီးသားပါ။ Code အသစ် ရွေးပါ။" }, 409);
   if (stockRows.results.length > 1 || (stock && (!stock.id || stock.productCode !== stockRows.results[0].entity_key ||
     stock.itemType !== "sku" || stock.trackQuantity === false || stock.category?.trim() === "ငွေသား" ||
     stock.inventoryLocation === "pending" || stock.status === "reserved")) || (!stock && !produced)) {
@@ -1002,7 +1011,9 @@ async function saveProductionBatchSku(request, env, staff) {
   }
   const now = new Date();
   const timestamp = now.toISOString();
-  const date = new Date(now.getTime() + 390 * 60000).toISOString().slice(0, 10);
+  const today = new Date(now.getTime() + 390 * 60000).toISOString().slice(0, 10);
+  const date = create ? input.productionDate : today;
+  if (date > today) return json({ error: "ထုတ်လုပ်ရက်ကို ယနေ့ သို့မဟုတ် ယခင်ရက် ရွေးပါ။" }, 400);
   const existingCost = Number(stock?.unitCost ?? stock?.productionCost ?? 0);
   const unitCost = produced ? input.unitCost : Number.isInteger(existingCost) ? existingCost : Math.round(existingCost / 10) * 10;
   const inventoryCost = produced ? unitCost : Number(stock?.skuAverageUnitCost ?? existingCost);
@@ -1011,8 +1022,9 @@ async function saveProductionBatchSku(request, env, staff) {
   }
   const nextStock = stock || {
     id: `stock-${crypto.randomUUID()}`, productCode: code, itemType: "sku", trackQuantity: true, inventoryLocation: "shop",
-    category: "လက်ကား", subCategory: "", paperColor: "-", description: lines[0].description || code,
-    salePrice: Number(lines[0].unitPrice ?? lines[0].price ?? 0), createdAt: timestamp, createdBy: staff.name,
+    category, subCategory: create ? purchaseText(input.subCategory, 80) : "", paperColor: "-",
+    description: description || lines[0].description || code,
+    salePrice: create ? input.salePrice : Number(lines[0].unitPrice ?? lines[0].price ?? 0), createdAt: timestamp, createdBy: staff.name,
   };
   if (produced) {
     // This run is allocated to its voucher immediately. The cost of units already on hand stays intact.
@@ -1028,16 +1040,18 @@ async function saveProductionBatchSku(request, env, staff) {
   const previousCost = lines.reduce((sum, line) =>
     sum + Number(line.pendingBouquetCash || line.unitCost || line.cost || 0), 0);
   const voucherCost = Number(sale.productionCost ?? sale.items.reduce((sum, line) => sum + Number(line.cost || 0), 0));
-  for (const line of lines) {
-    Object.assign(line, { type: "sku_stock", stockId: nextStock.id, productCode: nextStock.productCode,
-      skuCostAtSale: unitCost, skuInventoryUnitCostAtSale: inventoryCost, unitCost, cost: unitCost,
-      pendingBouquetCash: 0, costSource: "sku-at-sale" });
-  }
+  const firstLine = lines[0];
+  const price = lines.reduce((sum, line) => sum + Number(line.price || 0), 0);
+  Object.assign(firstLine, { type: "sku_stock", stockId: nextStock.id, productCode: nextStock.productCode,
+    productionBatchId: order.productionBatchId, quantity, price, unitPrice: price / quantity,
+    skuCostAtSale: unitCost, skuInventoryUnitCostAtSale: inventoryCost, unitCost, cost: unitCost * quantity,
+    pendingBouquetCash: 0, costSource: "sku-at-sale" });
+  sale.items = sale.items.filter((line) => !itemIds.has(line.id) || line === firstLine);
   sale.productionCost = Math.max(0, voucherCost - previousCost) + unitCost * quantity;
   sale.updatedAt = timestamp;
   for (const job of orders) {
     Object.assign(job, { status: "done", completedAt: job.completedAt || timestamp, updatedAt: timestamp,
-      assignedProductCode: nextStock.productCode, linkedSaleId: sale.id, linkedSaleItemId: job.sourceSaleItemId,
+      assignedProductCode: nextStock.productCode, linkedSaleId: sale.id, linkedSaleItemId: firstLine.id,
       codeAssignedAt: timestamp, codeAssignedBy: staff.name, batchSkuMode: input.mode,
       ...(produced ? { batchSkuUnitCost: unitCost } : {}),
       statusHistory: [...(job.statusHistory || []), {

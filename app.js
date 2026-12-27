@@ -236,6 +236,7 @@ let salePaymentDraft = [];
 let currentSaleNote = "";
 let editingProductionOrderId = "";
 let linkingProductionOrderId = "";
+let productionBatchStock = null;
 let activeReceivableSaleId = "";
 let sharedSyncReady = false;
 let sharedSyncSaving = false;
@@ -790,7 +791,32 @@ function saleItemRequiresCode(item) {
 
 function saleItemCodeText(item) {
   if (item.productCode) return item.productCode;
+  if (item.batchCodeCount) return `Code ${item.batchCodeCount} မျိုး`;
   return saleItemRequiresCode(item) ? "Code Pending" : "Code မလို";
+}
+
+function voucherItemGroups(items, orders = [], saleId = "") {
+  const batchByItem = new Map(orders
+    .filter((order) => saleId && order.sourceSaleId === saleId && order.productionBatchId)
+    .map((order) => [order.sourceSaleItemId, order.productionBatchId]));
+  const groups = new Map();
+  for (const item of items || []) {
+    const key = item.productionBatchId || batchByItem.get(item.id) || item.id;
+    if (!groups.has(key)) groups.set(key, []);
+    groups.get(key).push(item);
+  }
+  return [...groups.values()].map((members) => {
+    const first = members[0];
+    if (members.length === 1) return { item: first, members };
+    const codes = new Set(members.map((item) => item.productCode).filter(Boolean));
+    const quantity = members.reduce((sum, item) => sum + Number(item.quantity || 1), 0);
+    const price = members.reduce((sum, item) => sum + Number(item.price || 0), 0);
+    const cost = members.reduce((sum, item) => sum + Number(item.cost || 0), 0);
+    const hasPending = members.some((item) => !item.productCode && saleItemRequiresCode(item));
+    return { members, item: { ...first, quantity, price, unitPrice: price / quantity, cost,
+      productCode: !hasPending && codes.size === 1 ? [...codes][0] : "",
+      batchCodeCount: hasPending ? 0 : codes.size, requiresCode: hasPending } };
+  });
 }
 
 function renderVoucherItemSummary(items) {
@@ -2979,7 +3005,7 @@ function renderStockCashValueField() {
   els.stockCashValueField.hidden = !isCashBouquet;
   const wholesaleCashInput = form.wholesaleCashPerUnit;
   if (wholesaleCashInput) {
-    const showWholesaleCash = isSku && form.category.value.trim() === "လက်ကား";
+    const showWholesaleCash = isSku && !productionBatchStock && form.category.value.trim() === "လက်ကား";
     wholesaleCashInput.closest("label").hidden = !showWholesaleCash;
     wholesaleCashInput.disabled = !showWholesaleCash;
     if (!showWholesaleCash) wholesaleCashInput.value = "";
@@ -3060,7 +3086,7 @@ function renderStockEntryMode() {
   form.querySelector("[data-bouquet-add-ons]").disabled = mode !== "floral";
   form.florist.required = mode === "floral";
   form.quantity.required = mode === "sku";
-  els.stockDateLabel.innerHTML = `${mode === "sku" ? "ဝယ်ယူသည့်ရက်" : "ထုတ်လုပ်သည့်ရက်"} <span class="req">*</span>`;
+  els.stockDateLabel.innerHTML = `${mode === "sku" && !productionBatchStock ? "ဝယ်ယူသည့်ရက်" : "ထုတ်လုပ်သည့်ရက်"} <span class="req">*</span>`;
   form.productCode.placeholder = mode === "sku" ? "BB-001 / DOLL-01" : "FS-0001";
   if (mode === "sku") form.productCode.setAttribute("list", "stockSkuOptions");
   else form.productCode.removeAttribute("list");
@@ -3089,6 +3115,7 @@ function showSkuRestockHint(item) {
 }
 
 function autofillExistingSku() {
+  if (productionBatchStock) return;
   if ((els.stockMode.value || "floral") !== "sku") return;
   const item = existingSkuForCode();
   showSkuRestockHint(item);
@@ -3239,6 +3266,7 @@ function showView(nextView = requestedView(), { render = true } = {}) {
   if (!currentStaff()) return;
   const requestedMenuView = inventoryMenuView(nextView);
   const view = canOpenView(requestedMenuView) ? requestedMenuView : firstAllowedView();
+  if (view !== "stock" && activeRenderView === "stock" && productionBatchStock) cancelProductionCodeEntry();
   const purchaseDialog = document.querySelector("#purchaseDetails");
   if (view !== "purchase" && purchaseDialog?.open) purchaseDialog.close();
   const sectionView = ["stock-inventory", "shop-inventory"].includes(view) ? "inventory" : view;
@@ -4473,6 +4501,7 @@ function describeSaleChanges(beforeSale, sale, addedPayments = []) {
 
 async function addStock(form) {
   if (!hasPermission("stock")) return;
+  if (productionBatchStock) return saveNewProductionBatchSku(form);
   const submitButton = form.querySelector('button[type="submit"]');
   const productionTimestamp = new Date().toISOString();
   const mode = form.stockMode.value || "floral";
@@ -5686,65 +5715,81 @@ function renderSaleItems() {
   const invalidDiscount = discount > subtotal;
   els.saleDiscountAmount.setCustomValidity(invalidDiscount ? "Discount က Subtotal ထက် မများရပါ" : "");
 
-  els.saleItemList.innerHTML = saleItems.length
-    ? saleItems
-        .map(
-          (item, index) => {
-            const codeValue = item.productCode || "";
-            const needsCode = saleItemRequiresCode(item);
-            const productionOrder = productionOrderForSaleItem(item);
-            const canAttachPhotos = needsCode && !codeValue && productionOrder?.status !== "done";
-            const photoCount = (item.productionPhotos ?? productionOrder?.photos ?? []).length;
-            const loadingPhotos = loadingSaleProductionPhotos.has(item);
-            const codeLabel = item.productCode
-              ? `<strong>${escapeHtml(item.productCode)}</strong>${item.moveToShopOnSale ? `<span class="pending-stock-move-badge">ဆိုင်သို့ရွှေ့မည်</span>` : ""}`
-              : needsCode
-                ? `<span class="pending-code">Code Pending</span>`
-                : `<span class="no-code-needed">Code မလို</span>`;
-            return `
-            <tr>
-              <td>${index + 1}</td>
-              <td>
-                <div class="code-link-cell">
-                  ${codeLabel}
-                  ${canAttachPhotos ? `<div class="row-actions sale-production-photos">
-                    <button type="button" class="button ghost tiny-button" data-sale-production-photos="${escapeHtml(item.id)}" ${loadingPhotos ? "disabled" : ""}>
-                      ${loadingPhotos ? "ပုံချုံ့နေသည်…" : photoCount ? `ပုံ ${photoCount} ပုံ · ပြောင်းမယ်` : "+ ပုံတွဲမယ်"}
-                    </button>
-                    ${photoCount && !loadingPhotos ? `<button type="button" class="text-button" data-clear-sale-production-photos="${escapeHtml(item.id)}">ပုံဖယ်မယ်</button>` : ""}
-                  </div>` : ""}
-                  ${
-                    needsCode
-                      ? `<div class="code-link-row">
-                          <input value="${escapeHtml(codeValue)}" placeholder="Code ရရင်ထည့်" data-link-stock-code="${item.id}" />
-                          <button class="button secondary tiny-button" type="button" data-link-sale-item="${item.id}">Link</button>
-                        </div>`
-                      : ""
-                  }
-                  ${
-                    productionOrder
-                      ? productionOrderBadge(productionOrder)
-                      : needsCode && !codeValue
-                        ? `<small class="muted">Voucher သိမ်းရင် Production တင်မယ်</small>`
-                        : ""
-                  }
-                </div>
-              </td>
-              <td>${escapeHtml(item.description)}</td>
-              <td>${item.quantity || 1}</td>
-              <td><strong>${money(item.price)}</strong></td>
-              <td><strong>${money(item.cost)}</strong><br>${saleItemCostLabel(item)}</td>
-              <td>
-                <div class="row-actions">
-                  <button class="button secondary tiny-button" type="button" data-edit-sale-item="${item.id}">Edit</button>
-                  <button class="icon-button danger" type="button" data-remove-sale-item="${item.id}" title="Remove item">${lucideMarkup("trash-2")}</button>
-                </div>
-              </td>
-            </tr>
-          `;
+  const renderRow = (item, index) => {
+    const codeValue = item.productCode || "";
+    const needsCode = saleItemRequiresCode(item);
+    const productionOrder = productionOrderForSaleItem(item);
+    const canAttachPhotos = needsCode && !codeValue && productionOrder?.status !== "done";
+    const photoCount = (item.productionPhotos ?? productionOrder?.photos ?? []).length;
+    const loadingPhotos = loadingSaleProductionPhotos.has(item);
+    const codeLabel = item.productCode
+      ? `<strong>${escapeHtml(item.productCode)}</strong>${item.moveToShopOnSale ? `<span class="pending-stock-move-badge">ဆိုင်သို့ရွှေ့မည်</span>` : ""}`
+      : needsCode
+        ? `<span class="pending-code">Code Pending</span>`
+        : `<span class="no-code-needed">Code မလို</span>`;
+    return `
+    <tr>
+      <td>${index + 1}</td>
+      <td>
+        <div class="code-link-cell">
+          ${codeLabel}
+          ${canAttachPhotos ? `<div class="row-actions sale-production-photos">
+            <button type="button" class="button ghost tiny-button" data-sale-production-photos="${escapeHtml(item.id)}" ${loadingPhotos ? "disabled" : ""}>
+              ${loadingPhotos ? "ပုံချုံ့နေသည်…" : photoCount ? `ပုံ ${photoCount} ပုံ · ပြောင်းမယ်` : "+ ပုံတွဲမယ်"}
+            </button>
+            ${photoCount && !loadingPhotos ? `<button type="button" class="text-button" data-clear-sale-production-photos="${escapeHtml(item.id)}">ပုံဖယ်မယ်</button>` : ""}
+          </div>` : ""}
+          ${
+            needsCode
+              ? `<div class="code-link-row">
+                  <input value="${escapeHtml(codeValue)}" placeholder="Code ရရင်ထည့်" data-link-stock-code="${item.id}" />
+                  <button class="button secondary tiny-button" type="button" data-link-sale-item="${item.id}">Link</button>
+                </div>`
+              : ""
           }
-        )
-        .join("")
+          ${
+            productionOrder
+              ? productionOrderBadge(productionOrder)
+              : needsCode && !codeValue
+                ? `<small class="muted">Voucher သိမ်းရင် Production တင်မယ်</small>`
+                : ""
+          }
+        </div>
+      </td>
+      <td>${escapeHtml(item.description)}</td>
+      <td>${item.quantity || 1}</td>
+      <td><strong>${money(item.price)}</strong></td>
+      <td><strong>${money(item.cost)}</strong><br>${saleItemCostLabel(item)}</td>
+      <td>
+        <div class="row-actions">
+          <button class="button secondary tiny-button" type="button" data-edit-sale-item="${item.id}">Edit</button>
+          <button class="icon-button danger" type="button" data-remove-sale-item="${item.id}" title="Remove item">${lucideMarkup("trash-2")}</button>
+        </div>
+      </td>
+    </tr>
+  `;
+  };
+  const openGroups = new Set([...els.saleItemList.querySelectorAll("[data-sale-batch-toggle][aria-expanded='true']")]
+    .map((button) => button.dataset.saleBatchToggle));
+  const groups = voucherItemGroups(saleItems, state.productionOrders, editingSaleId);
+  els.saleItemList.innerHTML = groups.length
+    ? groups.map(({ item, members }, index) => {
+      if (members.length === 1) return renderRow(item, index);
+      const id = escapeHtml(item.id);
+      const open = openGroups.has(item.id);
+      return `<tr>
+        <td>${index + 1}</td><td>${escapeHtml(saleItemCodeText(item))}</td>
+        <td>${escapeHtml(item.description)}</td><td>${item.quantity}</td>
+        <td><strong>${money(item.price)}</strong></td><td><strong>${money(item.cost)}</strong></td>
+        <td><button class="button secondary tiny-button" type="button" data-sale-batch-toggle="${id}"
+          aria-expanded="${open}" aria-controls="sale-batch-${id}">အသေးစိတ်</button></td>
+      </tr>
+      <tr id="sale-batch-${id}"${open ? "" : " hidden"}><td colspan="7">
+        <table aria-label="လက်ကား Item အသေးစိတ်"><tbody>
+          ${members.map((member, index) => renderRow(member, index)).join("")}
+        </tbody></table>
+      </td></tr>`;
+    }).join("")
     : `<tr><td colspan="7"><div class="empty">Voucher item မထည့်ရသေးပါ</div></td></tr>`;
   renderSalePaymentLines();
 }
@@ -6385,7 +6430,7 @@ function renderVoucherHistory() {
   els.voucherHistoryList.innerHTML = rows.length
     ? rows
         .map((sale) => {
-          const items = sale.items || [];
+          const items = voucherItemGroups(sale.items, state.productionOrders, sale.id).map(({ item }) => item);
           const descriptions = renderVoucherItemSummary(items);
           const itemPreview = items.slice(0, 2).map((item) => item.description || item.productCode || "အမည်မရှိ").join(" · ");
           const paidTotal = salePaid(sale);
@@ -9841,6 +9886,7 @@ function addVoucherProductionOrders(sale, workspace = state) {
     const pieces = quantity === 1 ? [item] : Array.from({ length: quantity }, (_, index) => ({
       ...item,
       id: index === 0 ? item.id : uid("item"),
+      productionBatchId: batchId,
       quantity: 1,
       price: unitPrice,
       cost: unitCost,
@@ -10267,6 +10313,11 @@ async function startProductionCodeEntry(orderId) {
 
 function cancelProductionCodeEntry({ resetForm = true } = {}) {
   linkingProductionOrderId = "";
+  productionBatchStock = null;
+  els.stockModeSwitch.hidden = false;
+  els.stockForm.quantity.readOnly = false;
+  els.stockForm.unitCost.required = false;
+  els.stockForm.inventoryLocation.disabled = false;
   els.productionCodeEntryBanner.hidden = true;
   els.productionCodeEntryTitle.textContent = "Production Order အတွက် Code ထုတ်နေသည်";
   els.productionCodeEntryDescription.textContent = "";
@@ -12093,8 +12144,8 @@ function openPaymentHistoryModal(saleId, editPayments = false) {
     )
     .join("");
 
-  const itemRows = (sale.items || [])
-    .map((item) => {
+  const itemRows = voucherItemGroups(sale.items, state.productionOrders, sale.id)
+    .map(({ item }) => {
       const order = productionOrderForSaleItem(item, sale.voucherNumber, sale.id);
       const description = `${escapeHtml(saleItemCodeText(item))} - ${escapeHtml(item.description)} (${escapeHtml(item.quantity || 1)})`;
       return order ? `${description}<br>${productionOrderBadge(order)}` : description;
@@ -14030,12 +14081,12 @@ initializeBouquetAddOns(els.stockEditForm);
 
 els.stockCategory.addEventListener("change", () => {
   renderSubcategories();
-  if ((els.stockMode.value || "floral") === "floral") forceAutoProductCode();
+  if ((els.stockMode.value || "floral") === "floral" || productionBatchStock) forceAutoProductCode();
   renderStockCashValueField();
 });
 els.stockCategory.addEventListener("input", () => {
   renderSubcategories();
-  if ((els.stockMode.value || "floral") === "floral") forceAutoProductCode();
+  if ((els.stockMode.value || "floral") === "floral" || productionBatchStock) forceAutoProductCode();
   renderStockCashValueField();
 });
 els.stockForm.productionDate.addEventListener("change", renderStockCashValueField);
@@ -14046,7 +14097,7 @@ els.stockForm.addEventListener("input", ({ target, currentTarget }) => {
 });
 els.stockModeSwitch.addEventListener("click", (event) => {
   const button = event.target.closest("[data-stock-entry-mode]");
-  if (!button) return;
+  if (!button || productionBatchStock) return;
   if (linkingProductionOrderId && button.dataset.stockEntryMode !== "floral") {
     alert("Production order code ကို အရင်ပန်းစည်း Stock ပုံစံနဲ့ ထုတ်ပေးပါ");
     return;
@@ -14249,6 +14300,12 @@ function openProductionBatchSku(orderId) {
   if (orders.length < 2 || orders.some((entry) => entry.status !== "ready_for_code")) return;
   productionSkuOrderId = orderId;
   productionSkuForm.reset();
+  const skuOptions = state.stock.filter((item) => isQuantityTrackedSku(item) &&
+    item.trackQuantity !== false && isShopInventoryItem(item) && item.status !== "reserved")
+    .sort((a, b) => a.productCode.localeCompare(b.productCode, undefined, { numeric: true }))
+    .map((item) => ({ value: item.productCode,
+      label: `${item.productCode} · ${item.description} · လက်ကျန် ${item.quantityAvailable ?? 0}` }));
+  populateSelect(productionSkuForm.elements.code, skuOptions, "SKU ရွေးပါ");
   renderProductionSkuCost();
   document.querySelector("#productionSkuSummary").textContent = `${order.voucherNumber} · ${order.items?.[0]?.description || order.requirement || ""} · Qty ${orders.length}`;
   document.querySelector("#productionSkuStatus").hidden = true;
@@ -14257,6 +14314,85 @@ function openProductionBatchSku(orderId) {
 
 productionSkuForm.elements.mode.addEventListener("change", renderProductionSkuCost);
 document.querySelector("#productionSkuCancel").addEventListener("click", () => productionSkuDialog.close());
+document.querySelector("#productionSkuNew").addEventListener("click", () => {
+  const order = state.productionOrders.find((entry) => entry.id === productionSkuOrderId);
+  const key = order && productionOrderBatchKey(order);
+  if (!key || !canOpenView("stock")) {
+    const status = document.querySelector("#productionSkuStatus");
+    status.hidden = false;
+    status.textContent = "SKU အသစ်ထုတ်ရန် Stock page access လိုပါတယ်။";
+    return;
+  }
+  const orders = state.productionOrders.filter((entry) => productionOrderBatchKey(entry) === key);
+  if (orders.length < 2 || orders.some((entry) => entry.status !== "ready_for_code")) return;
+  const sale = state.sales.find((entry) => entry.id === order.sourceSaleId);
+  const line = sale?.items?.find((item) => item.id === order.sourceSaleItemId);
+  productionSkuDialog.close();
+  cancelProductionCodeEntry();
+  productionBatchStock = { orderId: order.id };
+  editingStockId = "";
+  const form = els.stockForm;
+  els.stockMode.value = "sku";
+  renderDropdowns("stock");
+  els.stockCategory.value = state.categories.some((entry) => entry.name === "လက်ကား") ? "လက်ကား" : "";
+  renderSubcategories();
+  forceAutoProductCode();
+  form.description.value = line?.description || order.requirement || "";
+  form.salePrice.value = Number(line?.unitPrice ?? line?.price ?? 0) || "";
+  form.productionDate.value = yangonCalendarDate();
+  form.quantity.value = String(orders.length);
+  form.quantity.readOnly = true;
+  form.unitCost.required = true;
+  form.inventoryLocation.value = "shop";
+  form.inventoryLocation.disabled = true;
+  els.stockModeSwitch.hidden = true;
+  els.productionCodeEntryBanner.hidden = false;
+  els.productionCodeEntryTitle.textContent = `SKU အသစ် · ${order.voucherNumber} · Qty ${orders.length}`;
+  els.productionCodeEntryDescription.textContent = form.description.value;
+  els.productionCodeEntryMessage.textContent = "သိမ်းလိုက်ရင် ဒီအစုကို SKU တစ်ခုတည်းနဲ့ Voucher မှာ ချိတ်ပေးမယ်။";
+  els.stockStatus.textContent = "";
+  renderStockEntryMode();
+  goToView("stock");
+});
+
+async function linkProductionBatchSku(request) {
+  if (!await flushSharedStateSave()) throw new Error("Cloud Sync ပြီးမှ ပြန်စမ်းပါ။");
+  const response = await fetch("/api/production-batch-sku", {
+    method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(request), signal: AbortSignal.timeout(15000),
+  });
+  const result = await response.json();
+  if (!response.ok) throw new Error(result.error || "SKU code ချိတ်မရသေးပါ။");
+  voucherPageResult = null;
+  await pullSharedStateAndReschedule();
+  return result;
+}
+
+function showProductionBatchSkuSaved(result) {
+  showActionNotice({ type: "success", title: `${result.code} · Qty ${result.quantity}`,
+    message: "Voucher နဲ့ SKU ချိတ်ပြီး Production အစုကို Done မှတ်လိုက်ပါပြီ။" });
+}
+
+async function saveNewProductionBatchSku(form) {
+  const button = form.querySelector('button[type="submit"]');
+  if (!productionBatchStock || button.disabled) return;
+  const request = { orderId: productionBatchStock.orderId, code: form.productCode.value, mode: "produce", create: true,
+    description: form.description.value, category: form.category.value, subCategory: form.subCategory.value,
+    salePrice: Number(form.salePrice.value || 0), unitCost: Number(form.unitCost.value), productionDate: form.productionDate.value };
+  button.disabled = true;
+  els.stockStatus.textContent = "Cloud သို့ SKU သိမ်းနေသည်…";
+  try {
+    const result = await linkProductionBatchSku(request);
+    cancelProductionCodeEntry();
+    goToView("production");
+    showProductionBatchSkuSaved(result);
+  } catch (error) {
+    els.stockStatus.textContent = error?.message || "Cloud ချိတ်ဆက်မှု စစ်ပြီး ပြန်စမ်းပါ။";
+  } finally {
+    button.disabled = false;
+  }
+}
+
 productionSkuForm.addEventListener("submit", async (event) => {
   event.preventDefault();
   const status = document.querySelector("#productionSkuStatus");
@@ -14269,17 +14405,9 @@ productionSkuForm.addEventListener("submit", async (event) => {
   status.hidden = false;
   status.textContent = "Cloud သို့ သိမ်းနေသည်…";
   try {
-    if (!await flushSharedStateSave()) throw new Error("Cloud Sync ပြီးမှ ပြန်စမ်းပါ။");
-    const response = await fetch("/api/production-batch-sku", {
-      method: "POST", headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(request), signal: AbortSignal.timeout(15000),
-    });
-    const result = await response.json();
-    if (!response.ok) throw new Error(result.error || "SKU code ချိတ်မရသေးပါ။");
+    const result = await linkProductionBatchSku(request);
     productionSkuDialog.close();
-    await pullSharedStateAndReschedule();
-    showActionNotice({ type: "success", title: `${result.code} · Qty ${result.quantity}`,
-      message: "Voucher နဲ့ SKU ချိတ်ပြီး Production အစုကို Done မှတ်လိုက်ပါပြီ။" });
+    showProductionBatchSkuSaved(result);
   } catch (error) {
     status.textContent = error?.message || "Cloud ချိတ်ဆက်မှု စစ်ပြီး ပြန်စမ်းပါ။";
   } finally {
@@ -14422,6 +14550,13 @@ els.voucherPaymentDetails.addEventListener("click", (event) => {
 });
 
 els.saleItemList.addEventListener("click", (event) => {
+  const batchToggle = event.target.closest("[data-sale-batch-toggle]");
+  if (batchToggle) {
+    const details = document.getElementById(batchToggle.getAttribute("aria-controls"));
+    details.hidden = !details.hidden;
+    batchToggle.setAttribute("aria-expanded", String(!details.hidden));
+    return;
+  }
   const photoButton = event.target.closest("[data-sale-production-photos]");
   if (photoButton) {
     els.saleProductionPhotos.dataset.itemId = photoButton.dataset.saleProductionPhotos;

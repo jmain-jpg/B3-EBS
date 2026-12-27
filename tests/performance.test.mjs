@@ -940,7 +940,8 @@ test('voucher history cards show item lines and retain payments from other dates
   const sale={
     id:'sale-2688',voucherNumber:'2688',saleDate:'2026-09-03',salePerson:'Ei San',
     totalPrice:345000,fulfillmentDate:'2026-09-03',fulfillmentStatus:'delivered',
-    items:[{description:'Rose bouquet',productCode:'M1296',quantity:2,unitPrice:75000,price:150000}],
+    items:['rose-one','rose-two'].map(id=>({id,productionBatchId:'rose-one',description:'Rose bouquet',
+      productCode:'M1296',quantity:1,unitPrice:75000,price:75000})),
     payments:[{id:'payment-2688',paymentDate:'2026-09-04',paymentType:'KBZPay',amount:345000,kind:'initial'}],
   };
   const els={
@@ -948,7 +949,7 @@ test('voucher history cards show item lines and retain payments from other dates
     voucherHistoryPaymentType:{value:'all'},voucherHistorySort:{value:'date-desc'},
     voucherHistoryList:{innerHTML:''},voucherHistoryTitle:{},personalVoucherList:{},voucherHistoryWorkspace:{},
   };
-  const ctx=context(['renderVoucherHistory','renderVoucherItemSummary','voucherMatchesPaymentType'],{
+  const ctx=context(['renderVoucherHistory','renderVoucherItemSummary','voucherMatchesPaymentType','voucherItemGroups'],{
     els,state:{sales:[sale]},currentStaff:()=>({role:'admin'}),isPersonalSaleAccount:()=>false,
     saleItemCodeText:item=>item.productCode,salePaid:s=>s.payments.reduce((sum,p)=>sum+p.amount,0),
     saleBalance:s=>s.totalPrice-s.payments.reduce((sum,p)=>sum+p.amount,0),byDateDesc:()=>0,
@@ -964,6 +965,7 @@ test('voucher history cards show item lines and retain payments from other dates
   assert.match(summary,/Rose bouquet/);
   assert.doesNotMatch(summary,/M1296|Received Payments/);
   assert.match(els.voucherHistoryList.innerHTML,/Rose bouquet[\s\S]*M1296 · 75000 MMK × 2[\s\S]*150000 MMK/);
+  assert.equal(els.voucherHistoryList.innerHTML.match(/<li class="voucher-history-item">/g).length,1);
   assert.match(els.voucherHistoryList.innerHTML,/<details class="voucher-history-payment-records">/);
   assert.match(els.voucherHistoryList.innerHTML,/<details class="voucher-history-details">/);
   assert.match(els.voucherHistoryList.innerHTML,/2026-09-04 · KBZPay/);

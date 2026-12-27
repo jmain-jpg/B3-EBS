@@ -111,11 +111,26 @@ export async function readVoucherPage(db, staff, params) {
                   NULLIF(json_extract(data, '$.paymentType'), ''), 'Cash'), ' ') FROM json_each(payments) AS p), '')
        ), ?3) > 0)
      )
-     SELECT data FROM filtered ORDER BY ${order}, entity_key LIMIT ?4 OFFSET ?5`
+     SELECT data, (
+       SELECT json_group_object(json_extract(line.value, '$.id'), json_extract(job.data, '$.productionBatchId'))
+       FROM json_each(filtered.data, '$.items') AS line
+       JOIN app_entities AS job ON job.section = 'productionOrders' AND job.deleted = 0
+         AND job.entity_key = 'prod-auto-' || json_extract(line.value, '$.id')
+         AND json_extract(job.data, '$.sourceSaleId') = filtered.entity_key
+       WHERE json_extract(job.data, '$.productionBatchId') <> ''
+     ) AS item_batches
+     FROM filtered ORDER BY ${order}, entity_key LIMIT ?4 OFFSET ?5`
   ).bind(date, payment, query, VOUCHER_PAGE_SIZE + 1, (page - 1) * VOUCHER_PAGE_SIZE, ...scope.bindings).all();
   return {
     page,
     hasMore: result.results.length > VOUCHER_PAGE_SIZE,
-    sales: result.results.slice(0, VOUCHER_PAGE_SIZE).map(({ data }) => JSON.parse(data)),
+    sales: result.results.slice(0, VOUCHER_PAGE_SIZE).map(({ data, item_batches }) => {
+      const sale = JSON.parse(data);
+      const batches = JSON.parse(item_batches || "{}");
+      for (const item of sale.items || []) {
+        if (Object.hasOwn(batches, item.id)) item.productionBatchId ||= batches[item.id];
+      }
+      return sale;
+    }),
   };
 }

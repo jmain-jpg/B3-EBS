@@ -28,10 +28,12 @@ test("voucher pages filter by staff, voucher date, payment method, and query bef
       id: `sale-${number}`, voucherNumber: `V-${number}`, saleDate: "2026-12-22",
       createdByStaffId: number === 38 ? "other" : cashier.id,
       salePerson: cashier.name, customerName: number === 7 ? "Mya" : "Aung",
-      items: [{ description: "Rose" }], totalPrice: 10000,
+      items: [{ id: `line-${number}`, description: "Rose" }], totalPrice: 10000,
       payments: [{ amount: 2000, paymentDate: "2026-12-22", paymentType: "KBZPay" }],
     }, Number(number === 37));
   }
+  put("productionOrders", { id: "prod-auto-line-1", sourceSaleId: "sale-1", productionBatchId: "batch-1" });
+  put("productionOrders", { id: "prod-auto-line-2", sourceSaleId: "other-sale", productionBatchId: "another-batch" });
   put("sales", {
     id: "legacy", voucherNumber: "V-90", saleDate: "2026-12-22",
     salePerson: "Cashier One", totalPrice: 30000, paymentDate: "2026-12-22", paymentType: "Cash",
@@ -46,6 +48,8 @@ test("voucher pages filter by staff, voucher date, payment method, and query bef
   assert.equal(first.sales.length, 30);
   assert.deepEqual(first.sales.slice(0, 3).map((sale) => sale.voucherNumber), ["V-1", "V-2", "V-3"]);
   assert.equal(first.hasMore, true);
+  assert.equal(first.sales[0].items[0].productionBatchId, "batch-1");
+  assert.equal(first.sales[1].items[0].productionBatchId, undefined);
   filters.set("page", "2");
   const next = await readVoucherPage(db, cashier, filters);
   assert.deepEqual(next.sales.map((sale) => sale.voucherNumber), ["V-31", "V-32", "V-33", "V-34", "V-35", "V-36"]);
