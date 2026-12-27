@@ -2350,9 +2350,42 @@ html.glass-ui[data-theme="dark"] .sale-home-production-compose label {
   padding-block: 7px;
 }
 
-.production-sku-dialog {
-  width: min(92vw, 460px);
+#productionSkuDialog {
+  box-sizing: border-box;
+  width: min(460px, calc(100% - 24px));
+  max-width: calc(100% - 24px);
+  min-width: 0;
   color: var(--ink);
+}
+
+#productionSkuForm > *,
+#productionSkuForm :is(input, select, button) {
+  min-width: 0;
+}
+
+#productionSkuForm :is(input, select) {
+  box-sizing: border-box;
+  width: 100%;
+  max-width: 100%;
+}
+
+#productionSkuForm .row-actions {
+  flex-wrap: wrap;
+}
+
+@media (max-width: 520px) {
+  #productionSkuForm .row-actions {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  #productionSkuForm .row-actions [type="submit"] {
+    grid-column: 1 / -1;
+  }
+
+  #productionSkuForm .row-actions .button {
+    white-space: normal;
+  }
 }
 
 .production-sku-dialog::backdrop {

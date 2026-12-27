@@ -14300,12 +14300,6 @@ function openProductionBatchSku(orderId) {
   if (orders.length < 2 || orders.some((entry) => entry.status !== "ready_for_code")) return;
   productionSkuOrderId = orderId;
   productionSkuForm.reset();
-  const skuOptions = state.stock.filter((item) => isQuantityTrackedSku(item) &&
-    item.trackQuantity !== false && isShopInventoryItem(item) && item.status !== "reserved")
-    .sort((a, b) => a.productCode.localeCompare(b.productCode, undefined, { numeric: true }))
-    .map((item) => ({ value: item.productCode,
-      label: `${item.productCode} · ${item.description} · လက်ကျန် ${item.quantityAvailable ?? 0}` }));
-  populateSelect(productionSkuForm.elements.code, skuOptions, "SKU ရွေးပါ");
   renderProductionSkuCost();
   document.querySelector("#productionSkuSummary").textContent = `${order.voucherNumber} · ${order.items?.[0]?.description || order.requirement || ""} · Qty ${orders.length}`;
   document.querySelector("#productionSkuStatus").hidden = true;
@@ -14399,6 +14393,11 @@ productionSkuForm.addEventListener("submit", async (event) => {
   const button = productionSkuForm.querySelector('[type="submit"]');
   if (button.disabled || !productionSkuOrderId) return;
   const { code, mode, batchUnitCost } = productionSkuForm.elements;
+  code.value = normalizeCode(code.value);
+  if (!code.value) {
+    code.reportValidity();
+    return;
+  }
   const request = { orderId: productionSkuOrderId, code: code.value, mode: mode.value,
     ...(mode.value === "produce" ? { unitCost: Number(batchUnitCost.value) } : {}) };
   button.disabled = true;

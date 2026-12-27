@@ -1062,7 +1062,9 @@
             <h3 id="productionSkuTitle">လက်ကား SKU ချိတ်မယ်</h3>
             <p id="productionSkuSummary"></p>
             <form class="form-grid" id="productionSkuForm" autocomplete="off">
-              <label class="wide">ရှိပြီးသား SKU <select name="code" required autofocus></select></label>
+              <label class="wide">ရှိပြီးသား SKU code
+                <input name="code" type="text" maxlength="80" placeholder="SKU code ရိုက်ထည့်ပါ" autocapitalize="characters" spellcheck="false" required autofocus />
+              </label>
               <label class="wide">Stock အရင်းအမြစ်
                 <select name="mode">
                   <option value="stock">ရှိပြီးသား Inventory လက်ကျန်</option>
