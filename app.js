@@ -6133,6 +6133,7 @@ async function saveSale() {
   });
 
   applySaleStock(sale, stock);
+  completeVoucherOrdersFromStock(sale, stock, orderWorkspace.productionOrders);
 
   let productionOrders;
   let queuedRevision = "";
@@ -6965,6 +6966,7 @@ function linkSavedSaleItemToStock(saleId, itemId, productCode) {
   }
   stockItem.updatedAt = new Date().toISOString();
 
+  completeVoucherOrdersFromStock(sale, [stockItem], state.productionOrders);
   saveState();
   renderAll();
 }
@@ -10181,6 +10183,43 @@ function recordProductionOrderStatus(order, status, at = new Date().toISOString(
   order.updatedAt = at;
 }
 
+function markProductionOrderCodeLinked(order, sale, item, at) {
+  recordProductionOrderStatus(order, "done", at);
+  Object.assign(order, {
+    assignedProductCode: item.productCode,
+    linkedSaleId: sale.id,
+    linkedSaleItemId: item.id,
+    codeAssignedAt: at,
+    codeAssignedBy: currentStaff()?.name || "Production",
+  });
+}
+
+function completeVoucherOrdersFromStock(sale, stockRows, orders) {
+  if (!productionOrdersEnabled) return;
+  const inventory = new Map(stockRows.map((stock) => [stock.id, stock]));
+  const voucherNumber = String(sale.voucherNumber || "").trim().toLowerCase();
+  for (const item of sale.items || []) {
+    const stock = inventory.get(item.stockId);
+    const soldStock = item.type === "stock" && stock?.status === "sold" && stock.saleId === sale.id;
+    const soldSku = item.type === "sku_stock" && stock?.itemType === "sku";
+    if (!item.id || !item.productCode || stock?.productCode !== item.productCode || !isShopInventoryItem(stock) ||
+        !(soldStock || soldSku)) continue;
+    const matches = orders.filter((order) => {
+      if (order.sourceSaleId && order.sourceSaleId !== sale.id) return false;
+      if (order.linkedSaleId && order.linkedSaleId !== sale.id) return false;
+      if (order.linkedSaleItemId && order.linkedSaleItemId !== item.id) return false;
+      if (order.sourceSaleItemId === item.id && order.sourceSaleId === sale.id) return true;
+      return order.linkedSaleId === sale.id && order.linkedSaleItemId === item.id ||
+        (order.sourceSaleItemId === item.id && voucherNumber &&
+          String(order.voucherNumber || "").trim().toLowerCase() === voucherNumber);
+    });
+    if (matches.length !== 1) continue;
+    const [order] = matches;
+    if (order.status === "done" || (order.assignedProductCode && order.assignedProductCode !== item.productCode)) continue;
+    markProductionOrderCodeLinked(order, sale, item, sale.updatedAt);
+  }
+}
+
 function updateProductionOrderStatus(id, status) {
   const order = state.productionOrders.find((item) => item.id === id);
   if (!order) return;
@@ -10367,16 +10406,7 @@ function completeProductionCodeLink(stockItem) {
   });
   recalculateSaleProductionCost(target.sale);
   target.sale.updatedAt = linkedAt;
-  recordProductionOrderStatus(order, "done", linkedAt);
-  Object.assign(order, {
-    status: "done",
-    assignedProductCode: stockItem.productCode,
-    linkedSaleId: target.sale.id,
-    linkedSaleItemId: target.item.id,
-    codeAssignedAt: linkedAt,
-    codeAssignedBy: currentStaff()?.name || "Production",
-    updatedAt: linkedAt,
-  });
+  markProductionOrderCodeLinked(order, target.sale, target.item, linkedAt);
   linkingProductionOrderId = "";
   els.productionCodeEntryBanner.hidden = true;
   return { order, sale: target.sale, item: target.item };

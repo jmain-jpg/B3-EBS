@@ -181,6 +181,36 @@ test("Production shows ten wholesale units on one card and accepts only pending 
   assert.match(list.innerHTML, /data-production-batch-sku="order-0"/);
 });
 
+test("linking already sold stock completes only the exact voucher item order", async () => {
+  const app = await read("app.js");
+  const source = app.slice(app.indexOf("function recordProductionOrderStatus("), app.indexOf("function updateProductionOrderStatus("));
+  const context = vm.createContext({
+    productionOrdersEnabled: true,
+    currentStaff: () => ({ id: "cashier", name: "Cashier" }),
+    isShopInventoryItem: () => true,
+  });
+  vm.runInContext(source, context);
+  const sale = { id: "sale-1", voucherNumber: "3652", updatedAt: "2026-12-27T08:00:00Z", items: [
+    { id: "basket", type: "stock", productCode: "M1680", stockId: "stock-1" },
+    { id: "bouquet", type: "manual", requiresCode: true },
+  ] };
+  const stock = [{ id: "stock-1", productCode: "M1680", status: "sold", saleId: "sale-1", quantityAvailable: 0 }];
+  const basket = { id: "job-1", sourceSaleId: "sale-1", sourceSaleItemId: "basket", status: "ready_for_code" };
+  const other = [
+    { id: "job-2", sourceSaleId: "sale-1", sourceSaleItemId: "bouquet", status: "new" },
+    { id: "job-3", voucherNumber: "3652", sourceSaleId: "another-sale", sourceSaleItemId: "basket", status: "making" },
+  ];
+  context.completeVoucherOrdersFromStock(sale, stock, [basket, ...other]);
+  assert.equal(basket.status, "done");
+  assert.equal(basket.assignedProductCode, "M1680");
+  assert.equal(basket.linkedSaleItemId, "basket");
+  assert.equal(basket.statusHistory.length, 1);
+  assert.deepEqual(other.map((job) => job.status), ["new", "making"]);
+  assert.equal(stock[0].quantityAvailable, 0);
+  context.completeVoucherOrdersFromStock(sale, stock, [basket, ...other]);
+  assert.equal(basket.statusHistory.length, 1);
+});
+
 test("only legacy ready jobs without a voucher-item link can be marked done manually", async () => {
   const app = await read("app.js");
   const source = app.match(/^function canCompleteUnlinkedProductionOrder\([\s\S]*?^}/m)[0];
@@ -349,8 +379,8 @@ test("ready production jobs use the original stock form and link the saved vouch
   assert.match(app, /function completeProductionCodeLink\(stockItem\)/);
   assert.match(app, /sourceProductionOrderId: order\.id/);
   assert.match(app, /costSource: "production-job"/);
-  assert.match(app, /assignedProductCode: stockItem\.productCode/);
-  assert.match(app, /status: "done"/);
+  assert.match(app, /markProductionOrderCodeLinked\(order, target\.sale, target\.item, linkedAt\)/);
+  assert.match(app, /assignedProductCode: item\.productCode/);
   assert.doesNotMatch(app, /data-production-create-code/);
 });
 
